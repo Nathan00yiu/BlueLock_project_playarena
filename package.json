@@ -1,0 +1,30 @@
+{
+  "name": "blue-lock-ego-arena",
+  "version": "0.1.0",
+  "description": "BLUE LOCK // EGO ARENA — 11v11 round-based 2D tactical football and FIFA-style character collection gacha game.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/engine/__tests__/gameEngine.test.ts"
+  },
+  "dependencies": {
+    "@react-three/fiber": "^9.1.0",
+    "next": "^15.2.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.174.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.2"
+  }
+}
