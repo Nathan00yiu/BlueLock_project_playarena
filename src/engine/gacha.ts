@@ -4,10 +4,16 @@ import {
   type Rarity,
 } from "../data/characters.ts";
 
-export type BannerId = "all_star" | "new_gen_xi";
+export type BannerId =
+  | "isagi_gamble_up"
+  | "world_masters"
+  | "new_gen_xi"
+  | "nel_stars"
+  | "all_star";
 
 export interface ScoutBanner {
   id: BannerId;
+  tag: string;
   name: string;
   subtitle: string;
   accentColor: string;
@@ -17,21 +23,50 @@ export interface ScoutBanner {
 }
 
 export const SCOUT_BANNERS: Record<BannerId, ScoutBanner> = {
-  all_star: {
-    id: "all_star",
-    name: "BLUE LOCK EGOIST SCOUT",
-    subtitle: "All 36 Blue Lock Cards — Isagi, Rin, Shidou, Kaiser, Sae & more",
-    accentColor: "#00D1FF",
-    featuredCardIds: ["isagi_ssr", "rin_ssr", "shidou_ssr", "aiku_ssr"],
-    featuredBoost: 1.25,
+  isagi_gamble_up: {
+    id: "isagi_gamble_up",
+    tag: "SINGLE UP · UR",
+    name: "SINGLE PICK-UP // ISAGI (GAMBLE)",
+    subtitle: "Solo UR Rate-Up Spotlight: Demon King Isagi Yoichi (Gamble Version) — Huge Single UR Boost!",
+    accentColor: "#00FFA3",
+    featuredCardIds: ["isagi_ur"],
+    featuredBoost: 8.0,
+  },
+  world_masters: {
+    id: "world_masters",
+    tag: "WORLD MASTERS · UR",
+    name: "WORLD MASTERS UR POOL",
+    subtitle: "Rate-Up UR Master Strikers: World #1 Noel Noa, Julian Loki, Lavinho, Chris Prince & Marc Snuffy",
+    accentColor: "#F5C451",
+    featuredCardIds: ["noa_ur", "loki_ur", "lavinho_ur", "chris_prince_ur", "snuffy_ur"],
+    featuredBoost: 4.5,
   },
   new_gen_xi: {
     id: "new_gen_xi",
-    name: "NEW GEN XI // EMPEROR & MAESTRO",
-    subtitle: "Rate-Up SSR Focus: Michael Kaiser, Sae Itoshi, Destroyer Rin & Final Wall Aiku",
-    accentColor: "#2979FF",
-    featuredCardIds: ["kaiser_ssr", "sae_ssr", "rin_ssr", "aiku_ssr"],
-    featuredBoost: 3.0,
+    tag: "NEW GEN XI · UR",
+    name: "NEW GEN XI UR POOL",
+    subtitle: "Rate-Up New Gen World XI URs: Michael Kaiser, Sae Itoshi, Don Lorenzo, Vivien Hugo, Bunny & Teddy Knight",
+    accentColor: "#FF3B7F",
+    featuredCardIds: ["kaiser_ur", "sae_ur", "lorenzo_ur", "hugo_ur", "bunny_ur", "teddy_ur"],
+    featuredBoost: 4.5,
+  },
+  nel_stars: {
+    id: "nel_stars",
+    tag: "NEL & WORLD · SSR",
+    name: "NEL RISING STARS SSR POOL",
+    subtitle: "Rate-Up SSR Focus: Charles Chevalier, Alexis Ness, Yo Hiori, Ranze Kurona, Tabito Karasu & Onazi",
+    accentColor: "#C084FC",
+    featuredCardIds: ["charles_ssr", "ness_ssr", "hiori_ssr", "kurona_ssr", "karasu_ssr", "onazi_ssr"],
+    featuredBoost: 3.5,
+  },
+  all_star: {
+    id: "all_star",
+    tag: "EGOIST · SSR",
+    name: "BLUE LOCK EGOIST SCOUT",
+    subtitle: "Rate-Up SSR Focus: Isagi Yoichi, Rin Itoshi & Nagi Seishiro (All 87 Cards)",
+    accentColor: "#00D1FF",
+    featuredCardIds: ["isagi_ssr", "rin_ssr", "nagi_ssr"],
+    featuredBoost: 2.5,
   },
 };
 
@@ -57,10 +92,11 @@ export interface ScoutPullResult {
   newPityCount: number;
 }
 
-const RARITY_RANK: Record<Rarity, number> = { N: 0, R: 1, SR: 2, SSR: 3 };
+const RARITY_RANK: Record<Rarity, number> = { N: 0, R: 1, SR: 2, SSR: 3, UR: 4 };
 
 export function rarityToShotOutcome(rarity: Rarity): PullShotOutcome {
   switch (rarity) {
+    case "UR":
     case "SSR":
       return "super_goal";
     case "SR":
@@ -72,16 +108,21 @@ export function rarityToShotOutcome(rarity: Rarity): PullShotOutcome {
   }
 }
 
-function rollRarity(guaranteeSrPlus: boolean, forceSsr: boolean, rng: () => number): Rarity {
-  if (forceSsr) return "SSR";
+function rollRarity(guaranteeSrPlus: boolean, forceSsrOrUr: boolean, rng: () => number): Rarity {
+  if (forceSsrOrUr) {
+    return rng() < 0.25 ? "UR" : "SSR";
+  }
   const r = rng();
   if (guaranteeSrPlus) {
-    // 20% SSR, 80% SR on guaranteed 10th slot
-    return r < 0.2 ? "SSR" : "SR";
+    // 4% UR, 16% SSR, 80% SR on guaranteed 10th slot
+    if (r < 0.04) return "UR";
+    if (r < 0.2) return "SSR";
+    return "SR";
   }
-  // Standard rates: SSR 5%, SR 20%, R 35%, N 40%
-  if (r < 0.05) return "SSR";
-  if (r < 0.25) return "SR";
+  // Standard rates: UR 1.5%, SSR 4.5%, SR 20%, R 34%, N 40%
+  if (r < 0.015) return "UR";
+  if (r < 0.06) return "SSR";
+  if (r < 0.26) return "SR";
   if (r < 0.6) return "R";
   return "N";
 }
@@ -127,7 +168,7 @@ export function rollScout(
     const card = pickCardFromRarity(rarity, banner, rng);
     cards.push(card);
 
-    if (rarity === "SSR") {
+    if (rarity === "UR" || rarity === "SSR") {
       pity = 0;
       gotSrOrHigher = true;
     } else if (rarity === "SR") {
@@ -143,8 +184,10 @@ export function rollScout(
   }
 
   const shotOutcome = rarityToShotOutcome(highestRarity);
-  // 18% chance of dramatic fake-out hologram shatter when SSR is hit!
-  const isFakeoutBreakthrough = highestRarity === "SSR" && rng() < 0.18;
+  // Dramatic fake-out hologram shatter when UR (25%) or SSR (18%) is hit!
+  const isFakeoutBreakthrough =
+    (highestRarity === "UR" && rng() < 0.25) ||
+    (highestRarity === "SSR" && rng() < 0.18);
 
   return {
     cards,

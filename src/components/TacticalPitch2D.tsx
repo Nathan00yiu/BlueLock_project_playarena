@@ -1,41 +1,294 @@
 "use client";
 
-import React from "react";
-import { FORMATIONS } from "@/data/formations";
-import type { MatchState, SelectableOption } from "@/engine/matchEngine";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  MatchState,
+  PassTargetEvaluation,
+  SelectableOption,
+} from "@/engine/matchEngine";
+import {
+  computeDeoverlappedPositions,
+  createPitchFxState,
+  MAX_SPARKS,
+  stepPitchFx,
+  triggerShotFx,
+  type ShotFxCommand,
+} from "@/engine/pitchMotion";
+
+export interface TriggeredShotFx extends ShotFxCommand {
+  id: number;
+}
 
 interface TacticalPitch2DProps {
   match: MatchState;
   options: SelectableOption[];
+  selectedSlots: number[];
   flowArmed: boolean;
   lockedInput: boolean;
+  passMode?: boolean;
+  passUltActive?: boolean;
+  passTargets?: PassTargetEvaluation[];
+  shotFx?: TriggeredShotFx | null;
   onSelectPlayer: (slotIndex: number) => void;
 }
 
 export default function TacticalPitch2D({
   match,
   options,
+  selectedSlots,
   flowArmed,
   lockedInput,
+  passMode = false,
+  passUltActive = false,
+  passTargets = [],
+  shotFx,
   onSelectPlayer,
 }: TacticalPitch2DProps) {
-  const homeForm = FORMATIONS[match.homeFormation];
-  const awayForm = FORMATIONS[match.awayFormation];
-
   const optionBySlot = new Map(options.map((o) => [o.actor.slotIndex, o]));
+  const passEvalBySlot = new Map(passTargets.map((p) => [p.targetSlot, p]));
   const isAttack = match.phase === "ATTACK";
 
-  // Top 5 recommended players for current phase get bright pulse rings on pitch
+  // Top 5 recommended Ult-ready players get bright pulse rings
   const highlightedSlots = new Set(
     options
-      .filter((o) => o.isAvailable)
+      .filter((o) => o.ultReady)
       .slice(0, 5)
       .map((o) => o.actor.slotIndex)
   );
 
+  // De-overlap all 22 LIVE player coordinates (kickoff at 50,50; Dribble / Dribble Ult surges toward PA!)
+  const resolvedPositions = useMemo(() => {
+    const nodes = [
+      ...match.homeActors.map((actor) => ({
+        id: `home-${actor.slotIndex}`,
+        x: actor.pitchX,
+        y: actor.pitchY,
+      })),
+      ...match.awayActors.map((actor) => ({
+        id: `away-${actor.slotIndex}`,
+        x: actor.pitchX,
+        y: actor.pitchY,
+      })),
+    ];
+    return computeDeoverlappedPositions(nodes);
+  }, [match.homeActors, match.awayActors]);
+
+  // Canvas2D dt-driven FX layer
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fxRef = useRef(createPitchFxState(match.ballX, match.ballY));
+  const rafRef = useRef<number | null>(null);
+  const lastTsRef = useRef<number>(0);
+  const lastFxIdRef = useRef<number>(-1);
+  const [fxActive, setFxActive] = useState(false);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const syncSize = () => {
+      const rect = container.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!shotFx || shotFx.id === lastFxIdRef.current) return;
+    lastFxIdRef.current = shotFx.id;
+
+    const fx = fxRef.current;
+    triggerShotFx(fx, shotFx);
+    setFxActive(true);
+
+    const drawFrame = () => {
+      const canvas = canvasRef.current;
+      const container = containerRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      ctx.clearRect(0, 0, cw, ch);
+
+      if (container) {
+        if (Math.abs(fx.shakeX) > 0.05 || Math.abs(fx.shakeY) > 0.05) {
+          container.style.transform = `translate3d(${fx.shakeX.toFixed(2)}px, ${fx.shakeY.toFixed(2)}px, 0)`;
+        } else {
+          container.style.transform = "";
+        }
+      }
+
+      if (fx.trailCount > 1) {
+        ctx.save();
+        ctx.lineCap = "round";
+        for (let i = fx.trailCount - 1; i >= 1; i--) {
+          const p0 = fx.trail[i];
+          const p1 = fx.trail[i - 1];
+          if (p0.alpha <= 0.02) continue;
+          const x0 = (p0.x / 100) * cw;
+          const y0 = (p0.y / 100) * ch;
+          const x1 = (p1.x / 100) * cw;
+          const y1 = (p1.y / 100) * ch;
+          const taper = 1 - i / fx.trailCount;
+
+          ctx.strokeStyle = fx.color;
+          ctx.globalAlpha = p0.alpha * 0.72 * taper;
+          ctx.lineWidth = Math.max(1.5, p0.radius * 1.45 * taper * dpr);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          ctx.strokeStyle = "#F5F5F5";
+          ctx.globalAlpha = p0.alpha * 0.5 * taper;
+          ctx.lineWidth = Math.max(0.8, p0.radius * 0.45 * taper * dpr);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (fx.ringAlpha > 0.01) {
+        const rx = (fx.ringX / 100) * cw;
+        const ry = (fx.ringY / 100) * ch;
+        const rad = (fx.ringRadius / 100) * cw * 0.55;
+
+        ctx.save();
+        ctx.strokeStyle = fx.color;
+        ctx.globalAlpha = fx.ringAlpha * 0.9;
+        ctx.lineWidth = Math.max(2, 3.6 * dpr * fx.ringAlpha);
+        ctx.beginPath();
+        ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.globalAlpha = fx.ringAlpha * 0.55;
+        ctx.lineWidth = Math.max(1, 1.8 * dpr * fx.ringAlpha);
+        ctx.beginPath();
+        ctx.arc(rx, ry, rad * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        const s = fx.sparks[i];
+        if (!s.active) continue;
+        const lifeT = Math.max(0, 1 - s.life / s.maxLife);
+        const sx = (s.x / 100) * cw;
+        const sy = (s.y / 100) * ch;
+        const tailX = sx - s.vx * 0.025 * (cw / 100);
+        const tailY = sy - s.vy * 0.025 * (ch / 100);
+
+        ctx.strokeStyle = i % 3 === 0 ? "#FFFFFF" : fx.color;
+        ctx.globalAlpha = lifeT * 0.95;
+        ctx.lineWidth = s.size * dpr * lifeT;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const bx = (fx.ballX / 100) * cw;
+      const by = (fx.ballY / 100) * ch;
+      const r = 8.5 * dpr * fx.ballScale;
+
+      ctx.save();
+      ctx.shadowColor = fx.color;
+      ctx.shadowBlur = 18 * dpr;
+      ctx.fillStyle = "#F5F5F5";
+      ctx.strokeStyle = fx.color;
+      ctx.lineWidth = 2.2 * dpr;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#050507";
+      ctx.beginPath();
+      ctx.arc(bx, by, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const tick = (ts: number) => {
+      if (lastTsRef.current === 0) lastTsRef.current = ts;
+      const dt = (ts - lastTsRef.current) / 1000;
+      lastTsRef.current = ts;
+
+      const keepGoing = stepPitchFx(fx, dt);
+      drawFrame();
+
+      if (keepGoing) {
+        rafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        rafRef.current = null;
+        lastTsRef.current = 0;
+        const container = containerRef.current;
+        if (container) container.style.transform = "";
+        const canvas = canvasRef.current;
+        if (canvas) {
+          canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+        }
+        setFxActive(false);
+      }
+    };
+
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+    lastTsRef.current = 0;
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, [shotFx]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (container) container.style.transform = "";
+    };
+  }, []);
+
+  // Build combo passing-lane segments (#1 -> #2 -> #3)
+  const comboSegments = useMemo(() => {
+    const segs: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (let i = 0; i < selectedSlots.length - 1; i++) {
+      const a = resolvedPositions[`home-${selectedSlots[i]}`];
+      const b = resolvedPositions[`home-${selectedSlots[i + 1]}`];
+      if (a && b) {
+        segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      }
+    }
+    return segs;
+  }, [selectedSlots, resolvedPositions]);
+
   return (
     <div
-      className="relative w-full aspect-[16/9] md:aspect-[21/10] border border-manga-white/25 overflow-hidden select-none"
+      ref={containerRef}
+      className="relative w-full aspect-[16/9] md:aspect-[21/10] border border-manga-white/25 overflow-hidden select-none will-change-transform"
       style={{
         background:
           "radial-gradient(ellipse 70% 80% at 50% 50%, #091d26 0%, #050a0f 65%, #040508 100%)",
@@ -66,7 +319,6 @@ export default function TacticalPitch2D({
 
         <rect width="100" height="100" fill="url(#pitch-grid)" />
 
-        {/* Touchlines & Halfway */}
         <rect
           x="2"
           y="3"
@@ -93,7 +345,6 @@ export default function TacticalPitch2D({
           strokeWidth="0.4"
         />
 
-        {/* Home Penalty Box (Left) */}
         <rect
           x="2"
           y="22"
@@ -113,7 +364,6 @@ export default function TacticalPitch2D({
           strokeWidth="0.4"
         />
 
-        {/* Away Penalty Box (Right) */}
         <rect
           x="83"
           y="22"
@@ -133,7 +383,6 @@ export default function TacticalPitch2D({
           strokeWidth="0.4"
         />
 
-        {/* Attack / Threat Vector Arrow */}
         {isAttack ? (
           <path
             d="M 55 50 L 90 50"
@@ -149,65 +398,238 @@ export default function TacticalPitch2D({
             strokeDasharray="2 2"
           />
         )}
+
+        {/* Active Combo Passing-Lane Connectors (#1 -> #2 -> #3) */}
+        {comboSegments.map((seg, idx) => (
+          <line
+            key={`seg-${idx}`}
+            x1={seg.x1}
+            y1={seg.y1}
+            x2={seg.x2}
+            y2={seg.y2}
+            stroke={flowArmed ? "#F5C451" : isAttack ? "#FFD84D" : "#34D399"}
+            strokeWidth="0.9"
+            strokeDasharray="2 1.2"
+          />
+        ))}
+
+        {/* Rival Planned Pass / Dribble / Shot Trajectory Preview on Defense */}
+        {!isAttack &&
+          match.incomingThreat &&
+          (() => {
+            const carrierPos =
+              resolvedPositions[`away-${match.incomingThreat.awayActorSlot}`];
+            if (!carrierPos) return null;
+            const targetPos =
+              match.incomingThreat.intent === "PASS" &&
+              match.incomingThreat.targetSlot !== null
+                ? resolvedPositions[`away-${match.incomingThreat.targetSlot}`]
+                : {
+                    x: match.incomingThreat.targetX,
+                    y: match.incomingThreat.targetY,
+                  };
+            if (!targetPos) return null;
+            return (
+              <line
+                x1={carrierPos.x}
+                y1={carrierPos.y}
+                x2={targetPos.x}
+                y2={targetPos.y}
+                stroke={
+                  match.incomingThreat.intent === "SHOOT" ? "#FF1E56" : "#FB7185"
+                }
+                strokeWidth={match.incomingThreat.intent === "SHOOT" ? "1.05" : "0.75"}
+                strokeDasharray="2.2 1.6"
+              />
+            );
+          })()}
       </svg>
 
-      {/* Top Pitch Direction Labels */}
+      {/* Glowing Penalty Area Scoring Zone Highlight (Right on Attack, Left on Defense!) */}
+      {isAttack ? (
+        <div
+          aria-hidden="true"
+          className="absolute right-0 top-[20%] bottom-[20%] w-[18%] bg-emerald-400/10 border-l-2 border-dashed border-emerald-300/55 pointer-events-none flex items-end justify-center pb-1.5"
+        >
+          <span className="font-mono text-[8px] font-black tracking-[0.18em] text-emerald-300/90 uppercase bg-pitch/70 px-1.5 py-[1px]">
+            PA ZONE
+          </span>
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute left-0 top-[20%] bottom-[20%] w-[18%] bg-rose-500/12 border-r-2 border-dashed border-rose-400/65 pointer-events-none flex items-end justify-center pb-1.5"
+        >
+          <span className="font-mono text-[8px] font-black tracking-[0.18em] text-rose-300/95 uppercase bg-pitch/75 px-1.5 py-[1px]">
+            YOUR PA
+          </span>
+        </div>
+      )}
+
       <div className="absolute top-2 left-3 right-3 z-10 flex items-center justify-between font-mono text-[9px] tracking-[0.2em] uppercase pointer-events-none">
         <span className="text-ego-cyan bg-pitch/70 px-2 py-0.5 border border-ego-cyan/30">
           YOUR XI (BLUE LOCK) &rarr;
         </span>
         <span
           className={`px-2.5 py-0.5 font-bold border ${
-            isAttack
+            passMode
+              ? passUltActive
+                ? "bg-amber-400/25 border-amber-300 text-amber-200"
+                : "bg-emerald-400/25 border-emerald-300 text-emerald-200"
+              : match.activeChain
+              ? "bg-amber-400/25 border-amber-300 text-amber-200 animate-pulse"
+              : isAttack
               ? "bg-ego-cyan/20 border-ego-cyan text-ego-cyan"
               : "bg-rose-500/20 border-rose-500 text-rose-300"
           }`}
         >
-          {isAttack
-            ? "ATTACK PHASE // CLICK ANY PLAYER TO FIRE ATTACK ULT"
-            : "DEFENSE PHASE // CLICK A DEFENDER OR GK TO BLOCK"}
+          {passMode
+            ? passUltActive
+              ? "PASS ULT TARGET // CLICK ANY TEAMMATE TO CHAIN ULT!"
+              : "PASS MODE // CLICK AN OPEN TEAMMATE (AVOID HIGH-DEF MARKERS!)"
+            : match.activeChain
+            ? `⚡ ${match.activeChain.steps.length}× ULT CHAIN ACTIVE (+${Math.round(
+                match.activeChain.chainBonusPct * 100
+              )}%) // CHAIN PASS, DRIBBLE OR SHOOT ULT!`
+            : isAttack
+            ? `ATTACK ${match.minute}' // PASS TO OPEN SPACE, DRIBBLE TO PA, OR SHOOT`
+            : match.incomingThreat?.intent === "PASS"
+            ? `DEFENSE ${match.minute}' // RIVAL PASSING TOWARD PA — NEARBY DEFENDERS INTERCEPT!`
+            : match.incomingThreat?.intent === "DRIBBLE"
+            ? `DEFENSE ${match.minute}' // RIVAL DRIBBLING TO PA — NEARBY DEFENDERS TACKLE!`
+            : `⚠️ DEFENSE ${match.minute}' // RIVAL IN PA RANGE — BLOCK THE SHOT!`}
         </span>
         <span className="text-rose-400 bg-pitch/70 px-2 py-0.5 border border-rose-500/30">
           &larr; {match.stage.name}
         </span>
       </div>
 
-      {/* 11 HOME PLAYERS (CLICKABLE ON PITCH!) */}
+      {/* 11 HOME PLAYERS (CLICK TO PASS OR SELECT FOR DEFENSE!) */}
       {match.homeActors.map((actor) => {
-        const slot = homeForm.slots[actor.slotIndex];
+        const pos = resolvedPositions[`home-${actor.slotIndex}`];
         const opt = optionBySlot.get(actor.slotIndex);
-        const x = isAttack ? slot.attackX : slot.defenseX;
-        const y = isAttack ? slot.attackY : slot.defenseY;
-        const available = Boolean(opt?.isAvailable) && !lockedInput && !match.isFinished;
-        const isTopPick = highlightedSlots.has(actor.slotIndex) && available;
+        const passEval = passEvalBySlot.get(actor.slotIndex);
+        const x = pos?.x ?? 50;
+        const y = pos?.y ?? 50;
+        const selectionOrder = selectedSlots.indexOf(actor.slotIndex);
+        const isSelected = selectionOrder !== -1;
+        const isBallCarrier = isAttack && match.ballCarrierSlot === actor.slotIndex;
+        const isPassTarget = passMode && isAttack && !isBallCarrier;
+        const isExhaustedDef = !isAttack && Boolean(opt?.isExhaustedDefender);
+        const isNearBallDef = !isAttack && !isExhaustedDef && Boolean(opt?.isNearBall);
+        const canToggle =
+          !lockedInput &&
+          !match.isFinished &&
+          !(passMode && isBallCarrier) &&
+          !isExhaustedDef;
+        const isTopPick =
+          (isNearBallDef || highlightedSlots.has(actor.slotIndex)) &&
+          canToggle &&
+          !isSelected &&
+          !passMode;
+
+        const passPct = passEval
+          ? passUltActive
+            ? passEval.ultSuccessPct
+            : passEval.normalSuccessPct
+          : 80;
+        const passColor =
+          passUltActive
+            ? "#F5C451"
+            : passEval?.threatLevel === "OPEN"
+            ? "#34D399"
+            : passEval?.threatLevel === "GUARDED"
+            ? "#F59E0B"
+            : "#F43F5E";
 
         return (
           <button
             key={`home-${actor.slotIndex}`}
             type="button"
-            disabled={!available}
+            disabled={!canToggle}
             onClick={() => onSelectPlayer(actor.slotIndex)}
-            title={`${actor.card.name} — ${opt?.ultName} (${
-              isAttack ? "ATK" : "DEF"
-            } ${opt?.projectedPower})`}
+            title={
+              isPassTarget
+                ? `${passUltActive ? "Pass Ult" : "Pass"} to ${actor.card.name} (${passPct}% · ${
+                    passEval?.nearbyDefenders.length ?? 0
+                  } defenders nearby)`
+                : `${actor.card.name} — ${opt?.ultName} (${
+                    isAttack ? "ATK" : "DEF"
+                  } ${opt?.projectedPower})`
+            }
             style={{
               left: `${x}%`,
               top: `${y}%`,
               transform: "translate(-50%, -50%)",
             }}
-            className={`absolute z-20 flex flex-col items-center transition-all duration-500 ${
-              available
-                ? "cursor-pointer hover:scale-125 hover:z-30"
-                : "opacity-45 cursor-not-allowed"
+            className={`absolute flex flex-col items-center transition-all duration-300 ${
+              isSelected || isBallCarrier ? "z-30 scale-115" : "z-20"
+            } ${
+              canToggle
+                ? "cursor-pointer hover:scale-120 hover:z-30"
+                : "opacity-55 cursor-not-allowed"
             }`}
           >
-            {/* Pulsing Action Ring for Top Recommended Players */}
-            {isTopPick && (
+            {/* Numbered Combo Selection Badge on Defense */}
+            {!passMode && !isAttack && isSelected && (
+              <span
+                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[8px] font-black uppercase bg-amber-300 text-pitch border border-pitch shadow-[0_0_12px_rgba(255,216,77,0.9)] whitespace-nowrap"
+              >
+                #{selectionOrder + 1}{isNearBallDef ? " ⚡" : ""}
+              </span>
+            )}
+
+            {/* Nearby Home Defender Press Indicator on Defense */}
+            {!passMode && !isAttack && !isSelected && isNearBallDef && (
+              <span
+                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
+              >
+                ⚡ NEAR
+              </span>
+            )}
+
+            {/* Exhausted Non-Ult Defender Lock Badge (cannot defend again until block/goal!) */}
+            {!passMode && !isAttack && isExhaustedDef && (
+              <span
+                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
+              >
+                BEAT
+              </span>
+            )}
+
+            {/* Ball Carrier indicator on Attack */}
+            {isBallCarrier && (
+              <span
+                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
+              >
+                ● BALL
+              </span>
+            )}
+
+            {/* Pass Target Live Open/Guarded/Heavy % badge in Pass Mode */}
+            {isPassTarget && (
+              <span
+                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7.5px] font-black uppercase text-pitch border border-pitch whitespace-nowrap shadow"
+                style={{ backgroundColor: passColor }}
+              >
+                {passUltActive ? "ULT" : passEval?.threatLevel ?? "PASS"} {passPct}%
+                {passEval?.paInfo.isNearPa ? " ★PA" : ""}
+              </span>
+            )}
+
+            {/* Pulsing ring for top Ult-ready options, active combo pick, or pass target */}
+            {(isTopPick || isSelected || isPassTarget || isBallCarrier) && (
               <span
                 aria-hidden="true"
                 className="absolute -inset-1.5 rounded-full animate-ping opacity-35 pointer-events-none"
                 style={{
-                  backgroundColor: flowArmed
+                  backgroundColor: isPassTarget
+                    ? passColor
+                    : isSelected
+                    ? "#FFD84D"
+                    : isBallCarrier
+                    ? "#00FFA3"
+                    : flowArmed
                     ? "#F5C451"
                     : isAttack
                     ? actor.card.accentColor
@@ -218,23 +640,39 @@ export default function TacticalPitch2D({
 
             <div
               className={`relative w-9 h-9 md:w-11 md:h-11 rounded-full border-2 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
-                isTopPick
+                isPassTarget
+                  ? "shadow-[0_0_18px_rgba(52,211,153,0.9)]"
+                  : isSelected
+                  ? "shadow-[0_0_20px_rgba(255,216,77,0.95)]"
+                  : isBallCarrier
+                  ? "shadow-[0_0_22px_rgba(0,255,163,0.95)]"
+                  : isTopPick
                   ? "shadow-[0_0_16px_rgba(0,209,255,0.8)]"
                   : ""
               }`}
               style={{
-                borderColor: flowArmed
+                borderColor: isPassTarget
+                  ? passColor
+                  : isSelected
+                  ? "#FFD84D"
+                  : isBallCarrier
+                  ? "#00FFA3"
+                  : flowArmed && opt?.ultReady
                   ? "#F5C451"
-                  : isAttack
-                  ? actor.card.accentColor
-                  : "#10B981",
+                  : opt?.ultReady
+                  ? isAttack
+                    ? actor.card.accentColor
+                    : "#10B981"
+                  : "rgba(148,163,184,0.45)",
               }}
             >
-              {actor.card.thumbImage ? (
+              {actor.card.cutoutImage || actor.card.thumbImage ? (
                 <img
                   src={actor.card.cutoutImage || actor.card.thumbImage}
                   alt={actor.card.shortName}
-                  className="w-full h-full object-cover object-top"
+                  className={`w-full h-full object-cover object-top ${
+                    opt?.ultReady || isPassTarget || isBallCarrier ? "" : "opacity-75"
+                  }`}
                 />
               ) : (
                 <span className="font-impact text-xs font-black text-ego-cyan">
@@ -242,20 +680,26 @@ export default function TacticalPitch2D({
                 </span>
               )}
 
-              {actor.cooldown > 0 && !flowArmed && (
-                <div className="absolute inset-0 bg-pitch/75 flex items-center justify-center font-mono text-[8px] font-bold text-amber-300">
-                  CD
+              {opt?.ultStatus === "USED_HALF" && !isPassTarget && (
+                <div className="absolute inset-0 bg-pitch/55 flex items-center justify-center font-mono text-[7px] font-bold text-amber-300">
+                  USED
                 </div>
               )}
             </div>
 
-            <div className="mt-0.5 px-1.5 py-[1px] bg-pitch/90 border border-manga-white/25 font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1">
+            <div className="mt-0.5 px-1.5 py-[1px] bg-pitch/92 border border-manga-white/25 font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-sm">
               <span className="font-bold text-manga-white">
                 {actor.card.shortName}
               </span>
               <span
                 className="font-bold"
-                style={{ color: isAttack ? "#00D1FF" : "#34D399" }}
+                style={{
+                  color: opt?.ultReady
+                    ? isAttack
+                      ? "#00D1FF"
+                      : "#34D399"
+                    : "#94A3B8",
+                }}
               >
                 {opt?.projectedPower}
               </span>
@@ -264,15 +708,17 @@ export default function TacticalPitch2D({
         );
       })}
 
-      {/* 11 AWAY RIVAL PLAYERS (MIRRORED RIGHT-TO-LEFT) */}
+      {/* 11 AWAY RIVAL PLAYERS */}
       {match.awayActors.map((actor) => {
-        const slot = awayForm.slots[actor.slotIndex];
-        // Mirror away X: 100 - homeX, and shift based on phase
-        const rawX = isAttack ? slot.defenseX : slot.attackX;
-        const x = 100 - rawX;
-        const y = isAttack ? slot.defenseY : slot.attackY;
+        const pos = resolvedPositions[`away-${actor.slotIndex}`];
+        const x = pos?.x ?? 50;
+        const y = pos?.y ?? 50;
         const isIncomingThreat =
           !isAttack && match.incomingThreat?.awayActorSlot === actor.slotIndex;
+        const isRivalPassTarget =
+          !isAttack &&
+          match.incomingThreat?.intent === "PASS" &&
+          match.incomingThreat?.targetSlot === actor.slotIndex;
 
         return (
           <div
@@ -283,24 +729,40 @@ export default function TacticalPitch2D({
               transform: "translate(-50%, -50%)",
             }}
             className={`absolute z-10 flex flex-col items-center transition-all duration-500 ${
-              isIncomingThreat ? "scale-125 z-30" : "opacity-85"
+              isIncomingThreat
+                ? "scale-120 z-30"
+                : isRivalPassTarget
+                ? "scale-110 z-25"
+                : "opacity-85"
             }`}
           >
             {isIncomingThreat && (
-              <span
-                aria-hidden="true"
-                className="absolute -inset-2 rounded-full bg-rose-500/40 animate-ping pointer-events-none"
-              />
+              <>
+                <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-rose-500 text-manga-white border border-pitch shadow whitespace-nowrap">
+                  ● {match.incomingThreat?.intent === "SHOOT" ? "SHOOTING" : "BALL"}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -inset-2 rounded-full bg-rose-500/40 animate-ping pointer-events-none"
+                />
+              </>
+            )}
+            {isRivalPassTarget && (
+              <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-amber-400 text-pitch border border-pitch shadow whitespace-nowrap">
+                TARGET
+              </span>
             )}
 
             <div
               className={`w-8 h-8 md:w-10 md:h-10 rounded-full border-2 bg-pitch overflow-hidden flex items-center justify-center ${
                 isIncomingThreat
                   ? "border-rose-400 shadow-[0_0_20px_rgba(255,30,86,0.9)]"
+                  : isRivalPassTarget
+                  ? "border-amber-400 shadow-[0_0_16px_rgba(245,196,81,0.75)]"
                   : "border-rose-500/60"
               }`}
             >
-              {actor.card.thumbImage ? (
+              {actor.card.cutoutImage || actor.card.thumbImage ? (
                 <img
                   src={actor.card.cutoutImage || actor.card.thumbImage}
                   alt={actor.card.shortName}
@@ -314,10 +776,10 @@ export default function TacticalPitch2D({
             </div>
 
             <div
-              className={`mt-0.5 px-1 py-[1px] font-mono text-[8px] leading-tight whitespace-nowrap ${
+              className={`mt-0.5 px-1 py-[1px] font-mono text-[8px] leading-tight whitespace-nowrap shadow-sm ${
                 isIncomingThreat
                   ? "bg-rose-600 text-manga-white font-bold"
-                  : "bg-pitch/80 text-rose-300/85 border border-rose-500/25"
+                  : "bg-pitch/85 text-rose-300/90 border border-rose-500/25"
               }`}
             >
               {actor.card.shortName}
@@ -327,17 +789,25 @@ export default function TacticalPitch2D({
         );
       })}
 
-      {/* LIVE FOOTBALL TOKEN */}
-      <div
-        style={{
-          left: `${match.ballX}%`,
-          top: `${match.ballY}%`,
-          transform: "translate(-50%, -50%)",
-        }}
-        className="absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all duration-500 pointer-events-none"
-      >
-        <span className="w-2 h-2 rounded-full bg-pitch" />
-      </div>
+      {/* 60FPS CANVAS2D CURVED BALL FLIGHT, TRAIL, SHOCKWAVE & SPARK LAYER */}
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full z-30 pointer-events-none"
+      />
+
+      {!fxActive && (
+        <div
+          style={{
+            left: `${match.ballX}%`,
+            top: `${match.ballY}%`,
+            transform: "translate(-50%, -50%)",
+          }}
+          className="absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all duration-300 pointer-events-none"
+        >
+          <span className="w-2 h-2 rounded-full bg-pitch" />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RARITY_META, type AuraShaderPreset } from "@/data/characters";
 import type { ScoutPullResult } from "@/engine/gacha";
 import type { PullHistoryEntry } from "@/store/gameStore";
@@ -236,49 +236,97 @@ export default function BlueLockManPullModal({
   onAuraOverride,
 }: BlueLockManPullModalProps) {
   const [stage, setStage] = useState<PullStage>("AIM");
+  const timersRef = useRef<number[]>([]);
 
   const outcome = pullResult.shotOutcome;
   const highestMeta = RARITY_META[pullResult.highestRarity];
 
+  const clearTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  }, []);
+
   useEffect(() => {
     return () => {
+      clearTimers();
       onAuraOverride?.(null);
     };
-  }, [onAuraOverride]);
+  }, [clearTimers, onAuraOverride]);
+
+  const handleSkip = useCallback(() => {
+    clearTimers();
+    setStage("REVEAL");
+  }, [clearTimers]);
+
+  // Escape key dismisses once on REVEAL (or skips animation first)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (stage !== "REVEAL") {
+        handleSkip();
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stage, handleSkip, onClose]);
 
   const handleStrike = () => {
     if (stage !== "AIM") return;
+    clearTimers();
     arenaAudio.playKick();
     setStage("STRIKE");
 
     if (pullResult.isFakeoutBreakthrough) {
-      // Dramatic Fake-out: looks blocked -> shatters into Gold SSR Jackpot!
-      window.setTimeout(() => {
+      // Dramatic Fake-out: looks blocked -> shatters into UR / SSR Jackpot!
+      const isUr = pullResult.highestRarity === "UR";
+      schedule(() => {
         arenaAudio.playBlockClang();
         setStage("FAKEOUT");
       }, 520);
 
-      window.setTimeout(() => {
-        arenaAudio.playGachaOutcome("SSR");
+      schedule(() => {
+        arenaAudio.playGachaOutcome(pullResult.highestRarity);
         onAuraOverride?.({
-          primaryColor: "#F5C451",
-          secondaryColor: "#00D1FF",
-          turbulence: 2.3,
-          speed: 2.2,
-          vortexStrength: 2.0,
-          curlScale: 1.4,
-          emberIntensity: 1.8,
+          primaryColor: isUr ? "#FF3B7F" : "#F5C451",
+          secondaryColor: isUr ? "#F5C451" : "#00D1FF",
+          turbulence: isUr ? 2.6 : 2.3,
+          speed: isUr ? 2.4 : 2.2,
+          vortexStrength: 2.1,
+          curlScale: 1.45,
+          emberIntensity: isUr ? 2.1 : 1.8,
         });
         setStage("OUTCOME");
       }, 1150);
 
-      window.setTimeout(() => {
+      schedule(() => {
         setStage("REVEAL");
       }, 2450);
     } else {
-      window.setTimeout(() => {
+      schedule(() => {
         arenaAudio.playGachaOutcome(pullResult.highestRarity);
-        if (pullResult.highestRarity === "SSR") {
+        if (pullResult.highestRarity === "UR") {
+          onAuraOverride?.({
+            primaryColor: "#FF3B7F",
+            secondaryColor: "#F5C451",
+            turbulence: 2.6,
+            speed: 2.4,
+            vortexStrength: 2.2,
+            curlScale: 1.5,
+            emberIntensity: 2.1,
+          });
+        } else if (pullResult.highestRarity === "SSR") {
           onAuraOverride?.({
             primaryColor: "#F5C451",
             secondaryColor: "#00D1FF",
@@ -302,7 +350,7 @@ export default function BlueLockManPullModal({
         setStage("OUTCOME");
       }, 620);
 
-      window.setTimeout(() => {
+      schedule(() => {
         setStage("REVEAL");
       }, 1900);
     }
@@ -320,7 +368,9 @@ export default function BlueLockManPullModal({
 
   const blmGlow =
     stage === "OUTCOME" && outcome === "super_goal"
-      ? "#F5C451"
+      ? pullResult.highestRarity === "UR"
+        ? "#FF3B7F"
+        : "#F5C451"
       : stage === "OUTCOME" && outcome === "goal"
       ? "#C084FC"
       : stage === "OUTCOME" && outcome === "deflected"
@@ -340,7 +390,9 @@ export default function BlueLockManPullModal({
 
   const outcomeTitle =
     outcome === "super_goal"
-      ? "SUPER GOAL!! // SSR JACKPOT!!"
+      ? pullResult.highestRarity === "UR"
+        ? "ULTRA SUPER GOAL!! // UR WORLD MASTER!!"
+        : "SUPER GOAL!! // SSR JACKPOT!!"
       : outcome === "goal"
       ? "GOAL!! // SR CONFIRMED"
       : outcome === "deflected"
@@ -358,17 +410,6 @@ export default function BlueLockManPullModal({
         className="pointer-events-none fixed inset-0 speed-lines-bg opacity-55"
       />
 
-      {/* Skip Button during animation */}
-      {stage !== "REVEAL" && (
-        <button
-          type="button"
-          onClick={() => setStage("REVEAL")}
-          className="fixed top-5 right-6 z-50 px-4 py-1.5 border border-manga-white/30 bg-pitch/85 font-mono text-xs tracking-[0.2em] uppercase text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
-        >
-          SKIP &raquo;
-        </button>
-      )}
-
       {/* STAGE 1-3: PENALTY-BOX SHOWDOWN VS BLUE LOCK MAN */}
       {stage !== "REVEAL" ? (
         <div
@@ -380,14 +421,23 @@ export default function BlueLockManPullModal({
               : ""
           }`}
         >
-          {/* Top Telemetry Strip */}
-          <div className="flex items-center justify-between px-5 py-3 border-b border-manga-white/15 font-mono text-[10px] tracking-[0.22em] uppercase">
+          {/* Top Telemetry Strip + Always-Visible SKIP Button */}
+          <div className="flex items-center justify-between gap-2 px-5 py-3 border-b border-manga-white/15 font-mono text-[10px] tracking-[0.22em] uppercase">
             <span className="text-ego-cyan">
               BLUE LOCK MAN // 195CM HOLOGRAM AI GK
             </span>
-            <span className="text-manga-white/60">
-              SCOUT x{entries.length} // SHOOT TO REVEAL
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="hidden sm:inline text-manga-white/60">
+                SCOUT x{entries.length} // SHOOT TO REVEAL
+              </span>
+              <button
+                type="button"
+                onClick={handleSkip}
+                className="px-3 py-1 border border-manga-white/35 bg-pitch text-xs font-bold tracking-[0.18em] uppercase text-manga-white hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+              >
+                SKIP &raquo;
+              </button>
+            </div>
           </div>
 
           {/* Penalty Box Canvas */}
@@ -500,7 +550,9 @@ export default function BlueLockManPullModal({
 
           {/* Legend */}
           <div className="px-5 py-2.5 border-t border-manga-white/15 bg-pitch/95 flex flex-wrap items-center justify-center gap-4 font-mono text-[10px] tracking-[0.16em] uppercase text-manga-white/60">
-            <span className="text-amber-300 font-bold">SUPER GOAL = SSR JACKPOT</span>
+            <span className="text-rose-400 font-bold">ULTRA GOAL = UR</span>
+            <span>//</span>
+            <span className="text-amber-300 font-bold">SUPER GOAL = SSR</span>
             <span>//</span>
             <span className="text-purple-300 font-bold">GOAL = SR</span>
             <span>//</span>

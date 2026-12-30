@@ -22,10 +22,10 @@ An interactive **11 vs 11 round-based 2D tactical football and FIFA-style charac
     - **DEFLECTED / BLOCKED** → **R (35%) / N (40%)**
   - Supports **1x** (`300 Gems`) and **10x** (`2,700 Gems`, guaranteed `SR+`), **50-pull SSR hard pity**, two banners (`Blue Lock Egoist Scout` & `New Gen XI Rate-Up`), and automatic duplicate **Limit Breaks (`★1–★5`)** + bonus Training Data.
 - **Player Collecting Bag (`BAG`):**
-  - Tracks all **36 collectible Blue Lock FIFA cards** (`ALL / OWNED / MISSING` filters, rarity & position filters, `BY STRIKER` and `ALL CARDS` views).
-  - Uncollected cards display as dark `LOCKED` FIFA silhouettes with direct Scout shortcuts; owned cards open an inspector modal for **Training Data Level-Up (`+1 LV` / `+5 LV`)**.
-- **Squad Builder & Best Position Affinity (`SQUAD XI`):**
-  - Interactive 11-slot 2D pitch with 4 selectable formations (`3-4-3`, `4-3-3`, `4-4-2`, `3-5-2`), one-click **`AUTO-BEST XI`**, and canonical **Best Position** modifiers:
+  - Tracks all **36 collectible Blue Lock FIFA cards** (`ALL / OWNED / LOCKED` filters, rarity & position filters, `BY STRIKER` and `ALL CARDS` views).
+  - Uncollected cards display their full colored character portrait behind a front `🔒 LOCKED` seal and open an interactive **Card Preview Modal** (`LV.1 BASE` vs `MAX LV ★5` stat & Ult preview, clean-art toggle, and direct Scout shortcut); owned cards support **Training Data Level-Up (`+1 LV` / `+5 LV`)**.
+- **Squad Builder, Drag-and-Drop & Best Position Affinity (`SQUAD XI`):**
+  - Interactive **drag-and-drop** 11-slot 2D pitch (drag owned bench cards onto any pitch slot with live `+20% / +5% / -15%` drop-target rings, or drag players between pitch slots to swap positions) with 4 selectable formations (`3-4-3`, `4-3-3`, `4-4-2`, `3-5-2`), optional locked-roster previews, one-click **`AUTO-BEST XI`**, and canonical **Best Position** modifiers:
     - **Best Position Match:** `+20% BEST POS`
     - **Secondary Position Match:** `+5% FIT`
     - **Out of Position:** `-15% OUT OF POS`
@@ -37,7 +37,7 @@ An interactive **11 vs 11 round-based 2D tactical football and FIFA-style charac
 
 ## 12-Character Roster, Best Positions & Rarity Tiers
 
-**36 Collectible Blue Lock Cards** across all 12 strikers, plus **4 Blue Lock Facility N-tier starter units** (`Blue Lock Man [GK]` and 3 Facility Defenders) so new saves can immediately play 11v11 matches alongside **3,000 starter Ego Gems**:
+**36 Collectible Blue Lock Cards** across all 12 strikers, plus **4 Blue Lock Facility N-tier starter units** (`Blue Lock Man [GK]` and 3 Facility Defenders) so new saves can immediately play 11v11 matches alongside **30,000 starter Ego Gems** for gacha testing:
 
 | # | Character | Best Pos (Card) | Sub Pos | Available Rarities | Signature Attack Ult | Signature Defense Ult |
 | :-: | :--- | :---: | :---: | :---: | :--- | :--- |

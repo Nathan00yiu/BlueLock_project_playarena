@@ -1,4 +1,13 @@
-export type Rarity = "N" | "R" | "SR" | "SSR";
+import { EXPANSION_BLUEPRINTS } from "./charactersExpansion.ts";
+import {
+  buildCardUlts,
+  type CharacterUlt,
+  type UltCategory,
+} from "./ultKits.ts";
+
+export type { CharacterUlt, UltCategory };
+
+export type Rarity = "N" | "R" | "SR" | "SSR" | "UR";
 
 export type Position = "FW" | "MF" | "DF" | "GK";
 
@@ -15,6 +24,36 @@ export type CharacterKey =
   | "aiku"
   | "kaiser"
   | "sae"
+  | "gagamaru"
+  | "igarashi"
+  | "raichi"
+  | "kuon"
+  | "niko"
+  | "tsurugi"
+  | "aryu"
+  | "naruhaya"
+  | "tokimitsu"
+  | "nanase"
+  | "kurona"
+  | "kiyora"
+  | "otoya"
+  | "yukimiya"
+  | "karasu"
+  | "hiori"
+  | "sendou"
+  | "ness"
+  | "agi"
+  | "loki"
+  | "lavinho"
+  | "chris_prince"
+  | "snuffy"
+  | "lorenzo"
+  | "charles"
+  | "hugo"
+  | "bunny"
+  | "noa"
+  | "teddy"
+  | "onazi"
   | "bluelockman"
   | "facility_dfl"
   | "facility_dfc"
@@ -47,6 +86,395 @@ export interface UltSkill {
   description: string;
 }
 
+export type UltShotTier =
+  | "SUPER_GOAL"
+  | "GOAL"
+  | "BLOCKED"
+  | "STEAL"
+  | "SUPER_CLEAR"
+  | "NORMAL_BLOCK"
+  | "DEFENSE_SAVE"
+  | "CONCEDED";
+
+export interface ComboSynergy {
+  id: string;
+  members: [CharacterKey, CharacterKey];
+  title: string;
+  /** Short play-by-play template for the combo animation */
+  playline: string;
+  /** Multiplicative bonus percentage (e.g. 0.18 = +18%) */
+  bonusPct: number;
+  accentColor: string;
+}
+
+/**
+ * Iconic Blue Lock duo synergies triggered when both characters join the same Attack/Defense combo.
+ */
+export const COMBO_SYNERGIES: ComboSynergy[] = [
+  {
+    id: "itoshi_brothers",
+    members: ["sae", "rin"],
+    title: "ITOSHI BROTHERS // SUPER PASS → DESTROYER",
+    playline: "Sae threads a razor-sharp super pass straight to Rin for an unstoppable finish!",
+    bonusPct: 0.18,
+    accentColor: "#00FFA3",
+  },
+  {
+    id: "demon_maestro",
+    members: ["sae", "shidou"],
+    title: "MAESTRO × DEMON // DRAGON BIG BANG",
+    playline: "Sae launches an impossible aerial pass into Shidou's Big Bang Drive!",
+    bonusPct: 0.18,
+    accentColor: "#FF1E56",
+  },
+  {
+    id: "nagi_reo",
+    members: ["nagi", "reo"],
+    title: "CHAMELEON × MIRACLE // SYNC VOLLEY",
+    playline: "Reo mirrors the perfect assist and Nagi kills all spin into a Revolver Volley!",
+    bonusPct: 0.16,
+    accentColor: "#C084FC",
+  },
+  {
+    id: "isagi_kaiser",
+    members: ["isagi", "kaiser"],
+    title: "EMPEROR × DEMON KING // DUAL IMPACT",
+    playline: "Isagi and Kaiser devour the same lane to detonate a dual-vector strike!",
+    bonusPct: 0.16,
+    accentColor: "#2979FF",
+  },
+  {
+    id: "isagi_bachira",
+    members: ["isagi", "bachira"],
+    title: "MONSTER × METAVISION // DIRECT LINK",
+    playline: "Bachira dances past the line and feeds Isagi's zero-touch Direct Volley!",
+    bonusPct: 0.15,
+    accentColor: "#FFD600",
+  },
+  {
+    id: "isagi_chigiri",
+    members: ["isagi", "chigiri"],
+    title: "PANTHER × METAVISION // 44° BREAK",
+    playline: "Isagi unlocks the flank and Chigiri explodes into the 44° Panther Snipe!",
+    bonusPct: 0.14,
+    accentColor: "#FF3B5C",
+  },
+  {
+    id: "barou_kunigami",
+    members: ["barou", "kunigami"],
+    title: "TYRANT × WILD CARD // TWIN CANNON",
+    playline: "Dual powerhouse strikers shatter the defensive line with brutal exit velocity!",
+    bonusPct: 0.14,
+    accentColor: "#FF6B00",
+  },
+  {
+    id: "aiku_niko",
+    members: ["aiku", "niko"],
+    title: "SERPENT × WATCHTOWER // UBERS LOCK",
+    playline: "Niko reads the blind spot and Aiku closes the lane with zero error!",
+    bonusPct: 0.16,
+    accentColor: "#10B981",
+  },
+  {
+    id: "aiku_aryu",
+    members: ["aiku", "aryu"],
+    title: "IRON WALL × SKYSCRAPER // NO-FLY ZONE",
+    playline: "Twin U-20 titans dominate the sky to erase every aerial cross!",
+    bonusPct: 0.15,
+    accentColor: "#D4A8FF",
+  },
+  {
+    id: "gagamaru_niko",
+    members: ["gagamaru", "niko"],
+    title: "BEAST × WATCHTOWER // LAST STAND",
+    playline: "Niko forces the shot wide straight into Gagamaru's bear-claw reflex dive!",
+    bonusPct: 0.14,
+    accentColor: "#2EE8A8",
+  },
+  {
+    id: "nagi_tsurugi",
+    members: ["nagi", "tsurugi"],
+    title: "TEAM V // GENIUS × ACCELERATION",
+    playline: "Tsurugi explodes down the touchline and cuts back for Nagi's dead-stop volley!",
+    bonusPct: 0.13,
+    accentColor: "#A4FF3A",
+  },
+  {
+    id: "isagi_kurona",
+    members: ["isagi", "kurona"],
+    title: "PLANET HOTLINE // ZERO-LAG ORBIT",
+    playline: "Kurona snaps rapid wall-passes around Isagi to shatter the defensive line!",
+    bonusPct: 0.16,
+    accentColor: "#FB7185",
+  },
+  {
+    id: "isagi_hiori",
+    members: ["isagi", "hiori"],
+    title: "REFLEX × METAVISION // NO-LOOK DIRECT",
+    playline: "Hiori fires an impossible no-look curver straight onto Isagi's Direct Shot!",
+    bonusPct: 0.18,
+    accentColor: "#22D3EE",
+  },
+  {
+    id: "karasu_otoya",
+    members: ["karasu", "otoya"],
+    title: "ASSASSIN × NINJA // SHADOW EXECUTION",
+    playline: "Karasu draws the trap while Otoya ghosts behind the line for a stealth finish!",
+    bonusPct: 0.15,
+    accentColor: "#34D399",
+  },
+  {
+    id: "kaiser_ness",
+    members: ["kaiser", "ness"],
+    title: "EMPEROR × MAGICIAN // BASTARD SPELL",
+    playline: "Ness bends a magical assist straight onto Kaiser's world-fastest right swing!",
+    bonusPct: 0.16,
+    accentColor: "#D946EF",
+  },
+  {
+    id: "loki_charles",
+    members: ["loki", "charles"],
+    title: "PXG MASTER × CONTRARIAN // GODSPEED IMP",
+    playline: "Charles launches a contrarian rabona laser and Loki breaks the sound barrier to finish!",
+    bonusPct: 0.2,
+    accentColor: "#38BDF8",
+  },
+  {
+    id: "snuffy_lorenzo",
+    members: ["snuffy", "lorenzo"],
+    title: "CROWN MESSENGER × ACE EATER // UBERS COFFIN",
+    playline: "Snuffy designs the tactical trap and Don Lorenzo erases the rival ace completely!",
+    bonusPct: 0.2,
+    accentColor: "#A855F7",
+  },
+  {
+    id: "lavinho_bunny",
+    members: ["lavinho", "bunny"],
+    title: "FC BARCHA // GINGA × SKY-HOPPER",
+    playline: "Lavinho dances past two markers and floats a lofted chip for Bunny's stratospheric volley!",
+    bonusPct: 0.2,
+    accentColor: "#FACC15",
+  },
+  {
+    id: "loki_hugo",
+    members: ["loki", "hugo"],
+    title: "FRANCE U-20 // GODSPEED × GRAVITY AXIS",
+    playline: "Hugo collapses the midfield's balance and unleashes Loki into open space!",
+    bonusPct: 0.2,
+    accentColor: "#3B82F6",
+  },
+  {
+    id: "noa_isagi",
+    members: ["noa", "isagi"],
+    title: "WORLD #1 × DEMON KING // LOGICAL AMBIDEXTERITY",
+    playline: "Noel Noa draws three markers and tees up Isagi for a zero-error logical finish!",
+    bonusPct: 0.2,
+    accentColor: "#F5C451",
+  },
+  {
+    id: "noa_kaiser",
+    members: ["noa", "kaiser"],
+    title: "BASTARD MÜNCHEN // MACHINE × EMPEROR",
+    playline: "Noel Noa's logical break opens the needle's eye for Kaiser's thunderous impact!",
+    bonusPct: 0.2,
+    accentColor: "#2979FF",
+  },
+  {
+    id: "noa_loki",
+    members: ["noa", "loki"],
+    title: "FRANCE WORLD FIVE // MACHINE × GODSPEED",
+    playline: "Noel Noa and Julian Loki tear the pitch apart with terrifying world-champion speed!",
+    bonusPct: 0.22,
+    accentColor: "#38BDF8",
+  },
+  {
+    id: "teddy_chris_prince",
+    members: ["teddy", "chris_prince"],
+    title: "ENGLAND // RAINBOW KNIGHT × PERFECT HERO",
+    playline: "Teddy Knight slices inside with a Rainbow Cut-In and tees up Chris Prince's cannon!",
+    bonusPct: 0.2,
+    accentColor: "#38BDF8",
+  },
+  {
+    id: "teddy_hugo",
+    members: ["teddy", "hugo"],
+    title: "NEW GEN XI // GRAVITY AXIS × RAINBOW CUT",
+    playline: "Hugo tilts the midfield balance and unleashes Teddy Knight's unreadable wing cut-in!",
+    bonusPct: 0.2,
+    accentColor: "#60A5FA",
+  },
+];
+
+export function findComboSynergy(keys: CharacterKey[]): ComboSynergy | null {
+  const keySet = new Set(keys);
+  for (const syn of COMBO_SYNERGIES) {
+    if (keySet.has(syn.members[0]) && keySet.has(syn.members[1])) {
+      return syn;
+    }
+  }
+  return null;
+}
+
+/**
+ * Every player has strictly ONE Ult (either ATTACK ULT or DEFENSE ULT):
+ * - Attack-Ult players (FW & attacking MF) have ATTACK ULT only (they defend with Normal Block — no Ult popup).
+ * - Defense-Ult players (DF, GK & defensive anchors like Karasu) have DEFENSE ULT only (they attack with Normal Shot — no Ult popup).
+ */
+export type UltType = "ATTACK" | "DEFENSE";
+
+export function getCardUltType(card: CharacterCard): UltType {
+  if (card.ultType) return card.ultType;
+  return card.bestPosition === "DF" || card.bestPosition === "GK"
+    ? "DEFENSE"
+    : "ATTACK";
+}
+
+export function getPrimaryUlt(card: CharacterCard): {
+  type: UltType;
+  skill: UltSkill;
+} {
+  const type = getCardUltType(card);
+  return {
+    type,
+    skill: type === "ATTACK" ? card.attackUlt : card.defenseUlt,
+  };
+}
+
+export function hasAttackUlt(card: CharacterCard): boolean {
+  return card.ults.some(
+    (u) => u.category === "SHOOT" || u.category === "PASS" || u.category === "DRIBBLE"
+  );
+}
+
+export function hasDefenseUlt(card: CharacterCard): boolean {
+  return card.ults.some((u) => u.category === "DEFENSE");
+}
+
+export function getUltsByCategory(
+  card: CharacterCard,
+  category: UltCategory
+): CharacterUlt[] {
+  return card.ults.filter((u) => u.category === category);
+}
+
+export function getAttackUlts(card: CharacterCard): CharacterUlt[] {
+  return card.ults.filter(
+    (u) => u.category === "SHOOT" || u.category === "PASS" || u.category === "DRIBBLE"
+  );
+}
+
+export function getDefenseUlts(card: CharacterCard): CharacterUlt[] {
+  return card.ults.filter((u) => u.category === "DEFENSE");
+}
+
+export function hasPhaseUlt(
+  card: CharacterCard,
+  phase: "ATTACK" | "DEFENSE"
+): boolean {
+  return phase === "ATTACK" ? hasAttackUlt(card) : hasDefenseUlt(card);
+}
+
+/**
+ * Picks a RANDOM manga panel (1..5) for a character's Ult cut-in so consecutive Ults
+ * never lock to the same image. Prefers avoiding `avoidUrl` when possible.
+ */
+export function pickRandomUltPanel(
+  card: CharacterCard,
+  avoidUrl?: string,
+  rng: () => number = Math.random
+): string {
+  if (card.isStarterFacility) return "";
+  const dir = card.ultPanelDir ?? card.characterKey;
+  const candidates = [1, 2, 3, 4, 5].map(
+    (num) => `/panels/optimized/edited/${dir}/${dir}-${num}.webp`
+  );
+  const pool =
+    avoidUrl && candidates.length > 1
+      ? candidates.filter((u) => u !== avoidUrl)
+      : candidates;
+  const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)));
+  return pool[idx];
+}
+
+export interface UltPanelSet {
+  superGoal: number;
+  goal: number;
+  blocked: number;
+  defenseSave: number;
+  conceded: number;
+}
+
+/**
+ * Reference manga panel index table (1..5 under /panels/optimized/edited/<char>/)
+ * retained for deterministic lookups/tests alongside pickRandomUltPanel().
+ */
+export const CHARACTER_ULT_PANELS: Partial<Record<CharacterKey, UltPanelSet>> = {
+  isagi:    { superGoal: 2, goal: 3, blocked: 4, defenseSave: 1, conceded: 5 },
+  barou:    { superGoal: 3, goal: 1, blocked: 2, defenseSave: 5, conceded: 4 },
+  nagi:     { superGoal: 1, goal: 4, blocked: 5, defenseSave: 3, conceded: 2 },
+  bachira:  { superGoal: 5, goal: 1, blocked: 2, defenseSave: 3, conceded: 4 },
+  chigiri:  { superGoal: 3, goal: 2, blocked: 5, defenseSave: 1, conceded: 4 },
+  kunigami: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  reo:      { superGoal: 2, goal: 4, blocked: 3, defenseSave: 5, conceded: 1 },
+  rin:      { superGoal: 2, goal: 5, blocked: 1, defenseSave: 4, conceded: 3 },
+  shidou:   { superGoal: 2, goal: 4, blocked: 5, defenseSave: 3, conceded: 1 },
+  aiku:     { superGoal: 1, goal: 3, blocked: 5, defenseSave: 4, conceded: 2 },
+  kaiser:   { superGoal: 1, goal: 3, blocked: 5, defenseSave: 4, conceded: 2 },
+  sae:      { superGoal: 5, goal: 3, blocked: 2, defenseSave: 1, conceded: 4 },
+  gagamaru: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  igarashi: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  raichi:   { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  kuon:     { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  niko:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  tsurugi:      { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  aryu:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  naruhaya:     { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  tokimitsu:    { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  nanase:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  kurona:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  kiyora:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  otoya:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  yukimiya:     { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  karasu:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  hiori:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  sendou:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  ness:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  agi:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  loki:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  lavinho:      { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  chris_prince: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  snuffy:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  lorenzo:      { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  charles:      { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  hugo:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  bunny:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  noa:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  teddy:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  onazi:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+};
+
+export function getCharacterUltPanel(
+  card: CharacterCard,
+  tier: UltShotTier
+): string {
+  const dir = card.ultPanelDir ?? card.characterKey;
+  const set = CHARACTER_ULT_PANELS[card.characterKey];
+  if (!set) return card.panelImage;
+
+  const num =
+    tier === "SUPER_GOAL"
+      ? set.superGoal
+      : tier === "GOAL"
+      ? set.goal
+      : tier === "BLOCKED"
+      ? set.blocked
+      : tier === "DEFENSE_SAVE" || tier === "STEAL" || tier === "SUPER_CLEAR"
+      ? set.defenseSave
+      : set.conceded;
+
+  return `/panels/optimized/edited/${dir}/${dir}-${num}.webp`;
+}
+
 export interface CharacterCard {
   id: string;
   characterKey: CharacterKey;
@@ -62,6 +490,10 @@ export interface CharacterCard {
   accentColor: string;
   secondaryColor: string;
   baseStats: FifaBaseStats;
+  /** Strictly ONE Ult type per card for legacy helpers */
+  ultType: UltType;
+  /** 1 Ult for N/R/SR; 2 Ults for SSR/UR (SHOOT, PASS, DRIBBLE, and/or DEFENSE) */
+  ults: CharacterUlt[];
   attackUlt: UltSkill;
   defenseUlt: UltSkill;
   /** Edited 16:9 manga panel used in Ult Cut-Ins & Card details */
@@ -70,6 +502,8 @@ export interface CharacterCard {
   thumbImage: string;
   /** Optional transparent character cutout for FIFA card pop-out & cut-ins */
   cutoutImage?: string;
+  /** Optional override folder under /panels/optimized/edited/<dir> for alternate UR forms (e.g. isagi_gamble) */
+  ultPanelDir?: string;
   shader: AuraShaderPreset;
   /** True for non-gacha Blue Lock Facility starter units (Blue Lock Man GK & Facility DFs) */
   isStarterFacility?: boolean;
@@ -90,7 +524,7 @@ export interface CharacterMeta {
   availableRarities: Rarity[];
 }
 
-export const RARITY_ORDER: Rarity[] = ["SSR", "SR", "R", "N"];
+export const RARITY_ORDER: Rarity[] = ["UR", "SSR", "SR", "R", "N"];
 
 export const RARITY_META: Record<
   Rarity,
@@ -123,7 +557,7 @@ export const RARITY_META: Record<
     bgFrom: "#0E294D",
     bgTo: "#071326",
     maxLevel: 30,
-    pullRate: 0.35,
+    pullRate: 0.34,
   },
   SR: {
     label: "SR",
@@ -143,7 +577,17 @@ export const RARITY_META: Record<
     bgFrom: "#0E1D59",
     bgTo: "#050A24",
     maxLevel: 50,
-    pullRate: 0.05,
+    pullRate: 0.045,
+  },
+  UR: {
+    label: "UR",
+    fullName: "ULTRA RARE",
+    color: "#FF3B7F",
+    borderColor: "#FF4D8D",
+    bgFrom: "#2A0A26",
+    bgTo: "#090414",
+    maxLevel: 60,
+    pullRate: 0.015,
   },
 };
 
@@ -157,7 +601,7 @@ export const HERO_AURA_PRESET: AuraShaderPreset = {
   emberIntensity: 1.0,
 };
 
-interface Blueprint {
+export interface Blueprint {
   key: CharacterKey;
   index: string;
   name: string;
@@ -170,8 +614,10 @@ interface Blueprint {
   accentColor: string;
   secondaryColor: string;
   shader: AuraShaderPreset;
-  /** Normalized 0-100 profile at SSR baseline; scaled cleanly for N / R / SR / SSR */
+  /** Normalized 0-100 profile at SSR/UR baseline; scaled cleanly for N / R / SR / SSR / UR */
   ssrProfile: FifaBaseStats;
+  /** Optional explicit single-Ult type override (defaults to DEFENSE for DF/GK, ATTACK for FW/MF) */
+  ultType?: UltType;
   rarities: Rarity[];
   variants: Partial<
     Record<
@@ -180,6 +626,11 @@ interface Blueprint {
         epithet: string;
         panelNum: number;
         cutoutNum?: 1 | 2;
+        nameOverride?: string;
+        shortNameOverride?: string;
+        accentColorOverride?: string;
+        ultPanelDir?: string;
+        baseStatsOverride?: FifaBaseStats;
         attackUlt: UltSkill;
         defenseUlt: UltSkill;
       }
@@ -188,15 +639,16 @@ interface Blueprint {
 }
 
 const RARITY_STAT_SCALE: Record<Rarity, number> = {
-  N: 0.68,
-  R: 0.79,
-  SR: 0.89,
+  N: 0.62,
+  R: 0.73,
+  SR: 0.85,
   SSR: 1.0,
+  UR: 1.0,
 };
 
 function scaleProfile(profile: FifaBaseStats, rarity: Rarity): FifaBaseStats {
   const m = RARITY_STAT_SCALE[rarity];
-  const clamp = (v: number) => Math.max(42, Math.min(99, Math.round(v * m)));
+  const clamp = (v: number) => Math.max(36, Math.min(110, Math.round(v * m)));
   return {
     pac: clamp(profile.pac),
     sho: clamp(profile.sho),
@@ -230,8 +682,8 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 0.85,
       emberIntensity: 1.15,
     },
-    ssrProfile: { pac: 90, sho: 96, pas: 93, dri: 91, def: 78, phy: 82 },
-    rarities: ["N", "R", "SR", "SSR"],
+    ssrProfile: { pac: 84, sho: 90, pas: 86, dri: 85, def: 70, phy: 74 },
+    rarities: ["N", "R", "SR", "SSR", "UR"],
     variants: {
       N: {
         epithet: "SPATIAL STRIKER",
@@ -307,6 +759,29 @@ const BLUEPRINTS: Blueprint[] = [
           description: "Shatters the rival striker's play before the swing completes.",
         },
       },
+      UR: {
+        nameOverride: "ISAGI YOICHI (GAMBLE)",
+        shortNameOverride: "ISAGI [GAMBLE]",
+        accentColorOverride: "#00FFA3",
+        ultPanelDir: "isagi_gamble",
+        epithet: "ALL-IN GAMBLE // DEMON KING",
+        panelNum: 1,
+        baseStatsOverride: { pac: 88, sho: 95, pas: 92, dri: 90, def: 77, phy: 80 },
+        attackUlt: {
+          name: "Demon King: All-In Luck Volley",
+          subtitle: "CHAOS GAMBLE AWAKENING",
+          impactWord: "ALL-IN GAMBLE!!",
+          multiplier: 1.79,
+          description: "Stakes his entire ego on the wildest 1% pocket of chaos and buries the game-winning direct shot.",
+        },
+        defenseUlt: {
+          name: "White-Soul Zero Gamble Read",
+          subtitle: "ULTIMATE METAVISION",
+          impactWord: "CHECKMATE!!",
+          multiplier: 1.6,
+          description: "Bets everything on the sole winning line to erase the enemy's ultimate play.",
+        },
+      },
     },
   },
 
@@ -331,7 +806,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.45,
       emberIntensity: 1.4,
     },
-    ssrProfile: { pac: 89, sho: 97, pas: 74, dri: 92, def: 72, phy: 95 },
+    ssrProfile: { pac: 83, sho: 91, pas: 66, dri: 86, def: 63, phy: 89 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -432,7 +907,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 0.58,
       emberIntensity: 1.05,
     },
-    ssrProfile: { pac: 86, sho: 95, pas: 86, dri: 97, def: 66, phy: 84 },
+    ssrProfile: { pac: 79, sho: 89, pas: 79, dri: 91, def: 56, phy: 76 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -534,7 +1009,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.3,
       emberIntensity: 1.3,
     },
-    ssrProfile: { pac: 92, sho: 88, pas: 92, dri: 98, def: 74, phy: 76 },
+    ssrProfile: { pac: 86, sho: 81, pas: 86, dri: 93, def: 64, phy: 68 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -636,7 +1111,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.05,
       emberIntensity: 1.35,
     },
-    ssrProfile: { pac: 99, sho: 91, pas: 87, dri: 94, def: 77, phy: 80 },
+    ssrProfile: { pac: 94, sho: 84, pas: 80, dri: 88, def: 68, phy: 72 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -738,7 +1213,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.32,
       emberIntensity: 1.5,
     },
-    ssrProfile: { pac: 87, sho: 96, pas: 76, dri: 84, def: 86, phy: 98 },
+    ssrProfile: { pac: 80, sho: 90, pas: 68, dri: 76, def: 79, phy: 92 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -840,7 +1315,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 0.96,
       emberIntensity: 1.22,
     },
-    ssrProfile: { pac: 88, sho: 89, pas: 95, dri: 92, def: 91, phy: 88 },
+    ssrProfile: { pac: 82, sho: 82, pas: 89, dri: 86, def: 84, phy: 82 },
     rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
@@ -942,7 +1417,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.1,
       emberIntensity: 1.25,
     },
-    ssrProfile: { pac: 93, sho: 98, pas: 93, dri: 96, def: 85, phy: 90 },
+    ssrProfile: { pac: 87, sho: 92, pas: 86, dri: 90, def: 77, phy: 83 },
     rarities: ["SR", "SSR"],
     variants: {
       SR: {
@@ -1007,7 +1482,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.35,
       emberIntensity: 1.45,
     },
-    ssrProfile: { pac: 93, sho: 98, pas: 79, dri: 91, def: 75, phy: 94 },
+    ssrProfile: { pac: 87, sho: 92, pas: 71, dri: 84, def: 66, phy: 88 },
     rarities: ["SR", "SSR"],
     variants: {
       SR: {
@@ -1073,7 +1548,7 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 0.9,
       emberIntensity: 1.18,
     },
-    ssrProfile: { pac: 90, sho: 76, pas: 86, dri: 82, def: 99, phy: 97 },
+    ssrProfile: { pac: 83, sho: 67, pas: 79, dri: 74, def: 94, phy: 91 },
     rarities: ["SR", "SSR"],
     variants: {
       SR: {
@@ -1138,32 +1613,32 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 1.2,
       emberIntensity: 1.38,
     },
-    ssrProfile: { pac: 95, sho: 99, pas: 90, dri: 95, def: 82, phy: 91 },
-    rarities: ["SSR"],
+    ssrProfile: { pac: 90, sho: 96, pas: 85, dri: 91, def: 75, phy: 86 },
+    rarities: ["UR"],
     variants: {
-      SSR: {
+      UR: {
         epithet: "GOD'S CHOSEN EMPEROR",
         panelNum: 2,
         cutoutNum: 1,
         attackUlt: {
-          name: "Kaiser Impact: Beinschuss",
+          name: "Kaiser Impact: Magnus",
           subtitle: "WORLD #1 SWING SPEED",
           impactWord: "KAISER IMPACT",
-          multiplier: 1.72,
-          description: "Threads an impossible royal-blue & gold overhead rocket through the needle's eye.",
+          multiplier: 1.78,
+          description: "Threads an impossible royal-blue & gold curved rocket through the needle's eye.",
         },
         defenseUlt: {
           name: "Emperor Metavision Intercept",
           subtitle: "NEW GEN XI",
           impactWord: "KNEEL",
-          multiplier: 1.48,
+          multiplier: 1.56,
           description: "Cuts off the rival counter with cold New Gen XI anticipation.",
         },
       },
     },
   },
 
-  // 12. SAE ITOSHI — SSR ONLY (Best: MF)
+  // 12. SAE ITOSHI — UR ONLY (Best: MF)
   {
     key: "sae",
     index: "12",
@@ -1184,10 +1659,10 @@ const BLUEPRINTS: Blueprint[] = [
       curlScale: 0.78,
       emberIntensity: 1.2,
     },
-    ssrProfile: { pac: 92, sho: 94, pas: 99, dri: 98, def: 88, phy: 84 },
-    rarities: ["SSR"],
+    ssrProfile: { pac: 88, sho: 89, pas: 96, dri: 94, def: 82, phy: 78 },
+    rarities: ["UR"],
     variants: {
-      SSR: {
+      UR: {
         epithet: "NEW GEN XI MAESTRO",
         panelNum: 1,
         cutoutNum: 1,
@@ -1195,30 +1670,588 @@ const BLUEPRINTS: Blueprint[] = [
           name: "Beautiful Destruction",
           subtitle: "IMPOSSIBLE-ANGLE FINISHER",
           impactWord: "MAESTRO",
-          multiplier: 1.68,
+          multiplier: 1.76,
           description: "Floats past slide tackles in numerical flow and curls an impossible-angle goal.",
         },
         defenseUlt: {
           name: "Surgical Counter-Steal",
           subtitle: "0.01° ERROR",
           impactWord: "DISSECTED",
-          multiplier: 1.6,
+          multiplier: 1.65,
           description: "Reads the attacker's center of gravity and steals the ball with zero wasted motion.",
+        },
+      },
+    },
+  },
+
+  // 13. GAGAMARU GIN — N / R / SR / SSR (Best: GK, Secondary: DF)
+  {
+    key: "gagamaru",
+    index: "13",
+    name: "GAGAMARU GIN",
+    shortName: "GAGAMARU",
+    japaneseName: "我牙丸 吟",
+    jerseyNumber: "#06",
+    bestPosition: "GK",
+    positionLabel: "GK",
+    secondaryPosition: "DF",
+    accentColor: "#2EE8A8",
+    secondaryColor: "#0E7C5B",
+    shader: {
+      primaryColor: "#2EE8A8",
+      secondaryColor: "#0E7C5B",
+      turbulence: 1.4,
+      speed: 1.5,
+      vortexStrength: 1.2,
+      curlScale: 0.95,
+      emberIntensity: 1.25,
+    },
+    ssrProfile: { pac: 82, sho: 72, pas: 74, dri: 70, def: 94, phy: 92 },
+    rarities: ["N", "R", "SR", "SSR"],
+    variants: {
+      N: {
+        epithet: "WILD REFLEX",
+        panelNum: 1,
+        attackUlt: {
+          name: "Acrobatic Clear Kick",
+          subtitle: "INSTINCT LAUNCH",
+          impactWord: "WILD!",
+          multiplier: 1.08,
+          description: "Hurls a flat distribution forward from a diving stance.",
+        },
+        defenseUlt: {
+          name: "Wild Dive Save",
+          subtitle: "RAW INSTINCT",
+          impactWord: "BLOCK!",
+          multiplier: 1.24,
+          description: "Throws his whole body horizontally to punch the ball wide.",
+        },
+      },
+      R: {
+        epithet: "BEAST DIVING",
+        panelNum: 2,
+        attackUlt: {
+          name: "Scorpion Restart",
+          subtitle: "FLEXIBLE BODY",
+          impactWord: "SPRING!",
+          multiplier: 1.15,
+          description: "Launches an unexpected counter throw right past midfield.",
+        },
+        defenseUlt: {
+          name: "Handstand Reflex Parry",
+          subtitle: "ACROBAT GK",
+          impactWord: "SAVED!",
+          multiplier: 1.38,
+          description: "Flips onto one hand to tip a top-corner shot over the bar.",
+        },
+      },
+      SR: {
+        epithet: "BEAR-SLAYER",
+        panelNum: 3,
+        attackUlt: {
+          name: "Scorpion Box Volley",
+          subtitle: "LAST-MINUTE RUSH",
+          impactWord: "SCORPION",
+          multiplier: 1.28,
+          description: "Charges up for a corner kick and twists into a fierce header.",
+        },
+        defenseUlt: {
+          name: "Bear-Claw Instinct Grab",
+          subtitle: "U-20 GUARDIAN",
+          impactWord: "CAUGHT!",
+          multiplier: 1.54,
+          description: "Snatches a blistering point-blank volley straight out of mid-air.",
+        },
+      },
+      SSR: {
+        epithet: "EGOIST GUARDIAN",
+        panelNum: 4,
+        attackUlt: {
+          name: "Wild Counter-Rocket",
+          subtitle: "APEX DISTRIBUTION",
+          impactWord: "UNLEASH!",
+          multiplier: 1.35,
+          description: "Triggers a lethal instant counter straight to the striker line.",
+        },
+        defenseUlt: {
+          name: "Beast God: Zero-Point Save",
+          subtitle: "BLUE LOCK #1 GK",
+          impactWord: "DENIED!!",
+          multiplier: 1.72,
+          description: "Twists in mid-air like a mountain beast to parry even Super-Goal trajectories.",
+        },
+      },
+    },
+  },
+
+  // 14. IGARASHI GURIMU — N / R (Best: DF)
+  {
+    key: "igarashi",
+    index: "14",
+    name: "IGARASHI GURIMU",
+    shortName: "IGARASHI",
+    japaneseName: "五十嵐 栗夢",
+    jerseyNumber: "#13",
+    bestPosition: "DF",
+    positionLabel: "CB",
+    accentColor: "#F4B834",
+    secondaryColor: "#92600A",
+    shader: {
+      primaryColor: "#F4B834",
+      secondaryColor: "#92600A",
+      turbulence: 1.0,
+      speed: 1.05,
+      vortexStrength: 0.9,
+      curlScale: 0.75,
+      emberIntensity: 1.0,
+    },
+    ssrProfile: { pac: 74, sho: 64, pas: 66, dri: 68, def: 78, phy: 76 },
+    rarities: ["N", "R"],
+    variants: {
+      N: {
+        epithet: "NAMUSAN BLOCK",
+        panelNum: 1,
+        attackUlt: {
+          name: "Desperation Scramble",
+          subtitle: "MONK GRIT",
+          impactWord: "NAMUSAN!",
+          multiplier: 1.06,
+          description: "Throws himself forward praying for a lucky rebound.",
+        },
+        defenseUlt: {
+          name: "Face-Block Sacrifice",
+          subtitle: "ZERO SHAME",
+          impactWord: "NAMUSAN!",
+          multiplier: 1.22,
+          description: "Stays on the goal line to absorb a shot with sheer survival instinct.",
+        },
+      },
+      R: {
+        epithet: "MALICIA FOUL",
+        panelNum: 2,
+        attackUlt: {
+          name: "Penalty Box Dive",
+          subtitle: "DARK ARTS",
+          impactWord: "FOUL!!",
+          multiplier: 1.14,
+          description: "Draws desperate contact inside the crowded penalty area.",
+        },
+        defenseUlt: {
+          name: "Malicia Stopper Trap",
+          subtitle: "TACTICAL FOUL",
+          impactWord: "WHISTLE!",
+          multiplier: 1.36,
+          description: "Baits the charging striker into an aggressive shoulder foul to kill the attack.",
+        },
+      },
+    },
+  },
+
+  // 15. RAICHI JINGO — N / R / SR (Best: DF, Secondary: MF)
+  {
+    key: "raichi",
+    index: "15",
+    name: "RAICHI JINGO",
+    shortName: "RAICHI",
+    japaneseName: "雷市 陣吾",
+    jerseyNumber: "#22",
+    bestPosition: "DF",
+    positionLabel: "CDM",
+    secondaryPosition: "MF",
+    accentColor: "#FF762A",
+    secondaryColor: "#A63208",
+    shader: {
+      primaryColor: "#FF762A",
+      secondaryColor: "#A63208",
+      turbulence: 1.7,
+      speed: 1.4,
+      vortexStrength: 1.35,
+      curlScale: 1.1,
+      emberIntensity: 1.3,
+    },
+    ssrProfile: { pac: 83, sho: 74, pas: 75, dri: 74, def: 90, phy: 93 },
+    rarities: ["N", "R", "SR"],
+    variants: {
+      N: {
+        epithet: "STAMINA DOG",
+        panelNum: 1,
+        attackUlt: {
+          name: "Overtime Power Strike",
+          subtitle: "NO FATIGUE",
+          impactWord: "ROAR!",
+          multiplier: 1.1,
+          description: "Hammers a raw physical drive through tired defenders.",
+        },
+        defenseUlt: {
+          name: "Relentless Hound Press",
+          subtitle: "INFINITE LUNGS",
+          impactWord: "MINE!",
+          multiplier: 1.24,
+          description: "Stays glued to the ball carrier's heels until forced backward.",
+        },
+      },
+      R: {
+        epithet: "SEXY FOOTBALL",
+        panelNum: 2,
+        attackUlt: {
+          name: "Sexy Knuckle Drive",
+          subtitle: "PURE MUSCLE",
+          impactWord: "SEXY!!",
+          multiplier: 1.2,
+          description: "Crashes straight up the spine and unleashes a blistering strike.",
+        },
+        defenseUlt: {
+          name: "Sexy Man-Mark Clamp",
+          subtitle: "1v1 LOCKDOWN",
+          impactWord: "LOCKED!",
+          multiplier: 1.39,
+          description: "Cuts off every dribble angle with relentless physical pressure.",
+        },
+      },
+      SR: {
+        epithet: "MAN-MARK LOCK",
+        panelNum: 3,
+        attackUlt: {
+          name: "Bulldog Breakaway",
+          subtitle: "STAMINA MONSTER",
+          impactWord: "CRUSH!",
+          multiplier: 1.3,
+          description: "Out-muscles midfielders late in the match to smash toward goal.",
+        },
+        defenseUlt: {
+          name: "Sexy Football: Ace Prison",
+          subtitle: "ANTI-SNUFFY PRESS",
+          impactWord: "SHUTDOWN!",
+          multiplier: 1.56,
+          description: "Shackles the opposing ace in a suffocating 90-minute shadow mark.",
+        },
+      },
+    },
+  },
+
+  // 16. KUON WATARU — N / R (Best: DF, Secondary: MF)
+  {
+    key: "kuon",
+    index: "16",
+    name: "KUON WATARU",
+    shortName: "KUON",
+    japaneseName: "久遠 渉",
+    jerseyNumber: "#14",
+    bestPosition: "DF",
+    positionLabel: "CB",
+    secondaryPosition: "MF",
+    accentColor: "#7C9AFF",
+    secondaryColor: "#2C4296",
+    shader: {
+      primaryColor: "#7C9AFF",
+      secondaryColor: "#2C4296",
+      turbulence: 1.05,
+      speed: 1.2,
+      vortexStrength: 1.0,
+      curlScale: 0.85,
+      emberIntensity: 1.05,
+    },
+    ssrProfile: { pac: 78, sho: 74, pas: 76, dri: 72, def: 82, phy: 84 },
+    rarities: ["N", "R"],
+    variants: {
+      N: {
+        epithet: "HIGH JUMP",
+        panelNum: 1,
+        attackUlt: {
+          name: "Back-Post Header",
+          subtitle: "VERTICAL LEAP",
+          impactWord: "RISE!",
+          multiplier: 1.12,
+          description: "Hangs above markers to flick a sharp header toward goal.",
+        },
+        defenseUlt: {
+          name: "Aerial Clearance Leap",
+          subtitle: "AIR CONTROL",
+          impactWord: "CLEAR!",
+          multiplier: 1.22,
+          description: "Out-jumps the forward to head away a dangerous cross.",
+        },
+      },
+      R: {
+        epithet: "DOUBLE AGENT",
+        panelNum: 2,
+        attackUlt: {
+          name: "Hat-Trick Sky Hammer",
+          subtitle: "PEAK VERTICAL",
+          impactWord: "SOAR!",
+          multiplier: 1.22,
+          description: "Explodes upward for a clinical downward header.",
+        },
+        defenseUlt: {
+          name: "Tactical Sacrifice Tackle",
+          subtitle: "TEAM Z REDEMPTION",
+          impactWord: "STOPPED!",
+          multiplier: 1.38,
+          description: "Lunges recklessly across the lane to kill a guaranteed counter.",
+        },
+      },
+    },
+  },
+
+  // 17. NIKO IKKI — N / R / SR / SSR (Best: DF, Secondary: MF)
+  {
+    key: "niko",
+    index: "17",
+    name: "NIKO IKKI",
+    shortName: "NIKO",
+    japaneseName: "二子 一揮",
+    jerseyNumber: "#03",
+    bestPosition: "DF",
+    positionLabel: "CB",
+    secondaryPosition: "MF",
+    accentColor: "#38D6FF",
+    secondaryColor: "#0E5E82",
+    shader: {
+      primaryColor: "#38D6FF",
+      secondaryColor: "#0E5E82",
+      turbulence: 1.15,
+      speed: 1.25,
+      vortexStrength: 1.25,
+      curlScale: 0.9,
+      emberIntensity: 1.18,
+    },
+    ssrProfile: { pac: 81, sho: 70, pas: 88, dri: 80, def: 93, phy: 79 },
+    rarities: ["N", "R", "SR", "SSR"],
+    variants: {
+      N: {
+        epithet: "BLIND-SPOT",
+        panelNum: 1,
+        attackUlt: {
+          name: "Vision Through-Pass",
+          subtitle: "GAME READER",
+          impactWord: "SEEN!",
+          multiplier: 1.1,
+          description: "Spots the unmarked lane to start a quick build-up.",
+        },
+        defenseUlt: {
+          name: "Blind-Spot Interception",
+          subtitle: "TACTICAL EYE",
+          impactWord: "READ!",
+          multiplier: 1.25,
+          description: "Steals the ball from the blind side of the rushing winger.",
+        },
+      },
+      R: {
+        epithet: "SHADOW BRAIN",
+        panelNum: 2,
+        attackUlt: {
+          name: "Switch-Field Ping",
+          subtitle: "FIELD SCAN",
+          impactWord: "SCAN!",
+          multiplier: 1.18,
+          description: "Bends an accurate diagonal pass to flip the attack.",
+        },
+        defenseUlt: {
+          name: "Passing-Lane Eraser",
+          subtitle: "PREDATOR VISION",
+          impactWord: "CUT!",
+          multiplier: 1.38,
+          description: "Reads the pass two beats early and intercepts cleanly.",
+        },
+      },
+      SR: {
+        epithet: "WATCHTOWER",
+        panelNum: 3,
+        attackUlt: {
+          name: "Counter-Trigger Lob",
+          subtitle: "UBERS BRAIN",
+          impactWord: "DIRECT!",
+          multiplier: 1.26,
+          description: "Turns a turnover into an immediate breakaway assist.",
+        },
+        defenseUlt: {
+          name: "Watchtower Trap",
+          subtitle: "U-20 DEFENDER",
+          impactWord: "CAUGHT!",
+          multiplier: 1.54,
+          description: "Monitors all 22 players simultaneously to crush the killer pass.",
+        },
+      },
+      SSR: {
+        epithet: "METAVISION DFC",
+        panelNum: 4,
+        attackUlt: {
+          name: "Metavision Launch Vector",
+          subtitle: "TOTAL CONTROL",
+          impactWord: "REWRITE!",
+          multiplier: 1.36,
+          description: "Unlocks a pitch-wide vision pass launching a deadly counter.",
+        },
+        defenseUlt: {
+          name: "Metavision Watchtower: Zero",
+          subtitle: "UBERS CORE",
+          impactWord: "CHECKMATE",
+          multiplier: 1.71,
+          description: "Predicts the striker's exact shot vector and erases it before impact.",
+        },
+      },
+    },
+  },
+
+  // 18. ZANTETSU TSURUGI — N / R / SR (Best: FW, Secondary: MF)
+  {
+    key: "tsurugi",
+    index: "18",
+    name: "ZANTETSU TSURUGI",
+    shortName: "TSURUGI",
+    japaneseName: "剣城 斬鉄",
+    jerseyNumber: "#12",
+    bestPosition: "FW",
+    positionLabel: "RW",
+    secondaryPosition: "MF",
+    accentColor: "#A4FF3A",
+    secondaryColor: "#3D8208",
+    shader: {
+      primaryColor: "#A4FF3A",
+      secondaryColor: "#3D8208",
+      turbulence: 1.5,
+      speed: 2.05,
+      vortexStrength: 1.4,
+      curlScale: 1.15,
+      emberIntensity: 1.32,
+    },
+    ssrProfile: { pac: 95, sho: 87, pas: 72, dri: 84, def: 64, phy: 80 },
+    rarities: ["N", "R", "SR"],
+    variants: {
+      N: {
+        epithet: "ZERO-TO-MAX",
+        panelNum: 1,
+        attackUlt: {
+          name: "First-Step Burst Shot",
+          subtitle: "ACCELERATION",
+          impactWord: "ZOOM!",
+          multiplier: 1.18,
+          description: "Blows past his marker in two strides and fires low.",
+        },
+        defenseUlt: {
+          name: "Recovery Sprint",
+          subtitle: "EXPLOSIVE START",
+          impactWord: "FLASH!",
+          multiplier: 1.12,
+          description: "Closes down a wide winger with blistering initial acceleration.",
+        },
+      },
+      R: {
+        epithet: "GOLDEN ZONE",
+        panelNum: 2,
+        attackUlt: {
+          name: "Golden Zone Curler",
+          subtitle: "LEFT-FOOT SPECIAL",
+          impactWord: "SWERVE!",
+          multiplier: 1.32,
+          description: "Cuts inside from the right wing and bends a trademark left-foot strike.",
+        },
+        defenseUlt: {
+          name: "Lightning Back-Track",
+          subtitle: "SPRINT PRESS",
+          impactWord: "SNATCH!",
+          multiplier: 1.2,
+          description: "Overtakes the rival attacker over the first 10 meters.",
+        },
+      },
+      SR: {
+        epithet: "ROCKET LEFT",
+        panelNum: 3,
+        attackUlt: {
+          name: "Ignition Golden Zone",
+          subtitle: "EXPLOSIVE TOP SPEED",
+          impactWord: "IGNITE!!",
+          multiplier: 1.48,
+          description: "Detonates from standstill past two defenders into a roaring far-post curler.",
+        },
+        defenseUlt: {
+          name: "Turbo Sideline Cut",
+          subtitle: "BLITZ PRESS",
+          impactWord: "INTERCEPT",
+          multiplier: 1.3,
+          description: "Sprints straight through the passing triangle to regain possession.",
+        },
+      },
+    },
+  },
+
+  // 19. ARYU JYUBEI — SR / SSR (Best: DF, Secondary: GK)
+  {
+    key: "aryu",
+    index: "19",
+    name: "ARYU JYUBEI",
+    shortName: "ARYU",
+    japaneseName: "蟻生 十兵衛",
+    jerseyNumber: "#02",
+    bestPosition: "DF",
+    positionLabel: "CB",
+    secondaryPosition: "GK",
+    accentColor: "#D4A8FF",
+    secondaryColor: "#6B21A8",
+    shader: {
+      primaryColor: "#D4A8FF",
+      secondaryColor: "#6B21A8",
+      turbulence: 1.15,
+      speed: 1.1,
+      vortexStrength: 1.15,
+      curlScale: 0.9,
+      emberIntensity: 1.22,
+    },
+    ssrProfile: { pac: 80, sho: 69, pas: 75, dri: 72, def: 93, phy: 92 },
+    rarities: ["SR", "SSR"],
+    variants: {
+      SR: {
+        epithet: "OSHA REACH",
+        panelNum: 1,
+        attackUlt: {
+          name: "Skyline Glam Header",
+          subtitle: "195CM REACH",
+          impactWord: "OSHA!!",
+          multiplier: 1.3,
+          description: "Stretches impossibly high to nod home a glamorous corner.",
+        },
+        defenseUlt: {
+          name: "Glamorous Reach Clear",
+          subtitle: "STYLISH AERIAL",
+          impactWord: "OSHA!!",
+          multiplier: 1.56,
+          description: "Extends long legs mid-air to pluck a sure-goal lob off the line.",
+        },
+      },
+      SSR: {
+        epithet: "GLAM SKYSCRAPER",
+        panelNum: 2,
+        attackUlt: {
+          name: "Glamorous Set-Piece Surge",
+          subtitle: "HIGHEST POINT",
+          impactWord: "DIVINE!",
+          multiplier: 1.4,
+          description: "Dominates the penalty box sky to slam a stunning header.",
+        },
+        defenseUlt: {
+          name: "Air Defense: Osha Wall",
+          subtitle: "U-20 SKYSCRAPER",
+          impactWord: "GLAM!!",
+          multiplier: 1.72,
+          description: "Unfolds an untouchable aerial wall that erases headers, lobs, and volleys.",
         },
       },
     },
   },
 ];
 
-// Build all 36 collectible Blue Lock character cards
-export const COLLECTIBLE_CARDS: CharacterCard[] = BLUEPRINTS.flatMap((bp) =>
+const ALL_BLUEPRINTS: Blueprint[] = [...BLUEPRINTS, ...EXPANSION_BLUEPRINTS];
+
+// Build all 84 collectible Blue Lock character cards
+export const COLLECTIBLE_CARDS: CharacterCard[] = ALL_BLUEPRINTS.flatMap((bp) =>
   bp.rarities.map((rarity) => {
     const v = bp.variants[rarity]!;
+    const ultDir = v.ultPanelDir ?? bp.key;
     return {
       id: `${bp.key}_${rarity.toLowerCase()}`,
       characterKey: bp.key,
-      name: bp.name,
-      shortName: bp.shortName,
+      name: v.nameOverride ?? bp.name,
+      shortName: v.shortNameOverride ?? bp.shortName,
       japaneseName: bp.japaneseName,
       jerseyNumber: bp.jerseyNumber,
       epithet: v.epithet,
@@ -1226,22 +2259,33 @@ export const COLLECTIBLE_CARDS: CharacterCard[] = BLUEPRINTS.flatMap((bp) =>
       bestPosition: bp.bestPosition,
       positionLabel: bp.positionLabel,
       secondaryPosition: bp.secondaryPosition,
-      accentColor: bp.accentColor,
+      accentColor: v.accentColorOverride ?? bp.accentColor,
       secondaryColor: bp.secondaryColor,
-      baseStats: scaleProfile(bp.ssrProfile, rarity),
+      baseStats: v.baseStatsOverride ?? scaleProfile(bp.ssrProfile, rarity),
+      ultType:
+        bp.ultType ??
+        (bp.bestPosition === "DF" || bp.bestPosition === "GK"
+          ? "DEFENSE"
+          : "ATTACK"),
+      ults: buildCardUlts(
+        bp.key,
+        rarity,
+        bp.bestPosition,
+        v.attackUlt,
+        v.defenseUlt
+      ),
       attackUlt: v.attackUlt,
       defenseUlt: v.defenseUlt,
-      panelImage: `/panels/optimized/edited/${bp.key}/${bp.key}-${v.panelNum}.webp`,
-      thumbImage: `/panels/optimized/thumbs/${bp.key}/${bp.key}-${v.panelNum}.webp`,
-      cutoutImage: v.cutoutNum
-        ? `/panels/optimized/cutouts/${bp.key}/${bp.key}-${v.cutoutNum}-cutout.webp`
-        : undefined,
+      panelImage: `/panels/optimized/edited/${ultDir}/${ultDir}-${v.panelNum}.webp`,
+      thumbImage: `/panels/optimized/thumbs/${ultDir}/${ultDir}-${v.panelNum}.webp`,
+      cutoutImage: `/panels/optimized/cards/${bp.key}_${rarity.toLowerCase()}.webp`,
+      ultPanelDir: v.ultPanelDir,
       shader: bp.shader,
     };
   })
 );
 
-export const CHARACTER_DIRECTORY: CharacterMeta[] = BLUEPRINTS.map((bp) => ({
+export const CHARACTER_DIRECTORY: CharacterMeta[] = ALL_BLUEPRINTS.map((bp) => ({
   key: bp.key,
   index: bp.index,
   name: bp.name,
@@ -1271,7 +2315,19 @@ export const STARTER_FACILITY_CARDS: CharacterCard[] = [
     positionLabel: "GK",
     accentColor: "#00D1FF",
     secondaryColor: "#1E3A5F",
-    baseStats: { pac: 60, sho: 42, pas: 58, dri: 46, def: 68, phy: 66 },
+    baseStats: { pac: 48, sho: 36, pas: 46, dri: 38, def: 56, phy: 54 },
+    ultType: "DEFENSE",
+    ults: [
+      {
+        id: "ult1",
+        category: "DEFENSE",
+        name: "Active Mode Reflex Save",
+        subtitle: "195CM HOLOGRAM AI",
+        impactWord: "AI BLOCK",
+        multiplier: 1.28,
+        description: "Tracks ball chip telemetry to deflect incoming strikes.",
+      },
+    ],
     attackUlt: {
       name: "Long Distribution",
       subtitle: "AI SENSOR KICK",
@@ -1304,7 +2360,19 @@ export const STARTER_FACILITY_CARDS: CharacterCard[] = [
     positionLabel: "LB",
     accentColor: "#94A3B8",
     secondaryColor: "#334155",
-    baseStats: { pac: 62, sho: 46, pas: 55, dri: 52, def: 64, phy: 63 },
+    baseStats: { pac: 50, sho: 38, pas: 45, dri: 42, def: 53, phy: 52 },
+    ultType: "DEFENSE",
+    ults: [
+      {
+        id: "ult1",
+        category: "DEFENSE",
+        name: "Flank Containment",
+        subtitle: "BLUE LOCK DRILL",
+        impactWord: "CONTAIN",
+        multiplier: 1.2,
+        description: "Pins the rival winger toward the sideline.",
+      },
+    ],
     attackUlt: {
       name: "Overlap Cross",
       subtitle: "WING SUPPORT",
@@ -1337,7 +2405,19 @@ export const STARTER_FACILITY_CARDS: CharacterCard[] = [
     positionLabel: "CB",
     accentColor: "#94A3B8",
     secondaryColor: "#334155",
-    baseStats: { pac: 56, sho: 44, pas: 54, dri: 48, def: 66, phy: 67 },
+    baseStats: { pac: 46, sho: 36, pas: 44, dri: 40, def: 55, phy: 56 },
+    ultType: "DEFENSE",
+    ults: [
+      {
+        id: "ult1",
+        category: "DEFENSE",
+        name: "Box Clearance",
+        subtitle: "BLUE LOCK DRILL",
+        impactWord: "CLEAR",
+        multiplier: 1.22,
+        description: "Steps into the shooting lane to clear the danger.",
+      },
+    ],
     attackUlt: {
       name: "Corner Header",
       subtitle: "SET PIECE",
@@ -1370,7 +2450,19 @@ export const STARTER_FACILITY_CARDS: CharacterCard[] = [
     positionLabel: "RB",
     accentColor: "#94A3B8",
     secondaryColor: "#334155",
-    baseStats: { pac: 63, sho: 46, pas: 56, dri: 52, def: 64, phy: 62 },
+    baseStats: { pac: 51, sho: 38, pas: 46, dri: 42, def: 53, phy: 51 },
+    ultType: "DEFENSE",
+    ults: [
+      {
+        id: "ult1",
+        category: "DEFENSE",
+        name: "Slide Interception",
+        subtitle: "BLUE LOCK DRILL",
+        impactWord: "BLOCK",
+        multiplier: 1.2,
+        description: "Slides across the box to cut off the angled shot.",
+      },
+    ],
     attackUlt: {
       name: "Right Touchline Drive",
       subtitle: "FLANK SURGE",

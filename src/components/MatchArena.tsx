@@ -1,40 +1,131 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { CARD_BY_ID, type AuraShaderPreset } from "@/data/characters";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CARD_BY_ID,
+  findComboSynergy,
+  type AuraShaderPreset,
+} from "@/data/characters";
+import { FORMATIONS } from "@/data/formations";
 import { RIVAL_STAGES, type RivalStage } from "@/data/stages";
 import { computeTeamSummary } from "@/engine/stats";
 import {
+  applyHalftimeSubstitution,
+  computeUltActionPower,
   createMatchState,
+  endAttackChain,
+  evaluateDribbleThreat,
+  evaluateSelection,
+  formatMatchMinute,
+  getAllPassTargets,
+  getAttackTimeCost,
+  getAvailableUltsForActor,
   getMatchRewards,
+  getPaShotInfo,
   getSelectablePlayers,
-  resolveRoundAction,
+  getStrikerPaShotMult,
+  getTotalHomeUltsCapacity,
+  getUltsRemaining,
+  isUltAvailableThisHalf,
+  MAX_CHAIN_ULTS,
+  MAX_COMBO_SIZE,
+  PASS_DRIBBLE_MINUTES,
+  resolveTacticalDefense,
+  resolveTacticalDribble,
+  resolveTacticalPass,
+  resolveTacticalShoot,
+  resumeSecondHalf,
   type MatchState,
   type RoundResolution,
 } from "@/engine/matchEngine";
 import { useGameStore } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
 import FifaCard from "./FifaCard";
-import TacticalPitch2D from "./TacticalPitch2D";
+import TacticalPitch2D, { type TriggeredShotFx } from "./TacticalPitch2D";
 import UltCutInOverlay from "./UltCutInOverlay";
+import UltVsClashOverlay, {
+  GoalCelebrationOverlay,
+  RivalUltOverlay,
+} from "./UltVsClashOverlay";
+import CardPreviewModal from "./CardPreviewModal";
+import PreMatchScoutingModal from "./PreMatchScoutingModal";
+
+export interface StoryContext {
+  chapterNumber: number;
+  mangaRange: string;
+  title: string;
+  victoryQuote: {
+    speaker: string;
+    role: string;
+    line: string;
+    accentColor: string;
+  };
+  nextChapterTitle: string | null;
+}
 
 interface MatchArenaProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
+  onAudioChange?: (enabled: boolean) => void;
   onGoToSquad: () => void;
   onGoToScout: () => void;
+  initialStage?: RivalStage | null;
+  storyContext?: StoryContext | null;
+  onExitToStory?: () => void;
+  onPlayNextStory?: () => void;
 }
 
 export default function MatchArena({
   onAuraOverride,
+  onAudioChange,
   onGoToSquad,
   onGoToScout,
+  initialStage = null,
+  storyContext = null,
+  onExitToStory,
+  onPlayNextStory,
 }: MatchArenaProps) {
-  const { state, claimMatchRewards } = useGameStore();
+  const { state, selectTeam, claimMatchRewards } = useGameStore();
   const [match, setMatch] = useState<MatchState | null>(null);
+  const [pendingStage, setPendingStage] = useState<RivalStage | null>(null);
+  const [selectedSlots, setSelectedSlots] = useState<number[]>([]);
+  const [passMode, setPassMode] = useState(false);
+  /** When non-null, user armed a specific PASS ULT ID and is choosing the teammate receiver */
+  const [armedPassUltId, setArmedPassUltId] = useState<string | null>(null);
+  const [htBenchIdx, setHtBenchIdx] = useState<number | null>(null);
+  const [kickoffBanner, setKickoffBanner] = useState<{
+    half: 1 | 2;
+    phase: "ATTACK" | "DEFENSE";
+    key: number;
+  } | null>(null);
   const [activeCutIn, setActiveCutIn] = useState<RoundResolution | null>(null);
+  /** Deferred next match state waiting until the Ult anime finishes -> then ball flies -> then score updates! */
+  const [pendingPlay, setPendingPlay] = useState<{
+    prevMatch: MatchState;
+    nextState: MatchState;
+    res: RoundResolution;
+  } | null>(null);
+  /** Goal Celebration popup shown RIGHT AFTER the ball hits the net — shows big animated center score & waits for click! */
+  const [goalCelebration, setGoalCelebration] = useState<{
+    res: RoundResolution;
+    prevHomeScore: number;
+    prevAwayScore: number;
+    nextHomeScore: number;
+    nextAwayScore: number;
+    rivalTeamName: string;
+  } | null>(null);
+  /** Fourth Official's Added Time / Extra Time popup board shown when crossing 45' or 90'! */
+  const [addedTimePopup, setAddedTimePopup] = useState<{
+    half: 1 | 2;
+    minutes: number;
+  } | null>(null);
+  const [inlineToast, setInlineToast] = useState<RoundResolution | null>(null);
+  const [shotFx, setShotFx] = useState<TriggeredShotFx | null>(null);
+  const [isShotAnimating, setIsShotAnimating] = useState(false);
   const [flowArmed, setFlowArmed] = useState(false);
   const [fastMode, setFastMode] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
+  const [previewCardId, setPreviewCardId] = useState<string | null>(null);
+  const [endModalDismissed, setEndModalDismissed] = useState(false);
   const [claimedReward, setClaimedReward] = useState<{
     result: "WIN" | "DRAW" | "LOSS";
     gems: number;
@@ -43,119 +134,817 @@ export default function MatchArena({
   } | null>(null);
 
   const rewardClaimedRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
+  const fxSeqRef = useRef(0);
+  const kickoffSeqRef = useRef(0);
+  const autoLaunchedRef = useRef<string | null>(null);
+  const lastAutoDefRoundRef = useRef<number>(-1);
   const team = computeTeamSummary(state.lineup, state.ownedCards, state.formation);
+
+  const clearTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  }, []);
 
   useEffect(() => {
     return () => {
+      clearTimers();
       onAuraOverride?.(null);
     };
-  }, [onAuraOverride]);
+  }, [clearTimers, onAuraOverride]);
 
-  const startStage = (stage: RivalStage) => {
-    const initial = createMatchState(
-      stage,
-      state.lineup,
-      state.ownedCards,
-      state.formation
-    );
-    setMatch(initial);
-    setActiveCutIn(null);
-    setFlowArmed(false);
-    setAutoPlay(false);
-    setClaimedReward(null);
-    rewardClaimedRef.current = false;
-    arenaAudio.playUltSlash(1.1);
-  };
+  const triggerKickoffIntro = useCallback(
+    (half: 1 | 2, phase: "ATTACK" | "DEFENSE") => {
+      const unlocked = arenaAudio.ensureUnlocked();
+      onAudioChange?.(unlocked);
+      arenaAudio.playWhistle("kickoff");
+      kickoffSeqRef.current += 1;
+      const myKey = kickoffSeqRef.current;
+      setKickoffBanner({ half, phase, key: myKey });
+      schedule(() => {
+        setKickoffBanner((curr) => (curr && curr.key === myKey ? null : curr));
+      }, 1600);
+    },
+    [onAudioChange, schedule]
+  );
 
-  const handleSelectPlayer = (slotIndex: number) => {
-    if (!match || match.isFinished || activeCutIn) return;
-
-    const useFlow = flowArmed && match.flowGauge >= 100;
-    const nextState = resolveRoundAction(match, slotIndex, useFlow);
-    const res = nextState.lastResolution;
-
-    setMatch(nextState);
-    setFlowArmed(false);
-
-    if (res) {
-      onAuraOverride?.(res.homeActor.card.shader);
-      arenaAudio.playUltSlash(res.usedFlow ? 1.35 : 1.0);
-      if (res.outcome === "HOME_GOAL") {
-        window.setTimeout(() => arenaAudio.playGoalRoar(res.usedFlow), 220);
-      } else if (res.outcome === "HOME_DEFENSE_SAVE") {
-        window.setTimeout(() => arenaAudio.playBlockClang(), 200);
-      }
-
-      if (!fastMode) {
-        setActiveCutIn(res);
-      }
-    }
-
-    if (nextState.isFinished && !rewardClaimedRef.current) {
-      rewardClaimedRef.current = true;
-      const alreadyCleared = state.clearedStages.includes(nextState.stage.id);
-      const rewards = getMatchRewards(nextState, alreadyCleared);
-      setClaimedReward(rewards);
-      claimMatchRewards(
-        nextState.stage.id,
-        rewards.result === "WIN",
-        rewards.gems,
-        rewards.trainingData
+  const startStage = useCallback(
+    (stage: RivalStage) => {
+      clearTimers();
+      const initial = createMatchState(
+        stage,
+        state.lineup,
+        state.ownedCards,
+        state.formation,
+        state.bench
       );
-    }
-  };
+      setMatch(initial);
+      lastAutoDefRoundRef.current = -1;
+      setSelectedSlots([]);
+      setPassMode(false);
+      setArmedPassUltId(null);
+      setHtBenchIdx(null);
+      setActiveCutIn(null);
+      setPendingPlay(null);
+      setGoalCelebration(null);
+      setAddedTimePopup(null);
+      setInlineToast(null);
+      setShotFx(null);
+      setIsShotAnimating(false);
+      setFlowArmed(false);
+      setAutoPlay(false);
+      setEndModalDismissed(false);
+      setClaimedReward(null);
+      rewardClaimedRef.current = false;
+      triggerKickoffIntro(1, initial.phase);
+    },
+    [clearTimers, state.lineup, state.ownedCards, state.formation, state.bench, triggerKickoffIntro]
+  );
 
-  // Auto-dismiss cut-in after a short beat when AUTO mode is active
+  // Auto-open Pre-Match Scouting screen when launched from Story Mode
+  useEffect(() => {
+    if (!initialStage) return;
+    if (autoLaunchedRef.current === initialStage.id) return;
+    autoLaunchedRef.current = initialStage.id;
+    setPendingStage(initialStage);
+  }, [initialStage]);
+
+  const finalizeIfNeeded = useCallback(
+    (nextState: MatchState) => {
+      if (nextState.isFinished && !rewardClaimedRef.current) {
+        rewardClaimedRef.current = true;
+        const alreadyCleared = state.clearedStages.includes(nextState.stage.id);
+        const rewards = getMatchRewards(nextState, alreadyCleared);
+        setClaimedReward(rewards);
+        claimMatchRewards(
+          nextState.stage.id,
+          rewards.result === "WIN",
+          rewards.gems,
+          rewards.trainingData
+        );
+      }
+    },
+    [state.clearedStages, claimMatchRewards]
+  );
+
+  /**
+   * STEP 2 of the anime sequence:
+   * Plays the visible curved ball pass / dribble / shot flight across the 2D pitch,
+   * updates the scoreboard & positions RIGHT as the ball hits the net/target,
+   * and (if a goal was scored!) pops the Goal Celebration after a crisp net-impact beat!
+   */
+  const playPitchBallSequence = useCallback(
+    (prevMatch: MatchState, nextState: MatchState, res: RoundResolution) => {
+      const isSuperGoal = res.shotTier === "SUPER_GOAL";
+      const isSteal = res.shotTier === "STEAL";
+      const isGoal = res.outcome === "HOME_GOAL" || res.outcome === "AWAY_GOAL";
+      const isPassOrDribble =
+        res.actionType === "PASS" ||
+        res.actionType === "DRIBBLE" ||
+        res.actionType === "PASS_ULT" ||
+        res.actionType === "DRIBBLE_ULT" ||
+        res.outcome === "RIVAL_PASS" ||
+        res.outcome === "RIVAL_DRIBBLE";
+
+      arenaAudio.ensureUnlocked();
+      arenaAudio.playKick();
+
+      const startX = res.ballStartX ?? prevMatch.ballX;
+      const startY = res.ballStartY ?? prevMatch.ballY;
+      const isHighImpact =
+        isSuperGoal ||
+        isSteal ||
+        isGoal ||
+        Boolean(res.ultVsClash) ||
+        res.shotTier === "SUPER_CLEAR" ||
+        res.usedFlow;
+
+      // Slower, dramatic, clearly readable ball flight so the player watches the pass/shot travel into the net!
+      const flightDuration = fastMode
+        ? isPassOrDribble
+          ? 0.28
+          : 0.36
+        : isPassOrDribble
+        ? 0.72
+        : 0.92;
+      const hitStopDuration = isSuperGoal || isSteal
+        ? fastMode
+          ? 0.06
+          : 0.12
+        : isHighImpact
+        ? fastMode
+          ? 0.05
+          : 0.09
+        : 0.04;
+      const curveSign = startY <= 50 ? -1 : 1;
+
+      fxSeqRef.current += 1;
+      setShotFx({
+        id: fxSeqRef.current,
+        startX,
+        startY,
+        endX: res.ballEndX,
+        endY: res.ballEndY,
+        curveBend: curveSign * (isSuperGoal ? 17 : isPassOrDribble ? 9 : 13),
+        duration: flightDuration,
+        color: isSuperGoal
+          ? "#F5C451"
+          : res.ultVsClash
+          ? "#FF3B7F"
+          : isSteal || res.outcome === "GOOD_PASS"
+          ? "#00FFA3"
+          : res.outcome === "AWAY_GOAL" ||
+            res.outcome === "RIVAL_PASS" ||
+            res.outcome === "RIVAL_DRIBBLE" ||
+            res.outcome === "PASS_FAIL" ||
+            res.outcome === "DRIBBLE_FAIL"
+          ? "#FF1E56"
+          : res.shouldShowCutIn
+          ? res.homeActor.card.accentColor
+          : "#00D1FF",
+        impactIntensity:
+          isSuperGoal || isSteal || res.ultVsClash
+            ? 1.1
+            : isHighImpact
+            ? 0.85
+            : 0.5,
+        hitStopDuration,
+      });
+
+      setIsShotAnimating(true);
+
+      // Impact moment: ball hits the net / receiver / defender -> update scoreboard & play impact SFX!
+      const impactMs = Math.round(flightDuration * 1000);
+      schedule(() => {
+        arenaAudio.ensureUnlocked();
+        setMatch(nextState);
+        if (res.outcome === "HOME_GOAL") {
+          arenaAudio.playGoalRoar(isSuperGoal, false);
+        } else if (res.outcome === "AWAY_GOAL") {
+          arenaAudio.playGoalRoar(false, true);
+        } else if (
+          res.outcome === "HOME_DEFENSE_SAVE" ||
+          res.outcome === "PASS_FAIL" ||
+          res.outcome === "DRIBBLE_FAIL" ||
+          res.outcome === "HOME_SAVED" ||
+          res.outcome === "HOME_CLOSE_MISS"
+        ) {
+          arenaAudio.playBlockClang();
+        }
+        setInlineToast(res);
+      }, impactMs);
+
+      // Visual settle beat so the player clearly sees the ball in the net & score updated -> then Goal Celebration / whistle!
+      const settleDelay = isGoal ? (fastMode ? 240 : 560) : fastMode ? 140 : 320;
+      const unlockMs = impactMs + Math.round(hitStopDuration * 1000) + settleDelay;
+      schedule(() => {
+        setIsShotAnimating(false);
+        finalizeIfNeeded(nextState);
+
+        if (isGoal) {
+          setInlineToast(null);
+          setGoalCelebration({
+            res,
+            prevHomeScore: prevMatch.homeScore,
+            prevAwayScore: prevMatch.awayScore,
+            nextHomeScore: nextState.homeScore,
+            nextAwayScore: nextState.awayScore,
+            rivalTeamName: nextState.stage.name,
+          });
+        } else {
+          if (nextState.addedTimeJustAnnounced) {
+            setAddedTimePopup(nextState.addedTimeJustAnnounced);
+          } else if (nextState.isHalftime && !prevMatch.isHalftime) {
+            arenaAudio.playWhistle("halftime");
+          } else if (nextState.isFinished && !prevMatch.isFinished) {
+            arenaAudio.playWhistle("fulltime");
+          }
+          schedule(() => setInlineToast(null), fastMode ? 1200 : 2400);
+        }
+      }, unlockMs);
+    },
+    [fastMode, schedule, finalizeIfNeeded]
+  );
+
+  /**
+   * STEP 1 of the anime sequence:
+   * - If an Ult / Ult-vs-Ult / Rival Ult occurred: play the Ult anime FIRST (keeping the old score & ball position intact!).
+   * - When the Ult anime finishes/dismisses, Step 2 plays the ball flight across the pitch into the net & updates the score!
+   * - If NO Ult occurred (Normal Pass / Dribble / Shot / Block): jump straight into Step 2 ball flight!
+   */
+  const commitResolution = useCallback(
+    (prevMatch: MatchState, nextState: MatchState) => {
+      const res = nextState.lastResolution;
+      setSelectedSlots([]);
+      setPassMode(false);
+      setArmedPassUltId(null);
+      setFlowArmed(false);
+
+      if (!res) {
+        setMatch(nextState);
+        finalizeIfNeeded(nextState);
+        return;
+      }
+
+      const hasPreFlightUltAnime =
+        Boolean(res.ultVsClash) ||
+        Boolean(res.rivalUltShowcase?.isUlt && !fastMode) ||
+        Boolean(res.shouldShowCutIn && !fastMode);
+
+      if (hasPreFlightUltAnime) {
+        arenaAudio.ensureUnlocked();
+        arenaAudio.playUltSlash(
+          res.ultVsClash || res.shotTier === "SUPER_GOAL" ? 1.38 : 1.05
+        );
+        if (res.shotTier === "SUPER_GOAL") {
+          onAuraOverride?.({
+            ...res.homeActor.card.shader,
+            primaryColor: "#F5C451",
+            turbulence: 2.1,
+            speed: 2.0,
+            emberIntensity: 1.7,
+          });
+        } else {
+          onAuraOverride?.(
+            res.rivalUltShowcase && !res.ultVsClash
+              ? res.awayActor.card.shader
+              : res.homeActor.card.shader
+          );
+        }
+        setInlineToast(null);
+        setPendingPlay({ prevMatch, nextState, res });
+        setActiveCutIn(res);
+      } else {
+        // Normal action (no Ult) -> immediately animate the ball flight on the 2D pitch!
+        playPitchBallSequence(prevMatch, nextState, res);
+      }
+    },
+    [fastMode, onAuraOverride, finalizeIfNeeded, playPitchBallSequence]
+  );
+
+  const handleDismissPreFlightUlt = useCallback(() => {
+    setActiveCutIn(null);
+    if (pendingPlay) {
+      const { prevMatch, nextState, res } = pendingPlay;
+      setPendingPlay(null);
+      playPitchBallSequence(prevMatch, nextState, res);
+    }
+  }, [pendingPlay, playPitchBallSequence]);
+
+  const handleDismissGoalCelebration = useCallback(() => {
+    setGoalCelebration(null);
+    if (match?.addedTimeJustAnnounced) {
+      setAddedTimePopup(match.addedTimeJustAnnounced);
+    } else if (match?.isHalftime) {
+      arenaAudio.playWhistle("halftime");
+    } else if (match?.isFinished) {
+      arenaAudio.playWhistle("fulltime");
+    }
+  }, [match?.addedTimeJustAnnounced, match?.isHalftime, match?.isFinished]);
+
+  const executePass = useCallback(
+    (targetSlot: number, ultId: string | null = null) => {
+      if (
+        !match ||
+        match.isFinished ||
+        match.isHalftime ||
+        match.phase !== "ATTACK" ||
+        activeCutIn ||
+        goalCelebration ||
+        pendingPlay ||
+        isShotAnimating
+      ) {
+        return;
+      }
+      if (targetSlot === match.ballCarrierSlot) return;
+      const useFlow = flowArmed && match.flowGauge >= 100;
+      const nextState = resolveTacticalPass(
+        match,
+        targetSlot,
+        ultId ?? armedPassUltId,
+        useFlow
+      );
+      commitResolution(match, nextState);
+    },
+    [
+      match,
+      activeCutIn,
+      goalCelebration,
+      pendingPlay,
+      isShotAnimating,
+      flowArmed,
+      armedPassUltId,
+      commitResolution,
+    ]
+  );
+
+  const executeDribble = useCallback(
+    (ultId: string | null = null) => {
+      if (
+        !match ||
+        match.isFinished ||
+        match.isHalftime ||
+        match.phase !== "ATTACK" ||
+        activeCutIn ||
+        goalCelebration ||
+        pendingPlay ||
+        isShotAnimating
+      ) {
+        return;
+      }
+      const useFlow = flowArmed && match.flowGauge >= 100;
+      const nextState = resolveTacticalDribble(match, ultId, useFlow);
+      commitResolution(match, nextState);
+    },
+    [
+      match,
+      activeCutIn,
+      goalCelebration,
+      pendingPlay,
+      isShotAnimating,
+      flowArmed,
+      commitResolution,
+    ]
+  );
+
+  const executeShoot = useCallback(
+    (ultId: string | null = null) => {
+      if (
+        !match ||
+        match.isFinished ||
+        match.isHalftime ||
+        match.phase !== "ATTACK" ||
+        activeCutIn ||
+        goalCelebration ||
+        pendingPlay ||
+        isShotAnimating
+      ) {
+        return;
+      }
+      const useFlow = flowArmed && match.flowGauge >= 100;
+      const nextState = resolveTacticalShoot(match, ultId, useFlow);
+      commitResolution(match, nextState);
+    },
+    [
+      match,
+      activeCutIn,
+      goalCelebration,
+      pendingPlay,
+      isShotAnimating,
+      flowArmed,
+      commitResolution,
+    ]
+  );
+
+  const executeDefense = useCallback(
+    (overrideSlots?: number[], chosenUltId: string | null = null, forceFlow?: boolean) => {
+      if (
+        !match ||
+        match.isFinished ||
+        match.isHalftime ||
+        match.phase !== "DEFENSE" ||
+        activeCutIn ||
+        goalCelebration ||
+        pendingPlay ||
+        isShotAnimating
+      ) {
+        return;
+      }
+      const slotsToUse = overrideSlots ?? selectedSlots;
+      if (slotsToUse.length === 0) return;
+      const useFlow = (forceFlow ?? flowArmed) && match.flowGauge >= 100;
+      const nextState = resolveTacticalDefense(match, slotsToUse, chosenUltId, useFlow);
+      commitResolution(match, nextState);
+    },
+    [
+      match,
+      selectedSlots,
+      activeCutIn,
+      goalCelebration,
+      pendingPlay,
+      isShotAnimating,
+      flowArmed,
+      commitResolution,
+    ]
+  );
+
+  const togglePlayerSelection = useCallback(
+    (slotIndex: number) => {
+      if (
+        !match ||
+        match.isFinished ||
+        match.isHalftime ||
+        activeCutIn ||
+        goalCelebration ||
+        pendingPlay ||
+        isShotAnimating
+      ) {
+        return;
+      }
+      if (match.phase === "ATTACK") {
+        // Clicking any teammate on pitch while in Pass Mode (or directly clicking a teammate during Attack) passes to them!
+        if (slotIndex !== match.ballCarrierSlot) {
+          if (passMode || armedPassUltId) {
+            executePass(slotIndex, armedPassUltId);
+          } else {
+            // Quick-pass on pitch click to make tactical passing super snappy!
+            executePass(slotIndex, null);
+          }
+        }
+        return;
+      }
+      // On DEFENSE: toggle 1–3 available (non-exhausted) defenders
+      const allExhausted =
+        match.exhaustedDefendersThisPossession.length >= match.homeActors.length;
+      if (
+        !allExhausted &&
+        match.exhaustedDefendersThisPossession.includes(slotIndex)
+      ) {
+        return;
+      }
+      setSelectedSlots((prev) => {
+        if (prev.includes(slotIndex)) {
+          return prev.filter((s) => s !== slotIndex);
+        }
+        if (prev.length >= MAX_COMBO_SIZE) {
+          return [...prev.slice(0, MAX_COMBO_SIZE - 1), slotIndex];
+        }
+        return [...prev, slotIndex];
+      });
+    },
+    [
+      match,
+      activeCutIn,
+      goalCelebration,
+      pendingPlay,
+      isShotAnimating,
+      passMode,
+      armedPassUltId,
+      executePass,
+    ]
+  );
+
+  // Press Enter to execute defense; Escape cancels Pass mode
+  useEffect(() => {
+    if (
+      !match ||
+      match.isFinished ||
+      match.isHalftime ||
+      activeCutIn ||
+      goalCelebration ||
+      pendingPlay ||
+      isShotAnimating
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (passMode || armedPassUltId)) {
+        setPassMode(false);
+        setArmedPassUltId(null);
+      } else if (
+        e.key === "Enter" &&
+        match.phase === "DEFENSE" &&
+        selectedSlots.length > 0
+      ) {
+        e.preventDefault();
+        executeDefense();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    match,
+    activeCutIn,
+    goalCelebration,
+    pendingPlay,
+    isShotAnimating,
+    selectedSlots,
+    passMode,
+    armedPassUltId,
+    executeDefense,
+  ]);
+
+  // Auto-preselect the closest NEARBY Home defender ONCE per Defense round so they step up to press!
+  useEffect(() => {
+    if (
+      !match ||
+      match.isFinished ||
+      match.isHalftime ||
+      match.phase !== "DEFENSE" ||
+      activeCutIn ||
+      goalCelebration ||
+      addedTimePopup ||
+      pendingPlay ||
+      isShotAnimating
+    ) {
+      return;
+    }
+    if (lastAutoDefRoundRef.current === match.round) return;
+    const nearby = match.incomingThreat?.nearbyHomeDefenders ?? [];
+    if (nearby.length > 0) {
+      lastAutoDefRoundRef.current = match.round;
+      setSelectedSlots([nearby[0]]);
+    }
+  }, [
+    match?.round,
+    match?.phase,
+    match?.isHalftime,
+    match?.isFinished,
+    match?.incomingThreat,
+    activeCutIn,
+    goalCelebration,
+    addedTimePopup,
+    pendingPlay,
+    isShotAnimating,
+  ]);
+
+  // Auto-dismiss pre-flight Ult anime & Goal Celebration cleanly when AUTO mode is active
+  // (In manual mode, Goal Celebration always waits for your click to continue!)
   useEffect(() => {
     if (!activeCutIn || !autoPlay) return;
-    const t = window.setTimeout(() => setActiveCutIn(null), 950);
+    const delay = activeCutIn.ultVsClash ? 1650 : 1200;
+    const t = window.setTimeout(() => handleDismissPreFlightUlt(), delay);
     return () => window.clearTimeout(t);
-  }, [activeCutIn, autoPlay]);
+  }, [activeCutIn, autoPlay, handleDismissPreFlightUlt]);
 
-  // AUTO-PLAY picks highest projected available player each round
   useEffect(() => {
-    if (!autoPlay || !match || match.isFinished || activeCutIn) return;
+    if (!goalCelebration || !autoPlay) return;
+    const delay = fastMode ? 950 : 1850;
+    const t = window.setTimeout(() => handleDismissGoalCelebration(), delay);
+    return () => window.clearTimeout(t);
+  }, [goalCelebration, autoPlay, fastMode, handleDismissGoalCelebration]);
+
+  useEffect(() => {
+    if (!addedTimePopup) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        setAddedTimePopup(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [addedTimePopup]);
+
+  useEffect(() => {
+    if (!addedTimePopup || !autoPlay) return;
+    const delay = fastMode ? 750 : 1500;
+    const t = window.setTimeout(() => setAddedTimePopup(null), delay);
+    return () => window.clearTimeout(t);
+  }, [addedTimePopup, autoPlay, fastMode]);
+
+  // Auto-resume Halftime smoothly when AUTO mode is active
+  useEffect(() => {
+    if (
+      !autoPlay ||
+      !match ||
+      !match.isHalftime ||
+      activeCutIn ||
+      goalCelebration ||
+      addedTimePopup ||
+      pendingPlay ||
+      isShotAnimating
+    ) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setMatch((prev) => (prev && prev.isHalftime ? resumeSecondHalf(prev) : prev));
+    }, fastMode ? 450 : 900);
+    return () => window.clearTimeout(t);
+  }, [
+    autoPlay,
+    match,
+    activeCutIn,
+    goalCelebration,
+    addedTimePopup,
+    pendingPlay,
+    isShotAnimating,
+    fastMode,
+  ]);
+
+  // Smart AUTO-PLAY: advances to PA via open passes / Dribble Ults, chains up to 3 Ults into Shoot Ult near PA!
+  useEffect(() => {
+    if (
+      !autoPlay ||
+      !match ||
+      match.isFinished ||
+      match.isHalftime ||
+      activeCutIn ||
+      goalCelebration ||
+      addedTimePopup ||
+      pendingPlay ||
+      isShotAnimating
+    ) {
+      return;
+    }
     const t = window.setTimeout(() => {
       const canFlow = match.flowGauge >= 100;
-      const opts = getSelectablePlayers(match, canFlow);
-      const best = opts.find((o) => o.isAvailable) ?? opts[0];
-      if (best) {
-        if (canFlow) setFlowArmed(true);
-        handleSelectPlayer(best.actor.slotIndex);
+      if (match.phase === "DEFENSE") {
+        const opts = getSelectablePlayers(match, canFlow).filter((o) => o.isAvailable);
+        const picks = opts.slice(0, Math.min(2, opts.length)).map((o) => o.actor.slotIndex);
+        if (picks.length > 0) executeDefense(picks, null, canFlow);
+        return;
       }
-    }, fastMode ? 350 : 700);
+
+      const carrier = match.homeActors[match.ballCarrierSlot];
+      if (!carrier) return;
+      const paInfo = getPaShotInfo(carrier.pitchX, carrier.pitchY);
+      const shootUlts = getAvailableUltsForActor(match, carrier, ["SHOOT"]);
+      const passUlts = getAvailableUltsForActor(match, carrier, ["PASS"]);
+      const dribbleUlts = getAvailableUltsForActor(match, carrier, ["DRIBBLE"]);
+      const chainLen = match.activeChain?.steps.length ?? 0;
+
+      // 1. Inside/near PA -> Shoot Ult (or Normal Shot)
+      if (paInfo.isNearPa) {
+        if (shootUlts.length > 0 && chainLen < MAX_CHAIN_ULTS) {
+          executeShoot(shootUlts[0].id);
+          return;
+        }
+        if (passUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+          const targets = getAllPassTargets(match)
+            .filter((p) => p.paInfo.isNearPa && getAvailableUltsForActor(match, p.targetActor, ["SHOOT"]).length > 0)
+            .sort((a, b) => b.ultSuccessPct - a.ultSuccessPct);
+          if (targets[0]) {
+            executePass(targets[0].targetSlot, passUlts[0].id);
+            return;
+          }
+        }
+        executeShoot(null);
+        return;
+      }
+
+      // 2. Far from PA -> Dribble Ult to surge into PA, or Pass Ult to an open teammate near PA!
+      if (dribbleUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+        executeDribble(dribbleUlts[0].id);
+        return;
+      }
+      const targets = getAllPassTargets(match).sort((a, b) => {
+        const scoreA = (a.paInfo.isNearPa ? 40 : 0) + a.normalSuccessPct + a.targetActor.pitchX * 0.5;
+        const scoreB = (b.paInfo.isNearPa ? 40 : 0) + b.normalSuccessPct + b.targetActor.pitchX * 0.5;
+        return scoreB - scoreA;
+      });
+      const bestTarget = targets[0];
+      if (bestTarget && passUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+        executePass(bestTarget.targetSlot, passUlts[0].id);
+        return;
+      }
+      if (bestTarget && bestTarget.targetActor.pitchX > carrier.pitchX + 4) {
+        executePass(bestTarget.targetSlot, null);
+        return;
+      }
+      executeDribble(null);
+    }, fastMode ? 360 : 720);
     return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, match, activeCutIn, fastMode]);
+  }, [
+    autoPlay,
+    match,
+    activeCutIn,
+    goalCelebration,
+    addedTimePopup,
+    pendingPlay,
+    isShotAnimating,
+    fastMode,
+    executeDefense,
+    executeShoot,
+    executePass,
+    executeDribble,
+  ]);
+
+  const liveEval = useMemo(() => {
+    if (!match) return null;
+    return evaluateSelection(match, selectedSlots, flowArmed);
+  }, [match, selectedSlots, flowArmed]);
 
   // =========================================================================
-  // VIEW 1: STAGE SELECTION (5 RIVAL 11v11 MATCHES)
+  // VIEW 0: STORY MODE PRE-MATCH SCOUTING (no flash of regular stage select)
+  // =========================================================================
+  if (!match && initialStage && pendingStage) {
+    return (
+      <PreMatchScoutingModal
+        stage={pendingStage}
+        storyTag={
+          storyContext
+            ? `STORY CH.${storyContext.chapterNumber} // ${storyContext.mangaRange}`
+            : null
+        }
+        playerLineup={state.lineup}
+        playerOwnedCards={state.ownedCards}
+        playerFormation={state.formation}
+        onConfirmKickoff={() => {
+          const stageToStart = pendingStage;
+          setPendingStage(null);
+          startStage(stageToStart);
+        }}
+        onCancel={() => {
+          setPendingStage(null);
+          onExitToStory?.();
+        }}
+        onEditSquad={onGoToSquad}
+      />
+    );
+  }
+
+  // =========================================================================
+  // VIEW 1: STAGE SELECTION
   // =========================================================================
   if (!match) {
     return (
       <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
-        {/* Hero Banner */}
         <div className="border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-2xl">
             <div className="font-mono text-[10px] tracking-[0.26em] text-ego-cyan uppercase">
-              11 vs 11 ROUND-BASED 2D TACTICAL ARENA
+              90-MINUTE 11 vs 11 TACTICAL FOOTBALL ARENA
             </div>
             <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
               SELECT YOUR RIVAL MATCH
             </h1>
             <p className="mt-2 font-mono text-xs leading-relaxed text-manga-white/70">
-              One-click Ult gameplay: during <strong className="text-ego-cyan">ATTACK ROUNDS</strong>, click any striker to unleash their Ult and beat the opponent&apos;s Defense Data to score. During <strong className="text-emerald-300">DEFENSE ROUNDS</strong>, trigger a defender or GK skill to shut down the rival strike!
+              Full <strong className="text-amber-300">90&apos; match</strong> with random kickoff &amp;{" "}
+              <strong className="text-emerald-300">Halftime Backup Subs</strong> ({state.bench.length}/5 ready).
+              <strong className="text-ego-cyan"> Pass / Dribble (3&apos;)</strong> to build up attacks, or unleash{" "}
+              <strong className="text-amber-300">Signature Ults (8&apos;)</strong> &amp; 3-Ult chains (8&apos;/11&apos;/14&apos;)!
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs">
-              <div className="text-[10px] text-manga-white/50 uppercase">YOUR XI</div>
-              <div className="font-impact text-3xl text-emerald-300 leading-none mt-0.5">
+            <div className="px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] text-ego-cyan uppercase font-bold truncate max-w-[140px]">
+                  {state.teams[state.activeTeamIndex]?.name ?? "YOUR XI"}
+                </span>
+                <div className="flex items-center gap-1">
+                  {state.teams.map((t, idx) => (
+                    <button
+                      key={`stage-team-${t.id}`}
+                      type="button"
+                      title={`Switch to ${t.name} (${t.formation})`}
+                      onClick={() => selectTeam(idx)}
+                      className={`px-1.5 py-[1px] text-[9px] font-bold border transition-colors cursor-pointer ${
+                        idx === state.activeTeamIndex
+                          ? "border-ego-cyan bg-ego-cyan text-pitch"
+                          : "border-manga-white/20 text-manga-white/65 hover:border-ego-cyan hover:text-ego-cyan"
+                      }`}
+                    >
+                      T{idx + 1}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="font-impact text-3xl text-emerald-300 leading-none">
                 OVR {team.avgOvr}
               </div>
-              <div className="text-[10px] text-manga-white/60 mt-0.5">
-                {state.formation} // {team.bestPosCount}/11 BEST POS
+              <div className="text-[10px] text-manga-white/60">
+                {state.formation} // {team.bestPosCount}/11 BEST POS · {state.bench.length}/5 SUBS
               </div>
             </div>
             <button
@@ -175,7 +964,6 @@ export default function MatchArena({
           </div>
         </div>
 
-        {/* 5 Rival Stages */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {RIVAL_STAGES.map((stage) => {
             const cleared = state.clearedStages.includes(stage.id);
@@ -216,7 +1004,13 @@ export default function MatchArena({
 
                   {featured && (
                     <div className="shrink-0 hidden sm:block">
-                      <FifaCard card={featured} size="xs" />
+                      <FifaCard
+                        card={featured}
+                        owned={state.ownedCards[featured.id]}
+                        locked={!state.ownedCards[featured.id]}
+                        size="xs"
+                        onClick={() => setPreviewCardId(featured.id)}
+                      />
                     </div>
                   )}
                 </div>
@@ -235,7 +1029,7 @@ export default function MatchArena({
 
                   <button
                     type="button"
-                    onClick={() => startStage(stage)}
+                    onClick={() => setPendingStage(stage)}
                     className="w-full manga-cut-badge py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
                   >
                     KICK OFF 11v11 MATCH &rarr;
@@ -245,40 +1039,103 @@ export default function MatchArena({
             );
           })}
         </div>
+
+        {pendingStage && (
+          <PreMatchScoutingModal
+            stage={pendingStage}
+            storyTag={
+              storyContext
+                ? `STORY CH.${storyContext.chapterNumber} // ${storyContext.mangaRange}`
+                : null
+            }
+            playerLineup={state.lineup}
+            playerOwnedCards={state.ownedCards}
+            playerFormation={state.formation}
+            onConfirmKickoff={() => {
+              const stageToStart = pendingStage;
+              setPendingStage(null);
+              startStage(stageToStart);
+            }}
+            onCancel={() => {
+              setPendingStage(null);
+              onExitToStory?.();
+            }}
+            onEditSquad={onGoToSquad}
+          />
+        )}
+
+        {previewCardId && CARD_BY_ID[previewCardId] && (
+          <CardPreviewModal
+            card={CARD_BY_ID[previewCardId]}
+            onClose={() => setPreviewCardId(null)}
+            onGoToScout={onGoToScout}
+          />
+        )}
       </section>
     );
   }
 
   // =========================================================================
-  // VIEW 2: LIVE 11v11 ROUND-BASED 2D MATCH
+  // VIEW 2: LIVE 11v11 COMBO MATCH
   // =========================================================================
   const options = getSelectablePlayers(match, flowArmed);
   const isAttack = match.phase === "ATTACK";
   const flowReady = match.flowGauge >= 100;
-
-  // Show top 6 most relevant players in the bottom Ult Command Dock (all 11 remain clickable on the 2D pitch!)
-  const dockOptions = options.slice(0, 6);
+  const ultsRemaining = getUltsRemaining(match);
+  const totalUltsCapacity = getTotalHomeUltsCapacity(match);
+  const dockOptions = options.slice(0, 8);
+  const carrierActor = match.homeActors[match.ballCarrierSlot];
+  const carrierPaInfo = carrierActor
+    ? getPaShotInfo(carrierActor.pitchX, carrierActor.pitchY)
+    : null;
+  const carrierStrikerPaMult =
+    carrierActor && carrierPaInfo
+      ? getStrikerPaShotMult(carrierActor, carrierPaInfo)
+      : 1.0;
+  const passTargets = isAttack ? getAllPassTargets(match) : [];
+  const dribbleEval = isAttack ? evaluateDribbleThreat(match) : null;
+  const homeGoals = match.goalEvents.filter((g) => g.side === "HOME");
+  const awayGoals = match.goalEvents.filter((g) => g.side === "AWAY");
+  const chainSteps = match.activeChain?.steps ?? [];
+  const canChainMoreUlts = chainSteps.length < MAX_CHAIN_ULTS;
+  const isInPassTargetMode = isAttack && (passMode || Boolean(armedPassUltId));
+  const isInputLocked =
+    Boolean(activeCutIn) ||
+    Boolean(goalCelebration) ||
+    Boolean(addedTimePopup) ||
+    Boolean(pendingPlay) ||
+    isShotAnimating ||
+    match.isHalftime;
 
   return (
     <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-4 space-y-4">
       {/* TOP SCOREBOARD & CONTROLS */}
       <div className="border border-manga-white/20 bg-pitch/95 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Back & Stage */}
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => {
+              clearTimers();
               setMatch(null);
+              setSelectedSlots([]);
               setActiveCutIn(null);
+              setGoalCelebration(null);
+              setPendingPlay(null);
+              setInlineToast(null);
+              setShotFx(null);
+              setIsShotAnimating(false);
               onAuraOverride?.(null);
+              onExitToStory?.();
             }}
             className="px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
           >
-            &larr; EXIT
+            &larr; {onExitToStory ? "STORY" : "EXIT"}
           </button>
           <div>
             <div className="font-mono text-[9px] tracking-[0.2em] text-manga-white/45 uppercase">
-              {match.stage.arcTag}
+              {storyContext
+                ? `STORY CH.${storyContext.chapterNumber} · ${storyContext.mangaRange}`
+                : match.stage.arcTag}
             </div>
             <div className="font-impact text-xl uppercase tracking-wide">
               {match.stage.name}
@@ -286,48 +1143,82 @@ export default function MatchArena({
           </div>
         </div>
 
-        {/* Center: Scoreboard + Round */}
         <div className="flex items-center gap-4 md:gap-6">
           <div className="text-right">
-            <div className="font-mono text-[9px] text-ego-cyan tracking-widest">BLUE LOCK XI</div>
+            <div className="font-mono text-[9px] text-ego-cyan tracking-widest">
+              BLUE LOCK XI
+            </div>
             <div className="font-impact text-4xl font-black text-manga-white leading-none">
               {match.homeScore}
             </div>
           </div>
 
-          <div className="flex flex-col items-center px-3 py-1 border border-manga-white/20 bg-pitch">
-            <span className="font-mono text-[10px] font-bold tracking-[0.2em] text-amber-300">
-              {match.isFinished
-                ? "FULL TIME"
-                : `ROUND ${match.round} / ${match.maxRounds}`}
-            </span>
+          <div className="flex flex-col items-center px-3.5 py-1 border border-manga-white/25 bg-pitch min-w-[146px]">
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-impact text-2xl font-black tracking-wider text-amber-300 leading-none">
+                {formatMatchMinute(match.minute, match.addedTimeElapsed)}
+              </span>
+              {match.inAddedTime ? (
+                <span className="font-mono text-[9px] font-black tracking-[0.12em] text-emerald-300 animate-pulse">
+                  +{match.addedTimeMinutes}&apos; ADD
+                </span>
+              ) : (
+                <span className="font-mono text-[9px] font-bold tracking-[0.16em] text-manga-white/60">
+                  / 90&apos;
+                </span>
+              )}
+            </div>
             <span
               className={`font-mono text-[9px] font-bold uppercase tracking-widest mt-0.5 ${
                 match.isFinished
                   ? "text-manga-white"
+                  : match.isHalftime
+                  ? "text-amber-300"
+                  : match.inAddedTime &&
+                    match.addedTimeElapsed >= match.addedTimeMinutes
+                  ? "text-amber-300 animate-pulse"
                   : isAttack
                   ? "text-ego-cyan"
                   : "text-rose-400"
               }`}
             >
               {match.isFinished
-                ? "MATCH COMPLETE"
-                : isAttack
-                ? "YOUR ATTACK"
-                : "DEFEND NOW!"}
+                ? "FULL TIME"
+                : match.isHalftime
+                ? "HALF TIME"
+                : match.inAddedTime &&
+                  match.addedTimeElapsed >= match.addedTimeMinutes
+                ? "LAST ATTACK!!"
+                : `${match.half === 1 ? "1ST" : "2ND"} · ${
+                    isAttack ? "ATTACK" : "DEFEND"
+                  }`}
             </span>
           </div>
 
           <div className="text-left">
-            <div className="font-mono text-[9px] text-rose-400 tracking-widest">RIVAL XI</div>
+            <div className="font-mono text-[9px] text-rose-400 tracking-widest">
+              RIVAL XI
+            </div>
             <div className="font-impact text-4xl font-black text-manga-white leading-none">
               {match.awayScore}
             </div>
           </div>
         </div>
 
-        {/* Right: Flow Gauge + Speed + Auto */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            title={`Each individual Ult can be used ONCE per Half (resets at Halftime)`}
+            className={`px-2.5 py-1.5 border font-mono text-[10px] font-bold uppercase tracking-wider ${
+              ultsRemaining === 0
+                ? "border-rose-500/70 bg-rose-500/15 text-rose-300"
+                : ultsRemaining <= 3
+                ? "border-amber-400/70 bg-amber-400/15 text-amber-300"
+                : "border-ego-cyan/60 bg-ego-cyan/10 text-ego-cyan"
+            }`}
+          >
+            ULTS LEFT {ultsRemaining}/{totalUltsCapacity} (1×/HALF)
+          </div>
+
           <button
             type="button"
             disabled={!flowReady || match.isFinished}
@@ -340,9 +1231,7 @@ export default function MatchArena({
                 : "border-manga-white/20 text-manga-white/50 cursor-not-allowed"
             }`}
           >
-            {flowArmed
-              ? "FLOW ARMED (+35%!)"
-              : `FLOW ${match.flowGauge}%`}
+            {flowArmed ? "FLOW ARMED (+35%!)" : `FLOW ${match.flowGauge}%`}
           </button>
 
           <button
@@ -372,19 +1261,123 @@ export default function MatchArena({
         </div>
       </div>
 
+      {/* LIVE REAL-MATCH GOAL SCORERS STRIP */}
+      {match.goalEvents.length > 0 && (
+        <div className="border border-manga-white/15 bg-pitch/85 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-ego-cyan font-bold uppercase">BL:</span>
+            {homeGoals.length > 0 ? (
+              homeGoals.map((g, i) => (
+                <span
+                  key={`hg-${i}`}
+                  className="px-1.5 py-0.5 bg-ego-cyan/15 border border-ego-cyan/40 text-manga-white"
+                >
+                  ⚽ {g.scorerShortName} {formatMatchMinute(g.minute, g.addedMinute)}
+                </span>
+              ))
+            ) : (
+              <span className="text-manga-white/35">—</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-rose-400 font-bold uppercase">RIVAL:</span>
+            {awayGoals.length > 0 ? (
+              awayGoals.map((g, i) => (
+                <span
+                  key={`ag-${i}`}
+                  className="px-1.5 py-0.5 bg-rose-500/15 border border-rose-500/40 text-rose-200"
+                >
+                  ⚽ {g.scorerShortName} {formatMatchMinute(g.minute, g.addedMinute)}
+                </span>
+              ))
+            ) : (
+              <span className="text-manga-white/35">—</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* COUNTER-ATTACK / DRIBBLE-PASS BONUS BANNER */}
+      {!match.isFinished &&
+        !match.isHalftime &&
+        isAttack &&
+        (match.counterBonusPct > 0 || match.dribbleBonusPct > 0) && (
+          <div className="border border-emerald-400/70 bg-emerald-400/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-emerald-300 font-bold uppercase tracking-wider">
+              {match.counterBonusPct > 0 && (
+                <span>
+                  COUNTER BONUS: +{Math.round(match.counterBonusPct * 100)}% ATK
+                </span>
+              )}
+              {match.dribbleBonusPct > 0 && (
+                <span className="text-amber-300">
+                  BUILD-UP (PASS/DRIBBLE): +{Math.round(match.dribbleBonusPct * 100)}% ATK
+                </span>
+              )}
+            </div>
+            <span className="text-manga-white/65 text-[10px]">
+              APPLIES TO YOUR NEXT SHOT / ULT
+            </span>
+          </div>
+        )}
+
       {/* INCOMING THREAT ALERT ON DEFENSE ROUNDS */}
-      {!match.isFinished && !isAttack && match.incomingThreat && (
-        <div className="border border-rose-500/70 bg-rose-500/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
-          <div className="flex items-center gap-3">
-            <span className="px-2 py-0.5 bg-rose-500 text-pitch font-bold uppercase text-[10px] tracking-widest">
-              INCOMING STRIKE
+      {!match.isFinished && !match.isHalftime && !isAttack && match.incomingThreat && (
+        <div
+          className={`border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 font-mono text-xs ${
+            match.incomingThreat.intent === "SHOOT"
+              ? "border-rose-500/85 bg-rose-500/20"
+              : "border-amber-400/70 bg-amber-500/12"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`px-2 py-0.5 font-bold uppercase text-[10px] tracking-widest ${
+                match.incomingThreat.intent === "SHOOT"
+                  ? "bg-rose-500 text-manga-white"
+                  : "bg-amber-400 text-pitch"
+              }`}
+            >
+              {match.incomingThreat.intent === "PASS"
+                ? `RIVAL PASS (${match.incomingThreat.timeCost}')`
+                : match.incomingThreat.intent === "DRIBBLE"
+                ? `RIVAL DRIBBLE (${match.incomingThreat.timeCost}')`
+                : `⚠️ RIVAL PA SHOT (${match.incomingThreat.timeCost}')`}
             </span>
             <span className="text-manga-white font-bold">
               {match.incomingThreat.card.name} — {match.incomingThreat.ultName}
             </span>
+            <span className="px-2 py-0.5 bg-pitch/80 border border-manga-white/20 text-[10px] text-amber-200 uppercase">
+              {match.incomingThreat.paInfo.zone === "INSIDE_PA"
+                ? "INSIDE YOUR PA"
+                : match.incomingThreat.paInfo.zone === "EDGE_PA"
+                ? "EDGE OF YOUR PA"
+                : "BUILDING UP — NOT IN PA YET"}
+            </span>
+            {match.incomingThreat.intent === "SHOOT" &&
+              getStrikerPaShotMult(
+                match.awayActors[match.incomingThreat.awayActorSlot] ?? {
+                  slotLabel: "",
+                  role: "MF",
+                },
+                match.incomingThreat.paInfo
+              ) > 1 && (
+                <span className="px-2 py-0.5 bg-amber-400 text-pitch text-[10px] font-black uppercase animate-pulse">
+                  🔥 {match.awayActors[match.incomingThreat.awayActorSlot]?.slotLabel} INSIDE PA ×
+                  {getStrikerPaShotMult(
+                    match.awayActors[match.incomingThreat.awayActorSlot],
+                    match.incomingThreat.paInfo
+                  ).toFixed(2)}!!
+                </span>
+              )}
+            {match.incomingThreat.suppressesDefense && (
+              <span className="px-2 py-0.5 bg-rose-500 text-manga-white text-[10px] font-black uppercase animate-pulse">
+                ⚡ ULT SUPPRESSING NORMAL DEF!
+              </span>
+            )}
           </div>
           <div className="text-rose-300 font-bold">
-            RIVAL ATTACK DATA: {match.incomingThreat.threatAttackPower} // CLICK A DEFENDER OR GK WITH HIGHER DEF!
+            RIVAL PWR: {match.incomingThreat.threatAttackPower} // 2-DEF ×0.75 · 3-DEF ×0.55
           </div>
         </div>
       )}
@@ -393,192 +1386,748 @@ export default function MatchArena({
       <TacticalPitch2D
         match={match}
         options={options}
+        selectedSlots={selectedSlots}
         flowArmed={flowArmed}
-        lockedInput={Boolean(activeCutIn)}
-        onSelectPlayer={handleSelectPlayer}
+        lockedInput={isInputLocked}
+        passMode={isInPassTargetMode}
+        passUltActive={Boolean(armedPassUltId)}
+        passTargets={passTargets}
+        shotFx={shotFx}
+        onSelectPlayer={togglePlayerSelection}
       />
 
-      {/* LAST ROUND RESULT BAR (helpful in 2x Fast Mode) */}
-      {match.lastResolution && (
-        <div className="border border-manga-white/15 bg-pitch/90 px-4 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+      {/* INLINE NO-ULT / PASS / DRIBBLE OUTCOME TOAST */}
+      {(inlineToast || match.lastResolution) && (
+        <div
+          className={`border px-4 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs transition-colors ${
+            inlineToast
+              ? "border-amber-300 bg-amber-400/15 text-amber-100"
+              : "border-manga-white/15 bg-pitch/90"
+          }`}
+        >
           <span className="text-ego-cyan font-bold">
-            R{match.lastResolution.round}: {match.lastResolution.headline}
+            {(inlineToast ?? match.lastResolution)!.matchMinute}&apos;:{" "}
+            {(inlineToast ?? match.lastResolution)!.headline}
           </span>
-          <span className="text-manga-white/65">
-            {match.lastResolution.subline}
+          <span className="text-manga-white/70">
+            {(inlineToast ?? match.lastResolution)!.subline}
           </span>
         </div>
       )}
 
-      {/* BOTTOM ONE-CLICK PLAYER ULT COMMAND BAR */}
+      {/* BOTTOM TACTICAL COMMAND CONSOLE */}
       {!match.isFinished ? (
-        <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase">
-            <span className={isAttack ? "text-ego-cyan font-bold" : "text-emerald-300 font-bold"}>
-              {isAttack
-                ? "ATTACK ROUND // CLICK A PLAYER ULT TO SHOOT & SCORE"
-                : "DEFENSE ROUND // CLICK A DEFENDER / GK ULT TO BLOCK"}
-            </span>
-            <span className="text-manga-white/50 text-[10px]">
-              Tip: You can click cards below OR click any of your 11 players directly on the 2D pitch!
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {dockOptions.map((opt) => {
-              const { actor } = opt;
-              const disabled = !opt.isAvailable || Boolean(activeCutIn);
-
-              return (
+        isAttack && carrierActor ? (
+          /* ================= ATTACK COMMAND CONSOLE (PA RANGE, PASS/DRIBBLE/SHOOT & 3-ULT CHAIN) ================= */
+          <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
+            {/* Active 3-Ult Chain Banner */}
+            {match.activeChain && (
+              <div className="border-2 border-amber-400 bg-amber-400/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 bg-amber-400 text-pitch font-black uppercase">
+                    ⚡ {chainSteps.length}/{MAX_CHAIN_ULTS} ULT CHAIN ACTIVE (+
+                    {Math.round(match.activeChain.chainBonusPct * 100)}% POWER!)
+                  </span>
+                  <span className="text-amber-100 font-bold">
+                    {chainSteps.map((s) => `${s.actor.card.shortName} (${s.ult.category})`).join(" → ")}{" "}
+                    → <strong className="text-ego-cyan">{carrierActor.card.shortName}</strong>
+                  </span>
+                </div>
                 <button
-                  key={actor.slotIndex}
                   type="button"
-                  disabled={disabled}
-                  onClick={() => handleSelectPlayer(actor.slotIndex)}
-                  className={`relative border p-2.5 text-left transition-all flex flex-col justify-between gap-2 ${
-                    disabled
-                      ? "border-manga-white/10 bg-pitch/50 opacity-45 cursor-not-allowed"
-                      : "border-manga-white/25 bg-pitch hover:border-ego-cyan hover:-translate-y-1 hover:shadow-[0_0_20px_rgba(0,209,255,0.3)] cursor-pointer"
-                  }`}
-                  style={{
-                    borderColor: !disabled
-                      ? flowArmed
-                        ? "#F5C451"
-                        : `${actor.card.accentColor}88`
-                      : undefined,
-                  }}
+                  onClick={() => setMatch((prev) => (prev ? endAttackChain(prev) : prev))}
+                  className="px-2.5 py-1 border border-manga-white/30 text-[10px] uppercase text-manga-white/80 hover:border-rose-400 hover:text-rose-300"
                 >
-                  <div className="flex items-center gap-2">
-                    <div
-                      className="w-9 h-9 rounded-full border overflow-hidden shrink-0 bg-pitch flex items-center justify-center"
-                      style={{ borderColor: actor.card.accentColor }}
-                    >
-                      {actor.card.thumbImage ? (
-                        <img
-                          src={actor.card.cutoutImage || actor.card.thumbImage}
-                          alt={actor.card.shortName}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <span className="font-impact text-xs text-ego-cyan">
-                          {actor.slotLabel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-impact text-lg font-black uppercase leading-none truncate">
-                        {actor.card.shortName}
-                      </div>
-                      <div className="font-mono text-[9px] text-manga-white/60 uppercase">
-                        {actor.slotLabel} // {actor.card.rarity}
-                      </div>
-                    </div>
-                  </div>
+                  END CHAIN
+                </button>
+              </div>
+            )}
 
-                  <div>
-                    <div
-                      className="font-mono text-[10px] font-bold truncate"
-                      style={{ color: actor.card.accentColor }}
+            {/* Ball Carrier Status + PA Distance Meter + Normal Actions */}
+            <div className="border border-ego-cyan/40 bg-pitch/90 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full border-2 border-emerald-400 overflow-hidden bg-pitch shrink-0">
+                  {carrierActor.card.cutoutImage || carrierActor.card.thumbImage ? (
+                    <img
+                      src={carrierActor.card.cutoutImage || carrierActor.card.thumbImage}
+                      alt={carrierActor.card.shortName}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : null}
+                </div>
+                <div className="font-mono">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] text-emerald-300 font-bold uppercase tracking-widest">
+                      ● BALL CARRIER
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 text-[9px] font-black uppercase ${
+                        carrierPaInfo?.zone === "INSIDE_PA"
+                          ? "bg-emerald-400 text-pitch"
+                          : carrierPaInfo?.zone === "EDGE_PA"
+                          ? "bg-amber-400 text-pitch"
+                          : carrierPaInfo?.zone === "MIDFIELD"
+                          ? "bg-orange-500/30 border border-orange-400 text-orange-200"
+                          : "bg-rose-500/30 border border-rose-400 text-rose-200"
+                      }`}
                     >
-                      {opt.ultName}
-                    </div>
-                    <div className="flex items-center justify-between mt-1 font-mono text-xs">
-                      <span className="text-manga-white/55 text-[10px]">
-                        {isAttack ? "ATK DATA" : "DEF DATA"}
+                      {carrierPaInfo?.label} · SHOT RANGE{" "}
+                      {Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%
+                    </span>
+                    {carrierStrikerPaMult > 1 ? (
+                      <span className="px-2 py-0.5 text-[9px] font-black uppercase bg-amber-400 text-pitch animate-pulse">
+                        🔥 {carrierActor.slotLabel} INSIDE PA ×{carrierStrikerPaMult.toFixed(2)}!!
                       </span>
-                      <span
-                        className={`font-impact text-2xl leading-none ${
-                          flowArmed
-                            ? "text-amber-300"
-                            : isAttack
-                            ? "text-ego-cyan"
-                            : "text-emerald-300"
+                    ) : carrierStrikerPaMult < 1 ? (
+                      <span className="px-2 py-0.5 text-[9px] font-bold uppercase bg-rose-500/20 border border-rose-400/60 text-rose-200">
+                        OUTSIDE PA ×{carrierStrikerPaMult.toFixed(2)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-impact text-2xl font-black uppercase text-manga-white leading-tight mt-0.5">
+                    {carrierActor.card.name}{" "}
+                    <span className="font-mono text-xs text-manga-white/55 font-normal">
+                      ({carrierActor.card.rarity} · {carrierActor.slotLabel})
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Normal Football Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isInputLocked}
+                  onClick={() => {
+                    setArmedPassUltId(null);
+                    setPassMode((v) => !v);
+                  }}
+                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    passMode && !armedPassUltId
+                      ? "bg-emerald-400 text-pitch border-emerald-300"
+                      : "border-emerald-400/70 text-emerald-300 hover:bg-emerald-400/15"
+                  }`}
+                >
+                  {passMode && !armedPassUltId
+                    ? "CANCEL PASS"
+                    : `NORMAL PASS (${PASS_DRIBBLE_MINUTES}')`}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isInputLocked}
+                  onClick={() => executeDribble(null)}
+                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    dribbleEval?.threatLevel === "HEAVY"
+                      ? "border-rose-400/80 text-rose-300 hover:bg-rose-500/15"
+                      : dribbleEval?.threatLevel === "GUARDED"
+                      ? "border-amber-400/75 text-amber-300 hover:bg-amber-400/15"
+                      : "border-sky-400/70 text-sky-300 hover:bg-sky-400/15"
+                  }`}
+                >
+                  DRIBBLE ({PASS_DRIBBLE_MINUTES}&apos;)
+                  {dribbleEval ? ` · ${dribbleEval.normalSuccessPct}%` : ""}
+                  {dribbleEval?.ultDefenseSkill ? " ⚠️ DEF ULT" : ""}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isInputLocked}
+                  onClick={() => executeShoot(null)}
+                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    carrierPaInfo?.isNearPa
+                      ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
+                      : "border-manga-white/25 text-manga-white/65 hover:border-rose-400 hover:text-rose-300"
+                  }`}
+                >
+                  NORMAL SHOT ({Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%)
+                </button>
+              </div>
+            </div>
+
+            {/* Ball Carrier's Signature Ults (1 for N/R/SR, 2 for SSR/UR — each usable ONCE per half!) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {carrierActor.card.ults.map((ult) => {
+                const unused = isUltAvailableThisHalf(
+                  match,
+                  "HOME",
+                  carrierActor.slotIndex,
+                  ult.id
+                );
+                const isAttackCategory = ult.category !== "DEFENSE";
+                const canUse =
+                  unused &&
+                  isAttackCategory &&
+                  canChainMoreUlts &&
+                  !isInputLocked;
+                const isArmedPass = armedPassUltId === ult.id;
+                const chainBoost = match.activeChain?.chainBonusPct ?? 0;
+                const rawUltPower = computeUltActionPower(
+                  carrierActor,
+                  ult,
+                  chainBoost + match.dribbleBonusPct + match.counterBonusPct
+                );
+                const effectivePower =
+                  ult.category === "SHOOT"
+                    ? Math.round(
+                        rawUltPower *
+                          (carrierPaInfo?.distanceMult ?? 0.5) *
+                          carrierStrikerPaMult
+                      )
+                    : rawUltPower;
+
+                const catColors =
+                  ult.category === "SHOOT"
+                    ? "border-amber-400/80 bg-amber-400/10 text-amber-300"
+                    : ult.category === "PASS"
+                    ? "border-purple-400/80 bg-purple-400/10 text-purple-300"
+                    : ult.category === "DRIBBLE"
+                    ? "border-emerald-400/80 bg-emerald-400/10 text-emerald-300"
+                    : "border-slate-600/60 bg-slate-900/40 text-slate-400";
+
+                return (
+                  <button
+                    key={ult.id}
+                    type="button"
+                    disabled={!canUse}
+                    onClick={() => {
+                      if (!canUse) return;
+                      if (ult.category === "PASS") {
+                        setPassMode(true);
+                        setArmedPassUltId((prev) => (prev === ult.id ? null : ult.id));
+                      } else if (ult.category === "DRIBBLE") {
+                        executeDribble(ult.id);
+                      } else if (ult.category === "SHOOT") {
+                        executeShoot(ult.id);
+                      }
+                    }}
+                    className={`border-2 p-3 text-left transition-all font-mono flex items-center justify-between gap-3 ${
+                      isArmedPass
+                        ? "border-amber-300 bg-amber-400/25 shadow-[0_0_24px_rgba(245,196,81,0.5)] cursor-pointer"
+                        : canUse
+                        ? `${catColors} hover:scale-[1.01] cursor-pointer`
+                        : "border-manga-white/10 bg-pitch/60 opacity-45 cursor-not-allowed"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] font-black uppercase tracking-wider">
+                        <span className="px-1.5 py-0.5 bg-pitch border border-current">
+                          {ult.category} ULT
+                        </span>
+                        <span>x{ult.multiplier.toFixed(2)}</span>
+                        {!unused && (
+                          <span className="px-1.5 py-0.5 bg-rose-500/25 text-rose-300">
+                            USED THIS HALF
+                          </span>
+                        )}
+                        {unused && !isAttackCategory && (
+                          <span className="text-slate-400">DEFENSE PHASE ONLY</span>
+                        )}
+                        {unused && ult.category === "SHOOT" && !carrierPaInfo?.isNearPa && (
+                          <span className="text-rose-300">FAR FROM PA!</span>
+                        )}
+                        {isArmedPass && (
+                          <span className="text-amber-200 animate-pulse">
+                            PICK TARGET BELOW / ON PITCH &darr;
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-impact text-xl text-manga-white uppercase tracking-wide mt-0.5 truncate">
+                        {ult.name}
+                      </div>
+                      <div className="text-[10px] text-manga-white/65 truncate">
+                        {ult.category === "PASS"
+                          ? "Pass to any teammate & immediately chain their Pass/Dribble/Shoot Ult!"
+                          : ult.category === "DRIBBLE"
+                          ? "Break past defenders directly in front of the PA & chain into Shoot/Pass Ult!"
+                          : ult.category === "SHOOT"
+                          ? carrierPaInfo?.isNearPa
+                            ? `High PA range (${Math.round(
+                                (carrierPaInfo?.distanceMult ?? 1) * 100
+                              )}%) — fire to break the keeper!`
+                            : `Far from PA (${Math.round(
+                                (carrierPaInfo?.distanceMult ?? 0.3) * 100
+                              )}%) — pass or dribble closer first!`
+                          : "Available during Defense phase."}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-impact text-3xl text-manga-white leading-none">
+                        {effectivePower}
+                      </div>
+                      <div className="text-[9px] text-manga-white/55 uppercase">
+                        {ult.category === "SHOOT"
+                          ? "PA SHOT PWR"
+                          : ult.category === "PASS"
+                          ? "PASS PWR"
+                          : ult.category === "DRIBBLE"
+                          ? "DRIBBLE PWR"
+                          : "DEF PWR"}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Pass Target Selector Strip (shown in Pass Mode OR always handy as quick pass buttons!) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em]">
+                <span
+                  className={
+                    armedPassUltId
+                      ? "text-amber-300 font-bold"
+                      : passMode
+                      ? "text-emerald-300 font-bold"
+                      : "text-manga-white/60"
+                  }
+                >
+                  {armedPassUltId
+                    ? "⚡ SELECT PASS ULT RECEIVER (CLICK TEAMMATE TO CHAIN ULT!)"
+                    : "PASS TO TEAMMATE (HIGHER % = FEWER HIGH-DEF DEFENDERS AROUND)"}
+                </span>
+                <span className="text-manga-white/45">
+                  ★PA = INSIDE/NEAR PENALTY AREA
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {[...passTargets]
+                  .sort((a, b) => {
+                    const scoreA =
+                      (a.paInfo.isNearPa ? 35 : 0) +
+                      (armedPassUltId ? a.ultSuccessPct : a.normalSuccessPct);
+                    const scoreB =
+                      (b.paInfo.isNearPa ? 35 : 0) +
+                      (armedPassUltId ? b.ultSuccessPct : b.normalSuccessPct);
+                    return scoreB - scoreA;
+                  })
+                  .map((pt) => {
+                    const pct = armedPassUltId ? pt.ultSuccessPct : pt.normalSuccessPct;
+                    const readyUlts = getAvailableUltsForActor(match, pt.targetActor, [
+                      "SHOOT",
+                      "PASS",
+                      "DRIBBLE",
+                    ]);
+                    return (
+                      <button
+                        key={`pt-${pt.targetSlot}`}
+                        type="button"
+                        disabled={isInputLocked}
+                        onClick={() => executePass(pt.targetSlot, armedPassUltId)}
+                        className={`border p-2 text-left font-mono transition-all cursor-pointer ${
+                          armedPassUltId
+                            ? "border-amber-400/75 bg-amber-400/10 hover:bg-amber-400/20"
+                            : pt.threatLevel === "OPEN"
+                            ? "border-emerald-400/50 bg-emerald-400/5 hover:border-emerald-300"
+                            : pt.threatLevel === "GUARDED"
+                            ? "border-amber-400/40 bg-pitch hover:border-amber-300"
+                            : "border-rose-500/45 bg-rose-500/5 hover:border-rose-400"
                         }`}
                       >
-                        {opt.projectedPower}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-impact text-base text-manga-white truncate">
+                            {pt.targetActor.card.shortName}
+                          </span>
+                          <span
+                            className={`text-[9px] font-black px-1 ${
+                              pt.threatLevel === "OPEN" || armedPassUltId
+                                ? "bg-emerald-400 text-pitch"
+                                : pt.threatLevel === "GUARDED"
+                                ? "bg-amber-400 text-pitch"
+                                : "bg-rose-500 text-manga-white"
+                            }`}
+                          >
+                            {pct}%
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-1 mt-1 text-[8.5px]">
+                          <span className="text-manga-white/65">
+                            <span
+                              className={
+                                pt.distanceLabel === "LONG"
+                                  ? "text-rose-300 font-bold"
+                                  : pt.distanceLabel === "MID"
+                                  ? "text-amber-300"
+                                  : "text-emerald-300"
+                              }
+                            >
+                              {pt.distanceLabel}
+                            </span>{" "}
+                            ·{" "}
+                            {pt.nearbyDefenders.length === 0
+                              ? "OPEN"
+                              : `${pt.nearbyDefenders.length} DEF (${pt.bestInterceptor?.card.shortName} ${pt.bestInterceptor?.computed.stats.def})`}
+                          </span>
+                          {pt.paInfo.isNearPa && (
+                            <span className="text-emerald-300 font-bold">★PA</span>
+                          )}
+                        </div>
+                        {readyUlts.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {readyUlts.map((ru) => (
+                              <span
+                                key={ru.id}
+                                className="px-1 py-[0.5px] bg-ego-cyan/20 border border-ego-cyan/50 text-ego-cyan text-[7.5px] font-bold uppercase"
+                              >
+                                {ru.category} ULT
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* ================= DEFENSE COMMAND CONSOLE (1–3 DEFENDERS + ONCE-PER-HALF DEFENSE ULTS) ================= */
+          <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
+            <div className="border border-rose-500/40 bg-pitch/90 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                <span className="text-[10px] uppercase tracking-[0.18em] text-amber-300 font-bold mr-1">
+                  DEFENSE COMBO ({selectedSlots.length}/{MAX_COMBO_SIZE}):
+                </span>
+
+                {liveEval && liveEval.entries.length > 0 ? (
+                  liveEval.entries.map((entry, idx) => (
+                    <button
+                      key={entry.actor.slotIndex}
+                      type="button"
+                      onClick={() => togglePlayerSelection(entry.actor.slotIndex)}
+                      className={`px-2.5 py-1 border flex items-center gap-1.5 uppercase text-[10px] font-bold transition-colors ${
+                        entry.usedUlt
+                          ? "border-emerald-400/80 bg-emerald-400/15 text-manga-white hover:border-rose-400"
+                          : "border-slate-500/70 bg-slate-800/50 text-slate-300 hover:border-rose-400"
+                      }`}
+                    >
+                      <span className="text-amber-300">#{idx + 1}</span>
+                      <span>{entry.actor.card.shortName}</span>
+                      <span
+                        className={`text-[8px] px-1 ${
+                          entry.usedUlt
+                            ? "bg-emerald-400 text-pitch"
+                            : "bg-slate-600 text-slate-100"
+                        }`}
+                      >
+                        {entry.usedUlt
+                          ? "DEF ULT"
+                          : entry.ultStatus === "USED_HALF"
+                          ? "USED"
+                          : "NRM"}
+                      </span>
+                      <span className="text-manga-white/50">×</span>
+                    </button>
+                  ))
+                ) : (
+                  <span className="text-manga-white/50 text-[11px]">
+                    Pick 1–3 defenders below or on the pitch to stop {match.incomingThreat?.card.shortName}!
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {selectedSlots.length > 0 && (
+                  <>
+                    <div className="px-3 py-1.5 border border-manga-white/20 bg-pitch font-mono text-xs flex items-baseline gap-2">
+                      <span className="text-[10px] text-manga-white/55">
+                        TOTAL DEF
+                        {liveEval && liveEval.defenseComboMult < 1
+                          ? ` (×${liveEval.defenseComboMult.toFixed(2)})`
+                          : ""}
+                      </span>
+                      <span className="font-impact text-2xl leading-none text-emerald-300">
+                        {liveEval?.totalPower ?? 0}
                       </span>
                     </div>
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSlots([])}
+                      className="px-2.5 py-2 border border-manga-white/20 font-mono text-[10px] uppercase text-manga-white/60 hover:text-rose-300 hover:border-rose-400"
+                    >
+                      CLEAR
+                    </button>
+                  </>
+                )}
 
-                  {!opt.isAvailable && (
-                    <div className="text-center font-mono text-[9px] uppercase text-amber-300 bg-amber-400/10 py-0.5">
-                      COOLDOWN (1 ROUND)
-                    </div>
-                  )}
+                <button
+                  type="button"
+                  disabled={selectedSlots.length === 0 || isInputLocked}
+                  onClick={() => executeDefense()}
+                  className={`manga-cut-badge px-5 py-2 font-mono text-xs font-bold uppercase tracking-[0.16em] transition-all whitespace-nowrap ${
+                    selectedSlots.length === 0 || isInputLocked
+                      ? "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
+                      : (liveEval?.ultEntries.length ?? 0) > 0
+                      ? "bg-emerald-400 text-pitch hover:bg-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.5)]"
+                      : "bg-ego-cyan text-pitch hover:bg-manga-white"
+                  }`}
+                >
+                  {selectedSlots.length === 0
+                    ? "PICK NEARBY DEFENDERS"
+                    : (liveEval?.ultEntries.length ?? 0) > 0
+                    ? match.incomingThreat?.intent === "PASS"
+                      ? "DEF ULT INTERCEPT →"
+                      : match.incomingThreat?.intent === "DRIBBLE"
+                      ? "DEF ULT TACKLE →"
+                      : "DEFENSE ULT CLASH →"
+                    : match.incomingThreat?.intent === "PASS"
+                    ? "INTERCEPT PASS →"
+                    : match.incomingThreat?.intent === "DRIBBLE"
+                    ? "TACKLE & STEAL →"
+                    : "BLOCK SHOT →"}
                 </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        /* POST-MATCH FULL TIME SUMMARY & REWARDS */
-        <div className="border-2 border-ego-cyan bg-pitch/95 p-6 md:p-8 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-manga-white/15 pb-5">
-            <div>
-              <div className="font-mono text-xs tracking-[0.24em] uppercase text-ego-cyan">
-                FULL TIME // {match.stage.name}
               </div>
-              <h2
-                className={`font-impact text-5xl md:text-6xl font-black uppercase mt-1 ${
-                  claimedReward?.result === "WIN"
-                    ? "text-emerald-300"
-                    : claimedReward?.result === "DRAW"
-                    ? "text-amber-300"
-                    : "text-rose-400"
-                }`}
-              >
-                {claimedReward?.result === "WIN"
-                  ? "VICTORY // EGO DOMINANCE"
-                  : claimedReward?.result === "DRAW"
-                  ? "DRAW // DEADLOCK"
-                  : "DEFEAT // EVOLVE YOUR XI"}
-              </h2>
             </div>
 
-            <div className="font-impact text-6xl font-black tracking-wider">
-              {match.homeScore} <span className="text-manga-white/30">-</span>{" "}
-              {match.awayScore}
+            {/* Defender Pick Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              {dockOptions.map((opt) => {
+                const { actor } = opt;
+                const order = selectedSlots.indexOf(actor.slotIndex);
+                const isSelected = order !== -1;
+                const isExhausted = Boolean(opt.isExhaustedDefender);
+                const disabled = isInputLocked || isExhausted;
+
+                return (
+                  <button
+                    key={actor.slotIndex}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => togglePlayerSelection(actor.slotIndex)}
+                    className={`relative border p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
+                      disabled
+                        ? "border-manga-white/10 bg-pitch/50 opacity-40 cursor-not-allowed"
+                        : isSelected
+                        ? "border-emerald-300 bg-emerald-400/15 -translate-y-1 shadow-[0_0_16px_rgba(52,211,153,0.45)] cursor-pointer"
+                        : "border-manga-white/20 bg-pitch hover:border-emerald-400 hover:-translate-y-0.5 cursor-pointer"
+                    }`}
+                  >
+                    {isSelected && (
+                      <span className="absolute -top-2 right-1 px-1.5 py-[1px] bg-emerald-400 text-pitch font-mono text-[8px] font-black uppercase">
+                        #{order + 1}
+                      </span>
+                    )}
+                    {isExhausted ? (
+                      <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-slate-700 text-slate-200 font-mono text-[7.5px] font-black uppercase">
+                        BEAT / LOCKED
+                      </span>
+                    ) : opt.isNearBall ? (
+                      <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-amber-300 text-pitch font-mono text-[7.5px] font-black uppercase">
+                        ⚡ NEAR {opt.proximityMult && opt.proximityMult >= 1.18 ? "+20%" : "+10%"}
+                      </span>
+                    ) : opt.proximityMult && opt.proximityMult < 0.85 ? (
+                      <span className="absolute -top-2 left-1 px-1 py-[1px] bg-slate-700 text-slate-300 font-mono text-[7px] uppercase">
+                        FAR -24%
+                      </span>
+                    ) : null}
+                    <div className="flex items-center gap-1.5">
+                      <div
+                        className="w-8 h-8 rounded-full border overflow-hidden shrink-0 bg-pitch flex items-center justify-center"
+                        style={{
+                          borderColor: opt.ultReady ? "#34D399" : "#475569",
+                        }}
+                      >
+                        {actor.card.cutoutImage || actor.card.thumbImage ? (
+                          <img
+                            src={actor.card.cutoutImage || actor.card.thumbImage}
+                            alt={actor.card.shortName}
+                            className={`w-full h-full object-cover object-top ${
+                              opt.ultReady ? "" : "opacity-70"
+                            }`}
+                          />
+                        ) : (
+                          <span className="font-impact text-[10px] text-ego-cyan">
+                            {actor.slotLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-impact text-base font-black uppercase leading-none truncate">
+                          {actor.card.shortName}
+                        </div>
+                        <div className="font-mono text-[8px] text-manga-white/55 uppercase">
+                          {actor.card.bestPosition} // {actor.card.rarity}
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <div
+                        className="font-mono text-[9px] truncate font-bold"
+                        style={{ color: opt.ultReady ? "#34D399" : "#94A3B8" }}
+                      >
+                        {opt.ultName}
+                      </div>
+                      <div className="flex items-center justify-between mt-0.5 font-mono text-[10px]">
+                        <span
+                          className={`text-[8px] font-bold px-1 uppercase ${
+                            opt.ultStatus === "ULT"
+                              ? "bg-emerald-400/20 text-emerald-300"
+                              : opt.ultStatus === "USED_HALF"
+                              ? "bg-amber-400/20 text-amber-300"
+                              : "bg-slate-700/60 text-slate-300"
+                          }`}
+                        >
+                          {opt.ultStatus === "ULT"
+                            ? `ULT ×${opt.availableUlts.length}`
+                            : opt.ultStatus === "USED_HALF"
+                            ? "USED"
+                            : "NO ULT"}
+                        </span>
+                        <span
+                          className={`font-impact text-xl leading-none ${
+                            opt.ultReady ? "text-emerald-300" : "text-slate-300"
+                          }`}
+                        >
+                          {opt.projectedPower}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )
+      ) : (
+        /* POST-MATCH REAL-MATCH FULL TIME SCOREBOARD */
+        <div className="border-2 border-ego-cyan bg-pitch/95 p-6 md:p-8 space-y-5">
+          {/* Score Header */}
+          <div className="text-center space-y-1">
+            <div className="font-mono text-[10px] tracking-[0.26em] uppercase text-amber-300 font-bold">
+              FT · 90&apos; // {match.stage.name}
+            </div>
+            <h2
+              className={`font-impact text-3xl md:text-4xl font-black uppercase tracking-wide ${
+                claimedReward?.result === "WIN"
+                  ? "text-emerald-300"
+                  : claimedReward?.result === "DRAW"
+                  ? "text-amber-300"
+                  : "text-rose-400"
+              }`}
+            >
+              {claimedReward?.result === "WIN"
+                ? "FULL TIME — WIN"
+                : claimedReward?.result === "DRAW"
+                ? "FULL TIME — DRAW"
+                : "FULL TIME — LOSS"}
+            </h2>
+          </div>
+
+          {/* Football Match Score & Scorers Columns */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start border-y border-manga-white/15 py-5">
+            {/* Home Team & Scorers */}
+            <div className="text-center md:text-right space-y-2">
+              <div className="font-mono text-[11px] font-bold tracking-[0.18em] text-ego-cyan uppercase">
+                BLUE LOCK XI
+              </div>
+              {homeGoals.length > 0 ? (
+                <ul className="space-y-1 font-mono text-xs text-manga-white">
+                  {homeGoals.map((g, idx) => (
+                    <li key={`ft-h-${idx}`}>
+                      <span>{g.scorerShortName}</span>{" "}
+                      <span className="text-amber-300 font-bold">
+                        {g.minute}&apos;
+                      </span>{" "}
+                      <span aria-hidden="true">⚽</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="font-mono text-[11px] text-manga-white/35">—</div>
+              )}
+            </div>
+
+            {/* Center Scoreline */}
+            <div className="flex items-center justify-center gap-3 font-impact text-6xl md:text-7xl font-black tracking-wider leading-none self-center">
+              <span className="text-ego-cyan">{match.homeScore}</span>
+              <span className="text-manga-white/30 text-5xl">-</span>
+              <span className="text-rose-400">{match.awayScore}</span>
+            </div>
+
+            {/* Away Team & Scorers */}
+            <div className="text-center md:text-left space-y-2">
+              <div className="font-mono text-[11px] font-bold tracking-[0.18em] text-rose-400 uppercase">
+                {match.stage.name}
+              </div>
+              {awayGoals.length > 0 ? (
+                <ul className="space-y-1 font-mono text-xs text-rose-100">
+                  {awayGoals.map((g, idx) => (
+                    <li key={`ft-a-${idx}`}>
+                      <span aria-hidden="true">⚽</span>{" "}
+                      <span className="text-amber-300 font-bold">
+                        {g.minute}&apos;
+                      </span>{" "}
+                      <span>{g.scorerShortName}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="font-mono text-[11px] text-manga-white/35">—</div>
+              )}
             </div>
           </div>
 
+          {/* Story Victory Manga Line (only shown on Story Mode win) */}
+          {storyContext && claimedReward?.result === "WIN" && (
+            <div
+              className="max-w-xl mx-auto border-l-4 border border-manga-white/15 bg-pitch/85 p-3 font-mono text-xs text-left"
+              style={{ borderLeftColor: storyContext.victoryQuote.accentColor }}
+            >
+              <div
+                className="text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: storyContext.victoryQuote.accentColor }}
+              >
+                {storyContext.victoryQuote.speaker}{" "}
+                <span className="text-manga-white/45">
+                  // {storyContext.victoryQuote.role}
+                </span>
+              </div>
+              <p className="mt-1 italic text-manga-white/90">
+                &ldquo;{storyContext.victoryQuote.line}&rdquo;
+              </p>
+            </div>
+          )}
+
+          {/* Rewards Summary Strip */}
           {claimedReward && (
-            <div className="flex flex-wrap items-center gap-4 font-mono text-sm">
-              <div className="px-4 py-2.5 border border-ego-cyan/50 bg-ego-cyan/10">
-                <span className="text-manga-white/60 mr-2">REWARD:</span>
+            <div className="flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
+              <div className="px-4 py-2 border border-ego-cyan/45 bg-ego-cyan/10 flex items-center gap-2">
                 <span className="text-ego-cyan font-bold">
                   +◆ {claimedReward.gems.toLocaleString()} EGO GEMS
                 </span>
                 {claimedReward.isFirstClear && (
-                  <span className="ml-2 px-1.5 py-0.5 bg-amber-400 text-pitch text-[10px] font-bold">
-                    FIRST CLEAR BONUS!
+                  <span className="px-1.5 py-0.5 bg-amber-400 text-pitch text-[9px] font-black uppercase">
+                    1ST CLEAR
                   </span>
                 )}
               </div>
-              <div className="px-4 py-2.5 border border-amber-400/50 bg-amber-400/10 text-amber-300 font-bold">
+              <div className="px-4 py-2 border border-amber-400/45 bg-amber-400/10 text-amber-300 font-bold">
                 +⚡ {claimedReward.trainingData.toLocaleString()} TRAINING DATA
               </div>
             </div>
           )}
 
-          {/* Round-by-Round Compact Log */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1 font-mono text-[11px]">
-            {match.history.map((h) => (
-              <div
-                key={h.round}
-                className="px-3 py-1.5 border border-manga-white/10 bg-pitch/70 flex items-center justify-between gap-2"
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {endModalDismissed && (
+              <button
+                type="button"
+                onClick={() => setEndModalDismissed(false)}
+                className="px-5 py-2.5 border border-amber-400/70 text-amber-300 font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-400/15"
               >
-                <span className="text-manga-white/50">R{h.round}</span>
-                <span className="truncate font-bold text-manga-white">
-                  {h.headline}
-                </span>
-                <span className="text-manga-white/60 shrink-0">
-                  {h.homePower} vs {h.awayPower}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+                SHOW RESULT POPUP
+              </button>
+            )}
+            {onPlayNextStory && claimedReward?.result === "WIN" && (
+              <button
+                type="button"
+                onClick={onPlayNextStory}
+                className="manga-cut-badge px-6 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
+              >
+                NEXT CHAPTER &rarr;
+              </button>
+            )}
             <button
               type="button"
               onClick={() => startStage(match.stage)}
@@ -589,34 +2138,496 @@ export default function MatchArena({
             <button
               type="button"
               onClick={() => {
+                clearTimers();
                 setMatch(null);
                 onAuraOverride?.(null);
+                onExitToStory?.();
               }}
               className="px-5 py-2.5 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
             >
-              STAGE SELECT
+              {onExitToStory ? "STORY MAP" : "STAGE SELECT"}
             </button>
             <button
               type="button"
               onClick={() => {
+                clearTimers();
                 setMatch(null);
                 onAuraOverride?.(null);
                 onGoToScout();
               }}
               className="manga-cut-badge px-6 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
             >
-              SPEND GEMS IN SCOUT &rarr;
+              SCOUT &rarr;
             </button>
           </div>
         </div>
       )}
 
-      {/* FULL-SCREEN MANGA ULT CUT-IN OVERLAY */}
-      {activeCutIn && (
+      {/* HALFTIME SUBSTITUTION MODAL (waits until Goal Celebration finishes!) */}
+      {match.isHalftime && !activeCutIn && !goalCelebration && !isShotAnimating && (
+        <div className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl border-2 border-amber-400 bg-pitch p-5 md:p-6 space-y-4 shadow-[0_0_60px_rgba(245,196,81,0.35)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-3">
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.22em] text-amber-300 uppercase">
+                  HALF TIME // 45&apos; WHISTLE
+                </div>
+                <h2 className="font-impact text-3xl md:text-4xl font-black uppercase">
+                  {match.homeScore} — {match.awayScore} // TACTICAL SUBSTITUTIONS
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHtBenchIdx(null);
+                  setMatch((prev) => {
+                    if (!prev) return prev;
+                    const resumed = resumeSecondHalf(prev);
+                    triggerKickoffIntro(2, resumed.phase);
+                    return resumed;
+                  });
+                }}
+                className="manga-cut-badge px-5 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.18em] hover:bg-amber-300"
+              >
+                START 2ND HALF (45&apos;–90&apos;) &rarr;
+              </button>
+            </div>
+
+            <div className="font-mono text-[11px] text-manga-white/70">
+              {htBenchIdx !== null && match.benchActors[htBenchIdx]
+                ? `SELECT A PITCH PLAYER BELOW TO REPLACE WITH ${match.benchActors[htBenchIdx].card.name}`
+                : "Select a backup bench player first, then click any Starting XI player to swap them in!"}
+            </div>
+
+            {/* Backup Bench Players */}
+            <div className="space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-amber-300 font-bold">
+                BACKUP BENCH ({match.benchActors.length}) · SUBS MADE: {match.subsUsed}
+              </div>
+              {match.benchActors.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {match.benchActors.map((sub, bIdx) => {
+                    const active = htBenchIdx === bIdx;
+                    return (
+                      <button
+                        key={`ht-sub-${sub.card.id}-${bIdx}`}
+                        type="button"
+                        onClick={() =>
+                          setHtBenchIdx((prev) => (prev === bIdx ? null : bIdx))
+                        }
+                        className={`border p-2 flex flex-col items-center gap-1 transition-all ${
+                          active
+                            ? "border-amber-300 bg-amber-400/20 scale-105"
+                            : "border-manga-white/20 bg-pitch/80 hover:border-amber-300/70"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          {sub.card.cutoutImage && (
+                            <img
+                              src={sub.card.cutoutImage}
+                              alt={sub.card.shortName}
+                              className="w-8 h-8 object-contain object-bottom"
+                            />
+                          )}
+                          <div className="text-left leading-tight">
+                            <div className="font-impact text-lg text-manga-white">
+                              {sub.computed.ovr}
+                            </div>
+                            <div className="font-mono text-[8px] text-ego-cyan">
+                              {sub.card.bestPosition}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono text-[9px] font-bold uppercase truncate w-full text-center">
+                          {sub.card.shortName}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="font-mono text-xs text-manga-white/45 border border-manga-white/15 p-3">
+                  No backup players assigned. Add up to 5 backups in SQUAD XI!
+                </div>
+              )}
+            </div>
+
+            {/* Starting XI Targets */}
+            <div className="space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ego-cyan font-bold">
+                CURRENT XI (CLICK TO SWAP OUT)
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-56 overflow-y-auto">
+                {match.homeActors.map((actor) => (
+                  <button
+                    key={`ht-xi-${actor.slotIndex}`}
+                    type="button"
+                    disabled={htBenchIdx === null}
+                    onClick={() => {
+                      if (htBenchIdx === null) return;
+                      setMatch((prev) =>
+                        prev
+                          ? applyHalftimeSubstitution(
+                              prev,
+                              actor.slotIndex,
+                              htBenchIdx,
+                              state.ownedCards
+                            )
+                          : prev
+                      );
+                      setHtBenchIdx(null);
+                      arenaAudio.playKick();
+                    }}
+                    className={`border p-2 flex flex-col items-center gap-0.5 transition-all ${
+                      htBenchIdx !== null
+                        ? "border-ego-cyan/60 hover:bg-ego-cyan/15 hover:border-ego-cyan cursor-pointer"
+                        : "border-manga-white/15 opacity-75 cursor-default"
+                    }`}
+                  >
+                    <span className="font-mono text-[8px] text-ego-cyan font-bold">
+                      {actor.slotLabel} ({actor.role})
+                    </span>
+                    <span className="font-impact text-base text-manga-white leading-tight">
+                      {actor.card.shortName}
+                    </span>
+                    <span className="font-mono text-[9px] text-emerald-300">
+                      OVR {actor.computed.ovr}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* KICKOFF / GAME START TRANSITION ANIME */}
+      {kickoffBanner && (
+        <div
+          key={`ko-${kickoffBanner.key}`}
+          onClick={() => setKickoffBanner(null)}
+          className="fixed inset-0 z-50 pointer-events-auto cursor-pointer flex items-center justify-center bg-pitch/80 backdrop-blur-sm animate-kickoff-fade overflow-hidden"
+        >
+          <div className="absolute inset-0 speed-lines-bg opacity-65 pointer-events-none" />
+          <div
+            className="absolute left-0 right-0 h-44 md:h-52 border-y-4 border-amber-300 bg-gradient-to-r from-ego-cyan/25 via-pitch/95 to-rose-500/25 flex items-center justify-center shadow-[0_0_90px_rgba(0,209,255,0.45)] animate-kickoff-sweep"
+          >
+            <div className="text-center animate-kickoff-slam px-4">
+              <div className="font-mono text-xs md:text-sm font-bold tracking-[0.34em] uppercase text-amber-300">
+                {kickoffBanner.half === 1 ? "GAME START · 00'" : "SECOND HALF · 45'"} //{" "}
+                {kickoffBanner.phase === "ATTACK" ? "BLUE LOCK KICKOFF" : "RIVAL KICKOFF"}
+              </div>
+              <div
+                className="font-impact text-6xl md:text-8xl font-black uppercase text-manga-white mt-1 leading-none"
+                style={{ textShadow: "0 0 36px rgba(0,209,255,0.85)" }}
+              >
+                KICK OFF!!
+              </div>
+              <div className="font-mono text-[10px] tracking-[0.26em] uppercase text-manga-white/75 mt-2">
+                EACH ULT USABLE ONCE PER HALF · {kickoffBanner.phase === "ATTACK" ? "CENTER KICKOFF — YOU ATTACK!" : "DEFEND FIRST"}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-TIME MATCH END POPUP MODAL (waits until Goal Celebration finishes!) */}
+      {match.isFinished &&
+        !activeCutIn &&
+        !goalCelebration &&
+        !isShotAnimating &&
+        !endModalDismissed && (
+        <div
+          className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setEndModalDismissed(true)}
+        >
+          <div
+            className={`relative w-full max-w-3xl border-2 bg-pitch p-6 md:p-8 space-y-6 my-auto shadow-[0_0_90px_rgba(0,209,255,0.35)] ${
+              claimedReward?.result === "WIN"
+                ? "border-emerald-400 shadow-[0_0_90px_rgba(52,211,153,0.4)]"
+                : claimedReward?.result === "DRAW"
+                ? "border-amber-400 shadow-[0_0_90px_rgba(245,196,81,0.35)]"
+                : "border-rose-500 shadow-[0_0_90px_rgba(244,63,94,0.35)]"
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setEndModalDismissed(true)}
+              className="absolute top-4 right-4 px-2.5 py-1 border border-manga-white/25 font-mono text-[10px] uppercase text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
+            >
+              CLOSE [X]
+            </button>
+
+            {/* Full-Time Banner */}
+            <div className="text-center space-y-1">
+              <div className="font-mono text-[11px] tracking-[0.28em] uppercase text-amber-300 font-bold">
+                FULL TIME · 90&apos; // {match.stage.name}
+              </div>
+              <h2
+                className={`font-impact text-5xl md:text-6xl font-black uppercase tracking-wide leading-none ${
+                  claimedReward?.result === "WIN"
+                    ? "text-emerald-300"
+                    : claimedReward?.result === "DRAW"
+                    ? "text-amber-300"
+                    : "text-rose-400"
+                }`}
+              >
+                {claimedReward?.result === "WIN"
+                  ? "VICTORY!!"
+                  : claimedReward?.result === "DRAW"
+                  ? "FULL TIME — DRAW"
+                  : "DEFEAT"}
+              </h2>
+            </div>
+
+            {/* Scoreline + Who Scored */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center border-y border-manga-white/15 py-5">
+              {/* Home Scorers */}
+              <div className="text-center sm:text-right space-y-2">
+                <div className="font-mono text-xs font-bold tracking-[0.18em] text-ego-cyan uppercase">
+                  BLUE LOCK XI
+                </div>
+                {homeGoals.length > 0 ? (
+                  <ul className="space-y-1.5 font-mono text-xs text-manga-white">
+                    {homeGoals.map((g, idx) => (
+                      <li key={`pop-h-${idx}`}>
+                        <span className="font-bold">{g.scorerShortName}</span>{" "}
+                        <span className="text-amber-300 font-bold">
+                          {formatMatchMinute(g.minute, g.addedMinute)}
+                        </span>{" "}
+                        <span aria-hidden="true">⚽</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="font-mono text-xs text-manga-white/35">NO GOALS</div>
+                )}
+              </div>
+
+              {/* Big Center Score */}
+              <div className="flex items-center justify-center gap-3 font-impact text-7xl md:text-8xl font-black tracking-wider leading-none">
+                <span className="text-ego-cyan">{match.homeScore}</span>
+                <span className="text-manga-white/30 text-5xl">-</span>
+                <span className="text-rose-400">{match.awayScore}</span>
+              </div>
+
+              {/* Away Scorers */}
+              <div className="text-center sm:text-left space-y-2">
+                <div className="font-mono text-xs font-bold tracking-[0.18em] text-rose-400 uppercase truncate">
+                  {match.stage.name}
+                </div>
+                {awayGoals.length > 0 ? (
+                  <ul className="space-y-1.5 font-mono text-xs text-rose-100">
+                    {awayGoals.map((g, idx) => (
+                      <li key={`pop-a-${idx}`}>
+                        <span aria-hidden="true">⚽</span>{" "}
+                        <span className="text-amber-300 font-bold">
+                          {formatMatchMinute(g.minute, g.addedMinute)}
+                        </span>{" "}
+                        <span className="font-bold">{g.scorerShortName}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="font-mono text-xs text-manga-white/35">NO GOALS</div>
+                )}
+              </div>
+            </div>
+
+            {/* Match Rewards Box */}
+            {claimedReward && (
+              <div className="space-y-2.5">
+                <div className="text-center font-mono text-[10px] tracking-[0.24em] uppercase text-manga-white/60">
+                  MATCH REWARDS ACQUIRED
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono">
+                  <div className="border border-ego-cyan/55 bg-ego-cyan/10 p-3.5 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] text-ego-cyan uppercase tracking-widest">
+                        EGO GEMS
+                      </div>
+                      <div className="font-impact text-3xl text-manga-white leading-none mt-1">
+                        +◆ {claimedReward.gems.toLocaleString()}
+                      </div>
+                    </div>
+                    {claimedReward.isFirstClear && (
+                      <span className="manga-cut-badge px-2.5 py-1 bg-amber-400 text-pitch text-[10px] font-black uppercase tracking-wider">
+                        1ST CLEAR BONUS!
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="border border-amber-400/55 bg-amber-400/10 p-3.5 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] text-amber-300 uppercase tracking-widest">
+                        TRAINING DATA
+                      </div>
+                      <div className="font-impact text-3xl text-manga-white leading-none mt-1">
+                        +⚡ {claimedReward.trainingData.toLocaleString()}
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-amber-200/80 uppercase tracking-wider">
+                      LEVEL UP FUEL
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Story Mode Victory Quote */}
+            {storyContext && claimedReward?.result === "WIN" && (
+              <div
+                className="border-l-4 border border-manga-white/15 bg-pitch/85 p-3.5 font-mono text-xs text-left"
+                style={{ borderLeftColor: storyContext.victoryQuote.accentColor }}
+              >
+                <div
+                  className="text-[10px] font-bold uppercase tracking-wider"
+                  style={{ color: storyContext.victoryQuote.accentColor }}
+                >
+                  {storyContext.victoryQuote.speaker}{" "}
+                  <span className="text-manga-white/45">
+                    // {storyContext.victoryQuote.role}
+                  </span>
+                </div>
+                <p className="mt-1 italic text-manga-white/90">
+                  &ldquo;{storyContext.victoryQuote.line}&rdquo;
+                </p>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              {onPlayNextStory && claimedReward?.result === "WIN" && (
+                <button
+                  type="button"
+                  onClick={onPlayNextStory}
+                  className="manga-cut-badge px-6 py-3 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-emerald-300"
+                >
+                  NEXT CHAPTER &rarr;
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => startStage(match.stage)}
+                className="manga-cut-badge px-6 py-3 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-manga-white"
+              >
+                REMATCH
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearTimers();
+                  setMatch(null);
+                  onAuraOverride?.(null);
+                  onExitToStory?.();
+                }}
+                className="px-5 py-3 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
+              >
+                {onExitToStory ? "STORY MAP" : "STAGE SELECT"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearTimers();
+                  setMatch(null);
+                  onAuraOverride?.(null);
+                  onGoToScout();
+                }}
+                className="manga-cut-badge px-6 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
+              >
+                SCOUT &rarr;
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 1: PRE-FLIGHT ULT / ULT-VS-ULT / RIVAL ULT ANIME (plays BEFORE ball flight!) */}
+      {activeCutIn && activeCutIn.ultVsClash ? (
+        <UltVsClashOverlay
+          resolution={activeCutIn}
+          clash={activeCutIn.ultVsClash}
+          deferGoalCelebration={true}
+          onDismiss={handleDismissPreFlightUlt}
+        />
+      ) : activeCutIn && activeCutIn.rivalUltShowcase?.isUlt ? (
+        <RivalUltOverlay
+          resolution={activeCutIn}
+          rivalUlt={activeCutIn.rivalUltShowcase}
+          deferGoalCelebration={true}
+          onDismiss={handleDismissPreFlightUlt}
+        />
+      ) : activeCutIn && activeCutIn.shouldShowCutIn ? (
         <UltCutInOverlay
           resolution={activeCutIn}
-          onDismiss={() => setActiveCutIn(null)}
+          preFlight={true}
+          onDismiss={handleDismissPreFlightUlt}
         />
+      ) : null}
+
+      {/* STEP 3: POST-IMPACT GOAL CELEBRATION (BIG animated center score — user clicks to continue!) */}
+      {goalCelebration && (
+        <GoalCelebrationOverlay
+          resolution={goalCelebration.res}
+          prevHomeScore={goalCelebration.prevHomeScore}
+          prevAwayScore={goalCelebration.prevAwayScore}
+          nextHomeScore={goalCelebration.nextHomeScore}
+          nextAwayScore={goalCelebration.nextAwayScore}
+          rivalTeamName={goalCelebration.rivalTeamName}
+          onDismiss={handleDismissGoalCelebration}
+        />
+      )}
+
+      {/* FOURTH OFFICIAL'S ADDED TIME / EXTRA TIME POPUP BOARD */}
+      {addedTimePopup && (
+        <div
+          role="dialog"
+          aria-label="Added Time Announcement"
+          onClick={() => setAddedTimePopup(null)}
+          className="fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            className="relative w-full max-w-lg border-2 border-emerald-400 bg-pitch p-6 sm:p-8 text-center space-y-5 animate-cutin-slam shadow-[0_0_85px_rgba(52,211,153,0.45)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="font-mono text-[10px] tracking-[0.28em] uppercase text-emerald-300 font-bold">
+              FOURTH OFFICIAL // {addedTimePopup.half === 1 ? "45' FIRST HALF" : "90' SECOND HALF"}
+            </div>
+
+            <h2 className="font-impact text-4xl sm:text-5xl font-black uppercase tracking-wider text-manga-white leading-none">
+              {addedTimePopup.half === 1 ? "ADDED TIME" : "EXTRA / ADDED TIME!!"}
+            </h2>
+
+            {/* Stadium Digital LED Stoppage Board */}
+            <div className="mx-auto max-w-xs border-2 border-emerald-400/75 bg-black py-5 px-6 shadow-[inset_0_0_32px_rgba(16,185,129,0.28)]">
+              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-300/80">
+                MINIMUM ADDED TIME
+              </div>
+              <div
+                className="font-impact text-7xl sm:text-8xl font-black text-emerald-400 leading-none mt-1 animate-score-flip"
+                style={{ textShadow: "0 0 30px rgba(52,211,153,0.85)" }}
+              >
+                +{addedTimePopup.minutes}&apos;
+              </div>
+            </div>
+
+            <p className="font-mono text-xs text-manga-white/75 leading-relaxed">
+              <strong className="text-amber-300">+{addedTimePopup.minutes} minutes</strong> of{" "}
+              {addedTimePopup.half === 1 ? "first-half stoppage time" : "extra / added time"}!{" "}
+              Once the +{addedTimePopup.minutes}&apos; runs out, the{" "}
+              {addedTimePopup.half === 1 ? "halftime" : "final"} whistle blows!
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setAddedTimePopup(null)}
+              className="manga-cut-badge px-7 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-black uppercase tracking-[0.2em] hover:bg-emerald-300 transition-colors"
+            >
+              PLAY ADDED TIME &rarr;
+            </button>
+          </div>
+        </div>
       )}
     </section>
   );

@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { CARD_BY_ID, type AuraShaderPreset } from "@/data/characters";
+import {
+  CARD_BY_ID,
+  type AuraShaderPreset,
+  type CharacterCard,
+} from "@/data/characters";
 import {
   SCOUT_BANNERS,
   SINGLE_PULL_COST,
@@ -13,6 +17,7 @@ import {
 import { useGameStore, type PullHistoryEntry } from "@/store/gameStore";
 import FifaCard from "./FifaCard";
 import BlueLockManPullModal from "./BlueLockManPullModal";
+import CardPreviewModal from "./CardPreviewModal";
 
 interface ScoutViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -21,19 +26,21 @@ interface ScoutViewProps {
 
 export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps) {
   const { state, executeScout } = useGameStore();
-  const [bannerId, setBannerId] = useState<BannerId>("new_gen_xi");
+  const [bannerId, setBannerId] = useState<BannerId>("isagi_gamble_up");
   const [activePull, setActivePull] = useState<{
     result: ScoutPullResult;
     entries: PullHistoryEntry[];
   } | null>(null);
+  const [previewCard, setPreviewCard] = useState<CharacterCard | null>(null);
 
   const banner = SCOUT_BANNERS[bannerId];
   const featuredCards = banner.featuredCardIds
     .map((id) => CARD_BY_ID[id])
     .filter(Boolean);
 
-  const canPull1 = state.gems >= SINGLE_PULL_COST;
-  const canPull10 = state.gems >= TEN_PULL_COST;
+  const devMode = Boolean(state.devMode);
+  const canPull1 = devMode || state.gems >= SINGLE_PULL_COST;
+  const canPull10 = devMode || state.gems >= TEN_PULL_COST;
 
   const triggerPull = (count: 1 | 10) => {
     const res = executeScout(bannerId, count);
@@ -54,13 +61,22 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 key={id}
                 type="button"
                 onClick={() => setBannerId(id)}
-                className={`manga-cut-badge px-4 py-2 font-mono text-xs font-bold tracking-[0.16em] uppercase border transition-all ${
+                className={`manga-cut-badge px-3.5 py-2 font-mono text-[11px] font-bold tracking-[0.12em] uppercase border transition-all flex items-center gap-2 ${
                   active
-                    ? "bg-manga-white text-pitch border-manga-white"
-                    : "bg-pitch/80 text-manga-white/70 border-manga-white/20 hover:border-ego-cyan"
+                    ? "bg-manga-white text-pitch border-manga-white shadow-md"
+                    : "bg-pitch/80 text-manga-white/75 border-manga-white/20 hover:border-ego-cyan"
                 }`}
               >
-                {b.name}
+                <span
+                  className="px-1.5 py-[1px] text-[9px] font-black tracking-wider"
+                  style={{
+                    backgroundColor: active ? "#050507" : `${b.accentColor}26`,
+                    color: b.accentColor,
+                  }}
+                >
+                  {b.tag}
+                </span>
+                <span>{b.name}</span>
               </button>
             );
           })}
@@ -68,7 +84,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
 
         <div className="flex items-center gap-3 font-mono text-xs">
           <div className="px-3 py-1.5 border border-amber-400/40 bg-amber-400/10">
-            <span className="text-manga-white/60 mr-2">SSR PITY:</span>
+            <span className="text-manga-white/60 mr-2">SSR/UR PITY:</span>
             <span className="text-amber-300 font-bold">
               {state.pityCount} / {SSR_PITY_THRESHOLD}
             </span>
@@ -123,8 +139,12 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 BLUE LOCK MAN GOAL TELEMETRY
               </div>
               <div className="flex items-center justify-between">
+                <span className="text-rose-400 font-bold">ULTRA SUPER GOAL</span>
+                <span className="text-rose-300">UR (1.5%)</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-amber-300 font-bold">SUPER GOAL (JACKPOT)</span>
-                <span className="text-amber-200">SSR (5%)</span>
+                <span className="text-amber-200">SSR (4.5%)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-purple-300 font-bold">NORMAL GOAL</span>
@@ -132,60 +152,81 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sky-300">PARRY / BLOCKED</span>
-                <span className="text-manga-white/70">R (35%) / N (40%)</span>
+                <span className="text-manga-white/70">R (34%) / N (40%)</span>
               </div>
             </div>
 
-            {/* Pull Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            {/* Pull Buttons (Equal Height) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 items-stretch">
               <button
                 type="button"
                 disabled={!canPull1}
                 onClick={() => triggerPull(1)}
-                className={`manga-cut-badge py-3.5 px-4 border font-mono text-xs font-bold tracking-[0.16em] uppercase transition-all ${
+                className={`manga-cut-badge min-h-[70px] py-3 px-4 border font-mono text-xs font-bold tracking-[0.14em] uppercase transition-all flex flex-col items-center justify-center ${
                   canPull1
                     ? "border-manga-white/40 bg-pitch hover:border-ego-cyan hover:text-ego-cyan"
                     : "border-manga-white/15 text-manga-white/35 cursor-not-allowed"
                 }`}
               >
                 <div>SCOUT x1</div>
-                <div className="text-ego-cyan mt-0.5">◆ {SINGLE_PULL_COST} GEMS</div>
+                <div className={devMode ? "text-emerald-300 mt-0.5" : "text-ego-cyan mt-0.5"}>
+                  {devMode ? "FREE (DEV ∞)" : `◆ ${SINGLE_PULL_COST} GEMS`}
+                </div>
               </button>
 
               <button
                 type="button"
                 disabled={!canPull10}
                 onClick={() => triggerPull(10)}
-                className={`manga-cut-badge py-3.5 px-4 font-mono text-xs font-bold tracking-[0.16em] uppercase transition-all ${
+                className={`manga-cut-badge min-h-[70px] py-3 px-4 font-mono text-xs font-bold tracking-[0.13em] uppercase transition-all flex flex-col items-center justify-center ${
                   canPull10
                     ? "bg-amber-400 text-pitch hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.45)]"
                     : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
                 }`}
               >
                 <div>SCOUT x10 (SR+ GUARANTEED)</div>
-                <div className="mt-0.5">◆ {TEN_PULL_COST.toLocaleString()} GEMS</div>
+                <div className="mt-0.5">
+                  {devMode ? "FREE (DEV ∞)" : `◆ ${TEN_PULL_COST.toLocaleString()} GEMS`}
+                </div>
               </button>
             </div>
 
             {!canPull1 && (
               <p className="font-mono text-[11px] text-rose-400">
-                Not enough Ego Gems! Win 11v11 matches in the MATCH tab to earn more Gems.
+                Not enough Ego Gems! Win 11v11 matches in the MATCH tab or use +30K Test Gems below.
               </p>
             )}
           </div>
 
-          {/* Right Featured SSR FIFA Cards */}
-          <div className="lg:col-span-7 flex flex-wrap items-center justify-center gap-4">
-            {featuredCards.map((card) => (
-              <FifaCard
-                key={card.id}
-                card={card}
-                size="md"
-                badgeText={
-                  state.ownedCards[card.id] ? "OWNED" : "RATE UP"
-                }
-              />
-            ))}
+          {/* Right Featured FIFA Cards (Single Pick-Up renders large centerpiece!) */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="text-center font-mono text-[10px] tracking-[0.2em] uppercase text-manga-white/55">
+              {featuredCards.length === 1
+                ? "SINGLE PICK-UP RATE-UP SPOTLIGHT // CLICK CARD TO PREVIEW"
+                : "FEATURED RATE-UP POOL // CLICK ANY CARD TO PREVIEW"}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+              {featuredCards.map((card) => {
+                const owned = state.ownedCards[card.id];
+                return (
+                  <FifaCard
+                    key={card.id}
+                    card={card}
+                    owned={owned}
+                    locked={!owned}
+                    size={featuredCards.length === 1 ? "lg" : "md"}
+                    badgeText={
+                      owned
+                        ? "OWNED"
+                        : featuredCards.length === 1
+                        ? "SINGLE UP!!"
+                        : "RATE UP"
+                    }
+                    onClick={() => setPreviewCard(card)}
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -197,6 +238,14 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
           entries={activePull.entries}
           onAuraOverride={onAuraOverride}
           onClose={() => setActivePull(null)}
+        />
+      )}
+
+      {/* Featured Card Preview Modal */}
+      {previewCard && (
+        <CardPreviewModal
+          card={previewCard}
+          onClose={() => setPreviewCard(null)}
         />
       )}
     </section>

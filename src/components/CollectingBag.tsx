@@ -10,13 +10,10 @@ import {
   type Position,
   type Rarity,
 } from "@/data/characters";
-import {
-  computeCardStats,
-  getMaxLevel,
-  getUpgradeCost,
-} from "@/engine/stats";
+import { computeCardStats } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 import FifaCard from "./FifaCard";
+import CardPreviewModal from "./CardPreviewModal";
 
 interface CollectingBagProps {
   onGoToScout: () => void;
@@ -24,12 +21,15 @@ interface CollectingBagProps {
 
 type OwnershipFilter = "ALL" | "COLLECTED" | "MISSING";
 type ViewMode = "BY_CHARACTER" | "GRID";
+type BagSortMode = "OVR_DESC" | "OVR_ASC" | "RARITY";
 
 export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
-  const { state, levelUpCard } = useGameStore();
+  const { state, unlockAllCards } = useGameStore();
+  const devMode = Boolean(state.devMode);
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>("ALL");
   const [rarityFilter, setRarityFilter] = useState<Rarity | "ALL">("ALL");
   const [posFilter, setPosFilter] = useState<Position | "ALL">("ALL");
+  const [sortMode, setSortMode] = useState<BagSortMode>("OVR_DESC");
   const [viewMode, setViewMode] = useState<ViewMode>("BY_CHARACTER");
   const [inspectedCard, setInspectedCard] = useState<CharacterCard | null>(null);
 
@@ -53,18 +53,44 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       if (posFilter !== "ALL" && card.bestPosition !== posFilter) return false;
       return true;
     }).sort((a, b) => {
+      if (sortMode === "OVR_DESC" || sortMode === "OVR_ASC") {
+        const ovrA = computeCardStats(a, state.ownedCards[a.id]).ovr;
+        const ovrB = computeCardStats(b, state.ownedCards[b.id]).ovr;
+        if (ovrB !== ovrA) {
+          return sortMode === "OVR_DESC" ? ovrB - ovrA : ovrA - ovrB;
+        }
+      }
       const rDiff = RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
       if (rDiff !== 0) return rDiff;
       return a.name.localeCompare(b.name);
     });
-  }, [ownershipFilter, rarityFilter, posFilter, state.ownedCards]);
+  }, [ownershipFilter, rarityFilter, posFilter, sortMode, state.ownedCards]);
 
-  const inspectedOwned = inspectedCard
-    ? state.ownedCards[inspectedCard.id]
-    : undefined;
-  const inspectedStats = inspectedCard
-    ? computeCardStats(inspectedCard, inspectedOwned)
-    : null;
+  const orderedCharacters = useMemo(() => {
+    if (sortMode === "RARITY") return CHARACTER_DIRECTORY;
+    return [...CHARACTER_DIRECTORY].sort((a, b) => {
+      const cardsA = filteredCards.filter((c) => c.characterKey === a.key);
+      const cardsB = filteredCards.filter((c) => c.characterKey === b.key);
+      const ovrsA = cardsA.map((c) => computeCardStats(c, state.ownedCards[c.id]).ovr);
+      const ovrsB = cardsB.map((c) => computeCardStats(c, state.ownedCards[c.id]).ovr);
+      const scoreA =
+        ovrsA.length > 0
+          ? sortMode === "OVR_DESC"
+            ? Math.max(...ovrsA)
+            : Math.min(...ovrsA)
+          : -1;
+      const scoreB =
+        ovrsB.length > 0
+          ? sortMode === "OVR_DESC"
+            ? Math.max(...ovrsB)
+            : Math.min(...ovrsB)
+          : -1;
+      if (scoreB !== scoreA) {
+        return sortMode === "OVR_DESC" ? scoreB - scoreA : scoreA - scoreB;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [filteredCards, sortMode, state.ownedCards]);
 
   return (
     <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
@@ -79,12 +105,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             <span className="text-manga-white/40">/ {collectionStats.total}</span>
           </h1>
           <p className="font-mono text-xs text-manga-white/60 mt-1">
-            View every FIFA-style Blue Lock card you own and track every missing variant still locked in Scout.
+            Click any card — including locked players — to preview full colored portraits, Base vs Max stats, and their Signature Attack or Defense Ult.
           </p>
         </div>
 
-        {/* Per-Rarity Collection Counters */}
-        <div className="flex flex-wrap gap-2">
+        {/* Per-Rarity Collection Counters + Dev Mode Unlock All */}
+        <div className="flex flex-wrap items-center gap-2">
+          {devMode && collectionStats.missing > 0 && (
+            <button
+              type="button"
+              onClick={unlockAllCards}
+              className="manga-cut-badge px-4 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-emerald-300 transition-colors"
+            >
+              UNLOCK ALL ({collectionStats.missing})
+            </button>
+          )}
           {collectionStats.byRarity.map(({ rarity, have, total }) => (
             <div
               key={rarity}
@@ -113,7 +148,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             [
               { id: "ALL", label: `ALL (${collectionStats.total})` },
               { id: "COLLECTED", label: `OWNED (${collectionStats.owned})` },
-              { id: "MISSING", label: `MISSING (${collectionStats.missing})` },
+              { id: "MISSING", label: `LOCKED (${collectionStats.missing})` },
             ] as const
           ).map((item) => (
             <button
@@ -134,7 +169,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
         {/* Rarity + Best Position + View Toggle */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
-            {(["ALL", "SSR", "SR", "R", "N"] as const).map((r) => (
+            {(["ALL", "UR", "SSR", "SR", "R", "N"] as const).map((r) => (
               <button
                 key={r}
                 type="button"
@@ -151,7 +186,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
           </div>
 
           <div className="flex items-center gap-1">
-            {(["ALL", "FW", "MF", "DF"] as const).map((p) => (
+            {(["ALL", "FW", "MF", "DF", "GK"] as const).map((p) => (
               <button
                 key={p}
                 type="button"
@@ -165,6 +200,35 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                 {p === "ALL" ? "ALL POS" : p}
               </button>
             ))}
+          </div>
+
+          <div className="flex items-center gap-1 border-l border-manga-white/15 pl-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSortMode((prev) =>
+                  prev === "OVR_DESC" ? "OVR_ASC" : "OVR_DESC"
+                )
+              }
+              className={`px-2.5 py-1 border uppercase transition-colors ${
+                sortMode === "OVR_DESC" || sortMode === "OVR_ASC"
+                  ? "bg-amber-400 text-pitch border-amber-400 font-bold"
+                  : "border-manga-white/20 text-manga-white/65 hover:text-manga-white"
+              }`}
+            >
+              {sortMode === "OVR_ASC" ? "SORT: OVR ↑" : "SORT: OVR ↓"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortMode("RARITY")}
+              className={`px-2.5 py-1 border uppercase transition-colors ${
+                sortMode === "RARITY"
+                  ? "border-manga-white bg-manga-white text-pitch font-bold"
+                  : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
+              }`}
+            >
+              RARITY
+            </button>
           </div>
 
           <div className="flex items-center gap-1 border-l border-manga-white/15 pl-2">
@@ -197,7 +261,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       {/* Collection Display */}
       {viewMode === "BY_CHARACTER" ? (
         <div className="space-y-6">
-          {CHARACTER_DIRECTORY.map((charMeta) => {
+          {orderedCharacters.map((charMeta) => {
             const charCards = filteredCards.filter(
               (c) => c.characterKey === charMeta.key
             );
@@ -246,7 +310,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-4 md:gap-5">
+                <div className="flex flex-wrap gap-4 md:gap-5 pt-1">
                   {charCards.map((card) => {
                     const owned = state.ownedCards[card.id];
                     return (
@@ -266,7 +330,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
           })}
         </div>
       ) : (
-        <div className="flex flex-wrap gap-4 md:gap-5 justify-center md:justify-start">
+        <div className="flex flex-wrap gap-4 md:gap-5 pt-1 justify-center md:justify-start">
           {filteredCards.map((card) => {
             const owned = state.ownedCards[card.id];
             return (
@@ -289,183 +353,13 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
         </div>
       )}
 
-      {/* FIFA CARD DETAIL & LEVEL-UP MODAL */}
-      {inspectedCard && inspectedStats && (
-        <div
-          className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setInspectedCard(null)}
-        >
-          <div
-            className="relative w-full max-w-3xl border bg-pitch p-6 md:p-8"
-            style={{ borderColor: `${inspectedCard.accentColor}88` }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setInspectedCard(null)}
-              className="absolute top-4 right-4 px-3 py-1 border border-manga-white/25 font-mono text-xs hover:border-ego-cyan hover:text-ego-cyan"
-            >
-              CLOSE [X]
-            </button>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-              {/* Left Large FIFA Card */}
-              <div className="md:col-span-5 flex flex-col items-center">
-                <FifaCard
-                  card={inspectedCard}
-                  owned={inspectedOwned}
-                  locked={!inspectedOwned}
-                  size="lg"
-                />
-              </div>
-
-              {/* Right Detailed Info + Ults + Upgrade */}
-              <div className="md:col-span-7 space-y-4">
-                <div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] uppercase">
-                    <span
-                      className="px-2 py-0.5 font-bold text-pitch"
-                      style={{
-                        backgroundColor: RARITY_META[inspectedCard.rarity].color,
-                      }}
-                    >
-                      {inspectedCard.rarity} // {RARITY_META[inspectedCard.rarity].fullName}
-                    </span>
-                    <span className="px-2 py-0.5 border border-emerald-400/50 text-emerald-300">
-                      BEST: {inspectedCard.bestPosition} ({inspectedCard.positionLabel})
-                    </span>
-                  </div>
-                  <h2 className="font-impact text-4xl font-black uppercase mt-2">
-                    {inspectedCard.name}
-                  </h2>
-                  <div className="font-mono text-xs text-manga-white/60">
-                    {inspectedCard.japaneseName} // {inspectedCard.epithet}
-                  </div>
-                </div>
-
-                {/* Manga Panel Preview */}
-                {inspectedCard.panelImage && (
-                  <div className="relative h-28 overflow-hidden border border-manga-white/15">
-                    <img
-                      src={inspectedCard.panelImage}
-                      alt={inspectedCard.name}
-                      className={`w-full h-full object-cover ${
-                        !inspectedOwned ? "grayscale brightness-50" : ""
-                      }`}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-pitch via-transparent to-transparent" />
-                  </div>
-                )}
-
-                {/* Attack & Defense Ults */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-                  <div className="border border-ego-cyan/35 bg-ego-cyan/5 p-3">
-                    <div className="text-[10px] text-ego-cyan uppercase tracking-widest">
-                      ATTACK ULT (x{inspectedCard.attackUlt.multiplier.toFixed(2)})
-                    </div>
-                    <div className="font-bold text-manga-white mt-0.5">
-                      {inspectedCard.attackUlt.name}
-                    </div>
-                    <div className="text-[10px] text-manga-white/60 mt-1">
-                      {inspectedCard.attackUlt.description}
-                    </div>
-                    {inspectedOwned && (
-                      <div className="mt-2 text-ego-cyan font-bold">
-                        CLASH ATK: {inspectedStats.attackUltPower}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border border-emerald-400/35 bg-emerald-400/5 p-3">
-                    <div className="text-[10px] text-emerald-300 uppercase tracking-widest">
-                      DEFENSE ULT (x{inspectedCard.defenseUlt.multiplier.toFixed(2)})
-                    </div>
-                    <div className="font-bold text-manga-white mt-0.5">
-                      {inspectedCard.defenseUlt.name}
-                    </div>
-                    <div className="text-[10px] text-manga-white/60 mt-1">
-                      {inspectedCard.defenseUlt.description}
-                    </div>
-                    {inspectedOwned && (
-                      <div className="mt-2 text-emerald-300 font-bold">
-                        CLASH DEF: {inspectedStats.defenseUltPower}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Actions: Level Up (if owned) OR Go to Scout (if missing) */}
-                {inspectedOwned ? (
-                  <div className="pt-2 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">
-                    <div className="font-mono text-xs">
-                      <span className="text-manga-white/60">LEVEL: </span>
-                      <span className="font-bold text-manga-white">
-                        {inspectedOwned.level} / {getMaxLevel(inspectedCard)}
-                      </span>
-                      <span className="text-amber-300 ml-3">
-                        {"★".repeat(inspectedOwned.stars)}
-                        {"☆".repeat(5 - inspectedOwned.stars)}
-                      </span>
-                    </div>
-
-                    {inspectedOwned.level < getMaxLevel(inspectedCard) ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            state.trainingData < getUpgradeCost(inspectedOwned.level)
-                          }
-                          onClick={() => levelUpCard(inspectedCard.id, 1)}
-                          className={`manga-cut-badge px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider ${
-                            state.trainingData >= getUpgradeCost(inspectedOwned.level)
-                              ? "bg-amber-400 text-pitch hover:bg-amber-300"
-                              : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
-                          }`}
-                        >
-                          LEVEL UP +1 (⚡{getUpgradeCost(inspectedOwned.level)})
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            state.trainingData < getUpgradeCost(inspectedOwned.level)
-                          }
-                          onClick={() => levelUpCard(inspectedCard.id, 5)}
-                          className={`px-3 py-2 border font-mono text-xs font-bold uppercase ${
-                            state.trainingData >= getUpgradeCost(inspectedOwned.level)
-                              ? "border-amber-400/60 text-amber-300 hover:bg-amber-400/15"
-                              : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
-                          }`}
-                        >
-                          +5 LV
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="font-mono text-xs text-emerald-300 font-bold">
-                        MAX LEVEL REACHED
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="pt-3 border-t border-manga-white/15 flex items-center justify-between gap-3">
-                    <span className="font-mono text-xs text-manga-white/65">
-                      Not yet collected — available in Blue Lock Man Scout!
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInspectedCard(null);
-                        onGoToScout();
-                      }}
-                      className="manga-cut-badge px-5 py-2 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-manga-white"
-                    >
-                      SCOUT NOW &rarr;
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* UNIVERSAL CARD PREVIEW & UPGRADE MODAL */}
+      {inspectedCard && (
+        <CardPreviewModal
+          card={inspectedCard}
+          onClose={() => setInspectedCard(null)}
+          onGoToScout={onGoToScout}
+        />
       )}
     </section>
   );

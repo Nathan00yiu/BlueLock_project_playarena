@@ -5,7 +5,7 @@ import { COLLECTIBLE_CARDS } from "@/data/characters";
 import { computeTeamSummary } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 
-export type ActiveTab = "MATCH" | "SQUAD" | "SCOUT" | "BAG";
+export type ActiveTab = "MATCH" | "STORY" | "SQUAD" | "SCOUT" | "BAG";
 
 interface NavigationHudProps {
   activeTab: ActiveTab;
@@ -17,6 +17,7 @@ interface NavigationHudProps {
 
 const TABS: { id: ActiveTab; label: string; tag: string }[] = [
   { id: "MATCH", label: "11v11 MATCH", tag: "PLAY" },
+  { id: "STORY", label: "STORY MODE", tag: "SAGA" },
   { id: "SQUAD", label: "SQUAD XI", tag: "LINEUP" },
   { id: "SCOUT", label: "SCOUT", tag: "GACHA" },
   { id: "BAG", label: "COLLECTING BAG", tag: "VAULT" },
@@ -29,8 +30,9 @@ export default function NavigationHud({
   onToggleAudio,
   accentColor,
 }: NavigationHudProps) {
-  const { state } = useGameStore();
+  const { state, toggleDevMode } = useGameStore();
   const team = computeTeamSummary(state.lineup, state.ownedCards, state.formation);
+  const devMode = Boolean(state.devMode);
 
   const collectedCount = COLLECTIBLE_CARDS.filter(
     (c) => Boolean(state.ownedCards[c.id])
@@ -91,24 +93,46 @@ export default function NavigationHud({
           </div>
 
           <div
-            title="Ego Gems (Used for Blue Lock Man Scout)"
-            className="flex items-center gap-1.5 px-2.5 py-1 border border-ego-cyan/40 bg-ego-cyan/10 font-mono text-[11px]"
+            title={devMode ? "Infinite Ego Gems (Dev Mode)" : "Ego Gems (Used for Blue Lock Man Scout)"}
+            className={`flex items-center gap-1.5 px-2.5 py-1 border font-mono text-[11px] ${
+              devMode
+                ? "border-emerald-400/70 bg-emerald-400/15"
+                : "border-ego-cyan/40 bg-ego-cyan/10"
+            }`}
           >
-            <span className="text-ego-cyan font-bold">◆</span>
+            <span className={devMode ? "text-emerald-300 font-bold" : "text-ego-cyan font-bold"}>◆</span>
             <span className="font-bold text-manga-white">
-              {state.gems.toLocaleString()}
+              {devMode ? "∞" : state.gems.toLocaleString()}
             </span>
           </div>
 
           <div
-            title="Training Data (Level Up FIFA Cards)"
-            className="flex items-center gap-1.5 px-2.5 py-1 border border-amber-400/35 bg-amber-400/10 font-mono text-[11px]"
+            title={devMode ? "Infinite Training Data (Dev Mode)" : "Training Data (Level Up FIFA Cards)"}
+            className={`flex items-center gap-1.5 px-2.5 py-1 border font-mono text-[11px] ${
+              devMode
+                ? "border-emerald-400/70 bg-emerald-400/15"
+                : "border-amber-400/35 bg-amber-400/10"
+            }`}
           >
-            <span className="text-amber-300 font-bold">⚡</span>
+            <span className={devMode ? "text-emerald-300 font-bold" : "text-amber-300 font-bold"}>⚡</span>
             <span className="font-bold text-manga-white">
-              {state.trainingData.toLocaleString()}
+              {devMode ? "∞" : state.trainingData.toLocaleString()}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleDevMode}
+            aria-pressed={devMode}
+            title="Toggle Dev Mode (Infinite Resources + Unlock Any Player)"
+            className={`px-2.5 py-1 border font-mono text-[10px] font-bold tracking-[0.14em] uppercase transition-colors ${
+              devMode
+                ? "border-emerald-400 bg-emerald-400 text-pitch shadow-[0_0_12px_rgba(52,211,153,0.55)]"
+                : "border-manga-white/25 text-manga-white/60 hover:border-emerald-400 hover:text-emerald-300"
+            }`}
+          >
+            {devMode ? "DEV: ON" : "DEV: OFF"}
+          </button>
 
           <button
             type="button"

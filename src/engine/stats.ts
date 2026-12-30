@@ -33,11 +33,17 @@ export interface ComputedCardStats {
   affinityMultiplier: number;
 }
 
+export const STAT_CAP = 110;
+
 export const POSITION_AFFINITY_MULTIPLIER: Record<PositionAffinity, number> = {
   BEST: 1.2,
   SECONDARY: 1.05,
   OUT: 0.85,
 };
+
+/** Specialist Goalkeeper slot multipliers: true GKs gain +150% (2.5x); non-GKs suffer -50% (0.5x) */
+export const GK_BEST_AFFINITY_MULTIPLIER = 2.5;
+export const GK_OUT_AFFINITY_MULTIPLIER = 0.5;
 
 export function getPositionAffinity(
   card: CharacterCard,
@@ -47,6 +53,20 @@ export function getPositionAffinity(
   if (card.bestPosition === assignedRole) return "BEST";
   if (card.secondaryPosition === assignedRole) return "SECONDARY";
   return "OUT";
+}
+
+export function getAffinityMultiplier(
+  card: CharacterCard,
+  assignedRole?: Position
+): number {
+  if (!assignedRole) return 1.0;
+  const affinity = getPositionAffinity(card, assignedRole);
+  if (assignedRole === "GK") {
+    if (affinity === "BEST") return GK_BEST_AFFINITY_MULTIPLIER;
+    if (affinity === "SECONDARY") return POSITION_AFFINITY_MULTIPLIER.SECONDARY;
+    return GK_OUT_AFFINITY_MULTIPLIER;
+  }
+  return POSITION_AFFINITY_MULTIPLIER[affinity];
 }
 
 export function getMaxLevel(card: CharacterCard): number {
@@ -65,12 +85,13 @@ export function computeCardStats(
   const level = owned?.level ?? 1;
   const stars = owned?.stars ?? 0;
 
-  // Level grants +0.42 stat points per level; each Limit Break star grants +4.5%
-  const levelBonus = (level - 1) * 0.42;
-  const starMul = 1 + stars * 0.045;
+  // Tighter progression curve tuned for the 110 stat cap:
+  // Lv.1 ★0 SSRs start at ~83–90 OVR (peaks 90–94); only Max Lv.50 ★5 signature stats hit 110.
+  const levelBonus = (level - 1) * 0.2;
+  const starMul = 1 + stars * 0.018;
 
   const scaleStat = (base: number) =>
-    Math.min(99, Math.round((base + levelBonus) * starMul));
+    Math.min(STAT_CAP, Math.round((base + levelBonus) * starMul));
 
   const stats: FifaBaseStats = {
     pac: scaleStat(card.baseStats.pac),
@@ -114,15 +135,14 @@ export function computeCardStats(
       stats.pas * 0.12;
   }
 
-  const ovr = Math.min(99, Math.round(ovrRaw));
+  const ovr = Math.min(STAT_CAP, Math.round(ovrRaw));
 
   const affinity = getPositionAffinity(card, assignedRole);
-  const affinityMultiplier = assignedRole
-    ? POSITION_AFFINITY_MULTIPLIER[affinity]
-    : 1.0;
+  const affinityMultiplier = getAffinityMultiplier(card, assignedRole);
 
-  // Uncapped internal combat ratings (so leveling to 50 & ★5 still grows clash power past 99!)
-  const uncappedScale = (base: number) => (base + (level - 1) * 1.15) * (1 + stars * 0.07);
+  // Uncapped internal combat ratings scaled proportionally to the 110 cap
+  const uncappedScale = (base: number) =>
+    (base + (level - 1) * 0.68) * (1 + stars * 0.045);
   const uPac = uncappedScale(card.baseStats.pac);
   const uSho = uncappedScale(card.baseStats.sho);
   const uPas = uncappedScale(card.baseStats.pas);
@@ -220,8 +240,16 @@ export function buildAutoBestLineup(
     let bestCard: CharacterCard | null = null;
     let bestScore = -1;
 
+    // For the GK slot, strictly prioritize true Goalkeepers whenever any GK is owned
+    const hasAvailableGk =
+      slot.role === "GK" &&
+      ownedList.some(
+        (c) => !usedCharacters.has(c.characterKey) && c.bestPosition === "GK"
+      );
+
     for (const card of ownedList) {
       if (usedCharacters.has(card.characterKey)) continue;
+      if (hasAvailableGk && card.bestPosition !== "GK") continue;
       const computed = computeCardStats(card, ownedCards[card.id], slot.role);
       const primaryPower =
         slot.role === "DF" || slot.role === "GK"
@@ -248,4 +276,38 @@ export function buildAutoBestLineup(
   }
 
   return assigned.map((id) => id ?? "facility_dfc_n");
+}
+
+/**
+ * Picks up to `count` best owned backup players whose characterKey is NOT already in `lineup`.
+ */
+export function buildAutoBench(
+  ownedCards: Record<string, OwnedCardState>,
+  lineup: string[],
+  count = 5
+): string[] {
+  const usedChars = new Set<string>();
+  for (const id of lineup) {
+    const c = CARD_BY_ID[id];
+    if (c) usedChars.add(c.characterKey);
+  }
+
+  const candidates = Object.keys(ownedCards)
+    .map((id) => CARD_BY_ID[id])
+    .filter((c): c is CharacterCard => Boolean(c) && !usedChars.has(c.characterKey))
+    .sort((a, b) => {
+      const sa = computeCardStats(a, ownedCards[a.id]);
+      const sb = computeCardStats(b, ownedCards[b.id]);
+      if (sb.ovr !== sa.ovr) return sb.ovr - sa.ovr;
+      return sb.attackUltPower + sb.defenseUltPower - (sa.attackUltPower + sa.defenseUltPower);
+    });
+
+  const picked: string[] = [];
+  for (const card of candidates) {
+    if (picked.length >= count) break;
+    if (usedChars.has(card.characterKey)) continue;
+    picked.push(card.id);
+    usedChars.add(card.characterKey);
+  }
+  return picked;
 }

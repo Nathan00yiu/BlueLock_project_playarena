@@ -1,4 +1,15 @@
-import { CARD_BY_ID, type CharacterCard, type Position } from "../data/characters.ts";
+import {
+  CARD_BY_ID,
+  findComboSynergy,
+  hasPhaseUlt,
+  pickRandomUltPanel,
+  type CharacterCard,
+  type CharacterUlt,
+  type ComboSynergy,
+  type Position,
+  type UltCategory,
+  type UltShotTier,
+} from "../data/characters.ts";
 import { FORMATIONS, type FormationId } from "../data/formations.ts";
 import type { RivalStage } from "../data/stages.ts";
 import {
@@ -9,12 +20,43 @@ import {
 
 export type MatchPhase = "ATTACK" | "DEFENSE";
 
+export type RivalIntent = "PASS" | "DRIBBLE" | "SHOOT";
+
+export type MatchActionType =
+  | "SHOT_COMBO"
+  | "PASS"
+  | "DRIBBLE"
+  | "DEFENSE"
+  | "PASS_ULT"
+  | "DRIBBLE_ULT"
+  | "SHOOT_ULT";
+
 export type ClashOutcome =
   | "HOME_GOAL"
   | "HOME_CLOSE_MISS"
   | "HOME_SAVED"
   | "HOME_DEFENSE_SAVE"
-  | "AWAY_GOAL";
+  | "AWAY_GOAL"
+  | "RIVAL_PASS"
+  | "RIVAL_DRIBBLE"
+  | "GOOD_PASS"
+  | "NORMAL_PASS"
+  | "PASS_FAIL"
+  | "GOOD_DRIBBLE"
+  | "NORMAL_DRIBBLE"
+  | "DRIBBLE_FAIL";
+
+export type PaZone = "INSIDE_PA" | "EDGE_PA" | "MIDFIELD" | "OWN_HALF";
+
+export interface PaShotInfo {
+  zone: PaZone;
+  label: string;
+  /** Shot multiplier from PA proximity (1.05..1.20 inside PA -> 0.14..0.24 from own half) */
+  distanceMult: number;
+  /** True when inside or right at the edge of the Penalty Area */
+  isNearPa: boolean;
+  distToGoal: number;
+}
 
 export interface MatchActor {
   slotIndex: number;
@@ -23,7 +65,11 @@ export interface MatchActor {
   slotLabel: string;
   card: CharacterCard;
   computed: ComputedCardStats;
-  /** Number of rounds remaining before this player's Ult can be used again */
+  /** Live pitch coordinate X (0..100, Home attacks right toward x=97) */
+  pitchX: number;
+  /** Live pitch coordinate Y (0..100) */
+  pitchY: number;
+  /** Legacy cooldown indicator (0 when available, 1 when all phase Ults used this half) */
   cooldown: number;
   goalsScored: number;
   savesMade: number;
@@ -32,14 +78,171 @@ export interface MatchActor {
 export interface IncomingThreat {
   awayActorSlot: number;
   card: CharacterCard;
+  /** Symmetrical Rival AI plan: PASS/DRIBBLE to reach Home's PA (x <= 32), then SHOOT! */
+  intent: RivalIntent;
+  targetSlot: number | null;
+  targetShortName: string | null;
+  targetX: number;
+  targetY: number;
+  paInfo: PaShotInfo;
+  /** Closest 1..3 active (non-exhausted) Home players near the ball / passing lane who press to steal! */
+  nearbyHomeDefenders: number[];
+  /** True when Rival deploys a PASS ULT or DRIBBLE ULT specifically to suppress Home's defense! */
+  suppressesDefense: boolean;
   ultName: string;
+  ultId: string | null;
+  ultCategory: UltCategory;
+  ultPanelImage: string;
   threatAttackPower: number;
+  /** Number of rival attackers involved in this PC attack (1..3) */
+  comboCount: number;
+  /** Match minutes consumed by this rival action: 5' pass/dribble/1-man, 8'/11' combo */
+  timeCost: number;
+}
+
+export interface GoalEvent {
+  side: "HOME" | "AWAY";
+  minute: number;
+  addedMinute?: number;
+  half: 1 | 2;
+  scorerName: string;
+  scorerShortName: string;
+  cardId: string;
+  actionName: string;
+  shotTier: UltShotTier;
+}
+
+/** Formats match minute cleanly, e.g. "45+3'" or "90+4'" during stoppage time, or "34'" in regulation. */
+export function formatMatchMinute(minute: number, addedMinute?: number): string {
+  return addedMinute && addedMinute > 0 ? `${minute}+${addedMinute}'` : `${minute}'`;
+}
+
+export interface ActionParticipant {
+  actor: MatchActor;
+  isLead: boolean;
+  /** True ONLY for the single player who gets credited as the scorer */
+  isScorer: boolean;
+  hasMatchingUlt: boolean;
+  /** True ONLY when this player actually fired an Ult */
+  usedUlt: boolean;
+  /** "ULT" | "USED_HALF" | "COOLDOWN" | "NO_ULT" | "HALF_LIMIT" */
+  ultStatus: "ULT" | "USED_HALF" | "COOLDOWN" | "NO_ULT" | "HALF_LIMIT";
+  actionName: string;
+  ultCategory?: UltCategory;
+  contribution: number;
+  panelImage: string;
+}
+
+export interface ChainStepRecord {
+  slotIndex: number;
+  actor: MatchActor;
+  ult: CharacterUlt;
+  panelImage: string;
+  power: number;
+}
+
+export interface AttackChainState {
+  /** 1..3 Ults chained sequentially in this single attack round (e.g. Sae Pass -> Isagi Pass -> Rin Shoot) */
+  steps: ChainStepRecord[];
+  /** Cumulative multiplier bonus added to the next chained Ult (+0.24 after 1st, +0.54 after 2nd!) */
+  chainBonusPct: number;
+  /** Minutes already consumed by this attack chain */
+  minutesBilled: number;
+}
+
+export interface PassTargetEvaluation {
+  targetSlot: number;
+  targetActor: MatchActor;
+  nearbyDefenders: MatchActor[];
+  bestInterceptor: MatchActor | null;
+  defenseThreat: number;
+  /** Pitch distance of this pass (longer passes have higher failure chance!) */
+  passDistance: number;
+  distancePenaltyPct: number;
+  distanceLabel: "SHORT" | "MID" | "LONG";
+  threatLevel: "OPEN" | "GUARDED" | "HEAVY";
+  normalSuccessPct: number;
+  ultSuccessPct: number;
+  paInfo: PaShotInfo;
+  canRivalCounterUlt: boolean;
+}
+
+export interface UltVsClashData {
+  clashType:
+    | "SHOOT_VS_DEFENSE"
+    | "PASS_VS_DEFENSE"
+    | "DRIBBLE_VS_DEFENSE"
+    | "DEFENSE_VS_SHOOT";
+  winner: "HOME" | "AWAY";
+  homeSide: {
+    actor: MatchActor;
+    ultName: string;
+    ultCategory: UltCategory;
+    impactWord: string;
+    power: number;
+    panelImage: string;
+    chainNames: string[];
+  };
+  awaySide: {
+    actor: MatchActor;
+    ultName: string;
+    ultCategory: UltCategory;
+    impactWord: string;
+    power: number;
+    panelImage: string;
+  };
+}
+
+export interface SelectionEvaluation {
+  entries: ActionParticipant[];
+  ultEntries: ActionParticipant[];
+  rawPower: number;
+  synergy: ComboSynergy | null;
+  synergyBonusPct: number;
+  synergyLabel: string | null;
+  synergyPlayline: string | null;
+  counterBonusPct: number;
+  dribbleBonusPct: number;
+  flowActive: boolean;
+  /** Multi-defender scaling applied to summed defense power (1 -> 1.0, 2 -> 0.75, 3 -> 0.55) */
+  defenseComboMult: number;
+  totalPower: number;
+  timeCost: number;
+  scorerSlotIndex: number | null;
+}
+
+export interface RivalUltShowcaseData {
+  actor: MatchActor;
+  ultName: string;
+  ultCategory: UltCategory;
+  power: number;
+  panelImage: string;
+  scored: boolean;
+  isUlt: boolean;
 }
 
 export interface RoundResolution {
   round: number;
+  actionType: MatchActionType;
   phase: MatchPhase;
   outcome: ClashOutcome;
+  shotTier: UltShotTier;
+  matchMinute: number;
+  matchAddedMinute?: number;
+  minutesElapsed: number;
+  ultPanelImage: string;
+  participants: ActionParticipant[];
+  ultParticipants: ActionParticipant[];
+  shouldShowCutIn: boolean;
+  /** Present when BOTH Home and Rival fire an Ult in the same play -> pops UltVsClashOverlay! */
+  ultVsClash?: UltVsClashData | null;
+  /** Present when Rival fires an uncontested Ult or scores a Goal -> pops RivalUltOverlay & Goal Celebration! */
+  rivalUltShowcase?: RivalUltShowcaseData | null;
+  scorerName: string | null;
+  scorerShortName: string | null;
+  synergyTitle: string | null;
+  synergyPlayline: string | null;
+  ballRecovered: boolean | null;
   homeActor: MatchActor;
   awayActor: MatchActor;
   homePower: number;
@@ -47,6 +250,8 @@ export interface RoundResolution {
   usedFlow: boolean;
   headline: string;
   subline: string;
+  ballStartX?: number;
+  ballStartY?: number;
   ballEndX: number;
   ballEndY: number;
 }
@@ -57,16 +262,47 @@ export interface MatchState {
   awayFormation: FormationId;
   homeActors: MatchActor[];
   awayActors: MatchActor[];
+  benchActors: MatchActor[];
+  subsUsed: number;
   round: number;
-  maxRounds: number;
+  minute: number;
+  maxMinutes: number;
+  half: 1 | 2;
+  /** True once 45' (1st half) or 90' (2nd half) is reached and stoppage time is active */
+  inAddedTime: boolean;
+  /** Total added minutes shown on the Fourth Official's board (e.g. +3..+7 min) */
+  addedTimeMinutes: number;
+  /** Minutes elapsed inside added time (displays as 45+2' / 90+4') */
+  addedTimeElapsed: number;
+  /** Set on the exact turn Added Time begins so the UI pops up the Added Time window! */
+  addedTimeJustAnnounced: { half: 1 | 2; minutes: number } | null;
+  /** Tracks every individual Ult used in this half ("HOME:<slot>:<ultId>" / "AWAY:<slot>:<ultId>"). Resets at Halftime! */
+  usedUltKeysThisHalf: string[];
+  /** Total home Ults fired this half (telemetry) */
+  ultsUsedThisHalf: number;
+  /** Active sequential Ult chain (1..2 Ults completed, ready for immediate 2nd/3rd chained Ult!) */
+  activeChain: AttackChainState | null;
+  isHalftime: boolean;
+  kickoffSide: "HOME" | "AWAY";
   phase: MatchPhase;
   homeScore: number;
   awayScore: number;
-  /** 0..100 Team Flow Gauge; at 100%, player can trigger FLOW (+35% Ult & ignore cooldown) */
   flowGauge: number;
-  /** On DEFENSE rounds, pre-selected rival striker & incoming Attack Data */
+  counterBonusPct: number;
+  dribbleBonusPct: number;
+  ballCarrierSlot: number;
+  /** Current Rival ball carrier slot (starts at center on kickoff and passes/dribbles into Home's PA!) */
+  awayBallCarrierSlot: number;
+  /** Rival build-up boost accumulated from successful passes/dribbles toward Home's PA */
+  awayBuildUpBonusPct: number;
+  /**
+   * Home slot indices that already used NORMAL defense (non-Ult) during this Rival attack.
+   * They cannot defend again until the Rival scores or gets blocked/intercepted!
+   */
+  exhaustedDefendersThisPossession: number[];
+  lastPanels: Record<string, string>;
   incomingThreat: IncomingThreat | null;
-  /** Ball coords on 0..100 pitch */
+  goalEvents: GoalEvent[];
   ballX: number;
   ballY: number;
   lastResolution: RoundResolution | null;
@@ -77,47 +313,1419 @@ export interface MatchState {
 export interface SelectableOption {
   actor: MatchActor;
   projectedPower: number;
+  supportPower: number;
+  ultReady: boolean;
+  hasMatchingUlt: boolean;
+  ultStatus: "ULT" | "USED_HALF" | "COOLDOWN" | "NO_ULT" | "HALF_LIMIT";
   isAvailable: boolean;
   ultName: string;
   ultSubtitle: string;
+  availableUlts: CharacterUlt[];
+  /** On DEFENSE: true when this Home defender is positioned near the ball / passing lane */
+  isNearBall?: boolean;
+  /** On DEFENSE: distance to the Rival ball carrier / pass lane */
+  distToBall?: number;
+  /** On DEFENSE: proximity multiplier (+20% close mark, +10% nearby support, -24% far away) */
+  proximityMult?: number;
+  /** On DEFENSE: true if this player already used non-Ult defense during the current Rival attack */
+  isExhaustedDefender?: boolean;
 }
 
-export const TOTAL_MATCH_ROUNDS = 10;
-export const FLOW_MULTIPLIER = 1.35;
+export const MATCH_MINUTES = 90;
+export const HALF_TIME_MINUTE = 45;
+export const PASS_DRIBBLE_MINUTES = 3;
+export const ULT_BASE_MINUTES = 8;
+export const ULT_EXTRA_PLAYER_MINUTES = 3;
+export const MAX_COMBO_SIZE = 3;
+export const MAX_CHAIN_ULTS = 3;
+export const FLOW_MULTIPLIER = 1.32;
+export const MAX_DRIBBLE_BONUS = 0.48;
+export const SUPER_GOAL_RATIO = 1.24;
+export const STEAL_RATIO = 1.2;
+/** Center Strikers (ST / LST / RST) inside the Penalty Area gain a lethal ×2.0 shooting boost! */
+export const ST_INSIDE_PA_MULT = 2.0;
+export const FW_WING_INSIDE_PA_MULT = 1.45;
+/** Shots taken outside the Penalty Area suffer a ×0.8 stat multiplier! */
+export const OUTSIDE_PA_SHOT_MULT = 0.8;
 
-function pickAwayThreat(awayActors: MatchActor[], round: number): IncomingThreat {
-  // Prefer FW / MF attackers on opponent team, rotating across rounds
-  const attackers = awayActors.filter((a) => a.role === "FW" || a.role === "MF");
-  const sorted = [...attackers].sort(
-    (a, b) => b.computed.attackUltPower - a.computed.attackUltPower
+export function isCenterStrikerSlot(slotLabel: string): boolean {
+  return slotLabel === "ST" || slotLabel === "LST" || slotLabel === "RST";
+}
+
+/**
+ * PA Shooting Modifier:
+ * - ST / LST / RST inside the Penalty Area -> ×2.0 (so even 3 defenders might not stop them!)
+ * - Other FW (LW / RW) inside the PA -> ×1.45
+ * - Non-FW inside the PA -> ×1.0
+ * - Outside the PA -> ×0.8
+ */
+export function getStrikerPaShotMult(
+  actor: Pick<MatchActor, "slotLabel" | "role">,
+  paInfo: PaShotInfo
+): number {
+  if (paInfo.zone !== "INSIDE_PA") return OUTSIDE_PA_SHOT_MULT;
+  if (isCenterStrikerSlot(actor.slotLabel)) return ST_INSIDE_PA_MULT;
+  if (actor.role === "FW") return FW_WING_INSIDE_PA_MULT;
+  return 1.0;
+}
+
+/** Multi-defender diminishing returns: sum all selected defenders, then ×1.0 (1), ×0.75 (2), ×0.55 (3) */
+export function getDefenseComboMultiplier(defenderCount: number): number {
+  if (defenderCount <= 1) return 1.0;
+  if (defenderCount === 2) return 0.75;
+  return 0.55;
+}
+
+const NORMAL_LEAD_MULT = 0.72;
+const ULT_SUPPORT_MULT = 0.42;
+const NORMAL_SUPPORT_MULT = 0.22;
+const RIVAL_SUPPRESS_NON_ULT_MULT = 0.84;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/**
+ * Attack timer cost: 1 action = 5 mins, each additional chained Ult = +3 mins
+ * (1 -> 5', 2 -> 8', 3 -> 11').
+ */
+export function getAttackTimeCost(playerCount: number): number {
+  const clamped = Math.max(1, Math.min(MAX_COMBO_SIZE, Math.round(playerCount)));
+  return ULT_BASE_MINUTES + (clamped - 1) * ULT_EXTRA_PLAYER_MINUTES;
+}
+
+// ============================================================================
+// PER-ULT ONCE-PER-HALF USAGE HELPERS
+// ============================================================================
+
+export function makeUltUsageKey(
+  side: "HOME" | "AWAY",
+  slotIndex: number,
+  ultId: string
+): string {
+  return `${side}:${slotIndex}:${ultId}`;
+}
+
+export function isUltAvailableThisHalf(
+  state: Pick<MatchState, "usedUltKeysThisHalf">,
+  side: "HOME" | "AWAY",
+  slotIndex: number,
+  ultId: string
+): boolean {
+  return !state.usedUltKeysThisHalf.includes(
+    makeUltUsageKey(side, slotIndex, ultId)
   );
-  const chosen = sorted[round % Math.min(4, sorted.length)] ?? awayActors[9];
+}
+
+export function getAvailableUltsForActor(
+  state: Pick<MatchState, "usedUltKeysThisHalf">,
+  actor: MatchActor,
+  categories?: UltCategory[]
+): CharacterUlt[] {
+  return actor.card.ults.filter((u) => {
+    if (categories && !categories.includes(u.category)) return false;
+    return isUltAvailableThisHalf(state, actor.side, actor.slotIndex, u.id);
+  });
+}
+
+/** Returns total remaining unused Home Ults across the Starting XI for this half. */
+export function getUltsRemaining(state: MatchState): number {
+  let count = 0;
+  for (const actor of state.homeActors) {
+    if (actor.card.isStarterFacility) continue;
+    for (const u of actor.card.ults) {
+      if (isUltAvailableThisHalf(state, "HOME", actor.slotIndex, u.id)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+/** Total Home Ults available at the start of a half across the Starting XI. */
+export function getTotalHomeUltsCapacity(state: MatchState): number {
+  let count = 0;
+  for (const actor of state.homeActors) {
+    if (actor.card.isStarterFacility) continue;
+    count += actor.card.ults.length;
+  }
+  return count;
+}
+
+// ============================================================================
+// PENALTY AREA (PA) DISTANCE SCORING PHYSICS
+// ============================================================================
+
+/**
+ * Evaluates shooting distance to the Rival Penalty Area (x >= 82, goal mouth at 97, 50).
+ * - Inside PA (x >= 82): HIGH goal chance (1.06x..1.22x)
+ * - Edge of PA (x 68..81): Solid chance (0.74x..1.00x)
+ * - Midfield (x 50..67): Low chance (0.34x..0.58x)
+ * - Own half (x < 50): Nearly impossible (0.14x..0.26x)
+ */
+export function getPaShotInfo(x: number, y: number): PaShotInfo {
+  const dx = Math.max(0, 97 - x);
+  const dy = Math.abs(50 - y) * 0.72;
+  const distToGoal = Math.hypot(dx, dy);
+
+  if (x >= 82 && y >= 18 && y <= 82) {
+    const closeness = clamp((x - 82) / 14, 0, 1);
+    const centerBonus = clamp(1 - Math.abs(50 - y) / 40, 0, 1) * 0.08;
+    const distanceMult = Number((1.06 + closeness * 0.1 + centerBonus).toFixed(2));
+    return {
+      zone: "INSIDE_PA",
+      label: "INSIDE PA (HIGH GOAL CHANCE)",
+      distanceMult,
+      isNearPa: true,
+      distToGoal: Math.round(distToGoal),
+    };
+  }
+
+  if (x >= 68) {
+    const t = clamp((x - 68) / 14, 0, 1);
+    const distanceMult = Number((0.72 + t * 0.26).toFixed(2));
+    return {
+      zone: "EDGE_PA",
+      label: "EDGE OF PA (GOOD RANGE)",
+      distanceMult,
+      isNearPa: true,
+      distToGoal: Math.round(distToGoal),
+    };
+  }
+
+  if (x >= 50) {
+    const t = clamp((x - 50) / 18, 0, 1);
+    const distanceMult = Number((0.32 + t * 0.26).toFixed(2));
+    return {
+      zone: "MIDFIELD",
+      label: "MIDFIELD (LOW CHANCE — MOVE TO PA)",
+      distanceMult,
+      isNearPa: false,
+      distToGoal: Math.round(distToGoal),
+    };
+  }
+
+  const t = clamp(x / 50, 0, 1);
+  const distanceMult = Number((0.12 + t * 0.14).toFixed(2));
   return {
-    awayActorSlot: chosen.slotIndex,
-    card: chosen.card,
-    ultName: chosen.card.attackUlt.name,
-    threatAttackPower: chosen.computed.attackUltPower,
+    zone: "OWN_HALF",
+    label: "FAR FROM PA (NEARLY IMPOSSIBLE)",
+    distanceMult,
+    isNearPa: false,
+    distToGoal: Math.round(distToGoal),
   };
 }
 
-function pickAwayDefender(awayActors: MatchActor[], round: number): MatchActor {
+/**
+ * Mirrored PA scoring physics for the Rival (PC) team attacking LEFT toward Home's goal (x=3, y=50).
+ * - Inside Home PA (x <= 18): HIGH goal chance (1.06x..1.20x)
+ * - Edge of Home PA (x 19..32): Good range (0.72x..0.98x)
+ * - Midfield (x 33..50): Low chance (0.32x..0.58x) — Rival must pass/dribble closer!
+ * - Rival's own half (x > 50): Nearly impossible (0.12x..0.26x)
+ */
+export function getAwayPaShotInfo(x: number, y: number): PaShotInfo {
+  return getPaShotInfo(100 - x, y);
+}
+
+export interface HomeDefenderProximity {
+  slotIndex: number;
+  dist: number;
+  isNearBall: boolean;
+  proximityMult: number;
+}
+
+/**
+ * Evaluates how close each Home player is to the Rival ball carrier (and passing lane when Rival passes).
+ * Nearby Home defenders actively press the ball with +20% / +10% bonus, while far-away players take -24%.
+ */
+export function evaluateHomeDefenderProximity(
+  homeActors: MatchActor[],
+  ballX: number,
+  ballY: number,
+  intent: RivalIntent = "SHOOT",
+  targetX?: number,
+  targetY?: number
+): Record<number, HomeDefenderProximity> {
+  const scored = homeActors.map((h) => {
+    const distToBall = Math.hypot(h.pitchX - ballX, h.pitchY - ballY);
+    let effectiveDist = distToBall;
+    if (intent === "PASS" && targetX !== undefined && targetY !== undefined) {
+      const distToTarget = Math.hypot(h.pitchX - targetX, h.pitchY - targetY);
+      const distToLane = pointToSegmentDist(
+        h.pitchX,
+        h.pitchY,
+        ballX,
+        ballY,
+        targetX,
+        targetY
+      );
+      effectiveDist = Math.min(distToBall, distToTarget * 0.92, distToLane * 1.05);
+    } else if (intent === "SHOOT" && h.role === "GK") {
+      // Keeper is always right in front of the goal mouth on shots!
+      effectiveDist = Math.min(effectiveDist, 14);
+    }
+    // GK shouldn't leave the box to press midfield passes/dribbles
+    const gkPenalty = intent !== "SHOOT" && h.role === "GK" && ballX > 22 ? 60 : 0;
+    return {
+      slotIndex: h.slotIndex,
+      dist: Math.round(effectiveDist + gkPenalty),
+      defPower: h.computed.baseDefensePower,
+    };
+  });
+
+  const ranked = [...scored].sort((a, b) => {
+    if (Math.abs(a.dist - b.dist) <= 5) return b.defPower - a.defPower;
+    return a.dist - b.dist;
+  });
+
+  const result: Record<number, HomeDefenderProximity> = {};
+  ranked.forEach((item, rankIdx) => {
+    const isClose = rankIdx === 0 || item.dist <= 19;
+    const isSupportNear = !isClose && (rankIdx <= 2 || item.dist <= 29);
+    const isNearBall = isClose || isSupportNear;
+    const proximityMult = isClose
+      ? 1.2
+      : isSupportNear
+      ? 1.1
+      : item.dist <= 42
+      ? 0.96
+      : 0.76;
+    result[item.slotIndex] = {
+      slotIndex: item.slotIndex,
+      dist: item.dist,
+      isNearBall,
+      proximityMult,
+    };
+  });
+
+  return result;
+}
+
+export interface LooseBallRecipient {
+  side: "HOME" | "AWAY";
+  actor: MatchActor;
+  distance: number;
+}
+
+/**
+ * Distance-weighted loose-ball / rebound recovery after a block:
+ * - Players closer to `(blockX, blockY)` have a MUCH higher probability of picking up the ball.
+ * - Every player on the field still has a non-zero chance so wild deflections can fall anywhere!
+ */
+export function pickLooseBallRecipient(
+  homeActors: MatchActor[],
+  awayActors: MatchActor[],
+  blockX: number,
+  blockY: number,
+  rng: () => number = Math.random,
+  homeWeightBias = 1.0
+): LooseBallRecipient {
+  const candidates: {
+    side: "HOME" | "AWAY";
+    actor: MatchActor;
+    distance: number;
+    weight: number;
+  }[] = [];
+
+  for (const actor of homeActors) {
+    const dist = Math.hypot(actor.pitchX - blockX, actor.pitchY - blockY);
+    const gkFactor = actor.role === "GK" && dist > 18 ? 0.14 : 1.0;
+    const weight = (1 / Math.pow(dist + 8, 1.85)) * gkFactor * homeWeightBias;
+    candidates.push({ side: "HOME", actor, distance: Math.round(dist), weight });
+  }
+  for (const actor of awayActors) {
+    const dist = Math.hypot(actor.pitchX - blockX, actor.pitchY - blockY);
+    const gkFactor = actor.role === "GK" && dist > 18 ? 0.14 : 1.0;
+    const weight = (1 / Math.pow(dist + 8, 1.85)) * gkFactor;
+    candidates.push({ side: "AWAY", actor, distance: Math.round(dist), weight });
+  }
+
+  const totalWeight = candidates.reduce((sum, c) => sum + c.weight, 0);
+  let target = rng() * totalWeight;
+  for (const c of candidates) {
+    target -= c.weight;
+    if (target <= 0) {
+      return { side: c.side, actor: c.actor, distance: c.distance };
+    }
+  }
+  const fallback = candidates[0];
+  return { side: fallback.side, actor: fallback.actor, distance: fallback.distance };
+}
+
+// ============================================================================
+// DEFENDER PROXIMITY & PASS LANE INTERCEPTION MATH
+// ============================================================================
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-4) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * vx + (py - ay) * vy) / lenSq, 0, 1);
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+export function computeUltActionPower(
+  actor: MatchActor,
+  ult: CharacterUlt,
+  extraBonusPct = 0
+): number {
+  const aff = actor.computed.affinityMultiplier;
+  let base: number;
+  if (ult.category === "DEFENSE") {
+    base = actor.computed.baseDefensePower;
+  } else if (ult.category === "PASS") {
+    base =
+      actor.computed.stats.pas * 0.6 +
+      actor.computed.stats.dri * 0.25 +
+      actor.computed.stats.pac * 0.15;
+    // Scale proportionally to level/stars like baseAttackPower
+    base = Math.max(base, actor.computed.baseAttackPower * 0.92);
+  } else if (ult.category === "DRIBBLE") {
+    base =
+      actor.computed.stats.dri * 0.55 +
+      actor.computed.stats.pac * 0.3 +
+      actor.computed.stats.phy * 0.15;
+    base = Math.max(base, actor.computed.baseAttackPower * 0.94);
+  } else {
+    base = actor.computed.baseAttackPower;
+  }
+  return Math.round(base * ult.multiplier * aff * (1 + extraBonusPct));
+}
+
+/**
+ * Evaluates passing from the current ball carrier to `targetSlot`.
+ * - Longer pass distance steadily increases failure/interception chance.
+ * - High-DEF defenders near the receiver or in the passing lane sharply reduce pass success rate!
+ */
+export function evaluatePassTarget(
+  state: MatchState,
+  targetSlot: number
+): PassTargetEvaluation | null {
+  const carrier = state.homeActors[state.ballCarrierSlot];
+  const target = state.homeActors[targetSlot];
+  if (!carrier || !target || targetSlot === state.ballCarrierSlot) return null;
+
+  const defendersWithDist = state.awayActors
+    .filter((d) => d.role !== "GK" || target.pitchX >= 86)
+    .map((d) => {
+      const distToReceiver = Math.hypot(
+        d.pitchX - target.pitchX,
+        d.pitchY - target.pitchY
+      );
+      const laneDist = pointToSegmentDist(
+        d.pitchX,
+        d.pitchY,
+        carrier.pitchX,
+        carrier.pitchY,
+        target.pitchX,
+        target.pitchY
+      );
+      const proximity =
+        distToReceiver <= 22
+          ? (1 - distToReceiver / 24) * 1.25
+          : laneDist <= 11
+          ? (1 - laneDist / 13) * 0.9
+          : 0;
+      // High-DEF stat defenders exert much stronger interception threat around the receiver!
+      const defStatFactor = 0.65 + (d.computed.stats.def / 100) * 0.75;
+      const threat =
+        proximity > 0
+          ? d.computed.baseDefensePower * proximity * defStatFactor
+          : 0;
+      return { defender: d, distToReceiver, laneDist, threat };
+    })
+    .filter((x) => x.threat > 0)
+    .sort((a, b) => b.threat - a.threat);
+
+  const nearbyDefenders = defendersWithDist.map((x) => x.defender);
+  const bestInterceptor = nearbyDefenders[0] ?? null;
+
+  // Combine up to top 3 nearby high-DEF markers' steal pressure
+  const rawThreat = defendersWithDist
+    .slice(0, 3)
+    .reduce(
+      (sum, x, idx) =>
+        sum + x.threat * (idx === 0 ? 1.0 : idx === 1 ? 0.55 : 0.3),
+      0
+    );
+  const defenseThreat = Math.round(rawThreat);
+
+  const carrierPassSkill =
+    carrier.computed.stats.pas * 0.7 + carrier.computed.stats.dri * 0.3;
+  const passDistance = Math.round(
+    Math.hypot(target.pitchX - carrier.pitchX, target.pitchY - carrier.pitchY)
+  );
+
+  // Continuous distance decay: short passes (<=18) have 0% penalty; long cross-field bombs drop sharply!
+  const distancePenaltyPct = Math.round(Math.max(0, passDistance - 18) * 0.72);
+  const distanceLabel: "SHORT" | "MID" | "LONG" =
+    passDistance <= 22 ? "SHORT" : passDistance <= 42 ? "MID" : "LONG";
+
+  // High-DEF defenders around the receiver directly drop pass completion rate!
+  const baseOpenPct = clamp(
+    Math.round(80 + (carrierPassSkill - 70) * 0.35),
+    68,
+    95
+  );
+  const defenderDropPct = Math.round(
+    (defenseThreat / Math.max(48, carrierPassSkill * 1.15)) * 40
+  );
+
+  const normalSuccessPct = clamp(
+    baseOpenPct - distancePenaltyPct - defenderDropPct,
+    12,
+    95
+  );
+
+  // Pass Ult cuts distance & marking penalties significantly, but still drops on long passes into high-DEF walls!
+  const ultSuccessPct = clamp(
+    Math.round(
+      baseOpenPct +
+        14 -
+        distancePenaltyPct * 0.45 -
+        defenderDropPct * 0.52
+    ),
+    34,
+    97
+  );
+
+  const threatLevel: "OPEN" | "GUARDED" | "HEAVY" =
+    normalSuccessPct >= 74
+      ? "OPEN"
+      : normalSuccessPct >= 48
+      ? "GUARDED"
+      : "HEAVY";
+
+  const canRivalCounterUlt = Boolean(
+    bestInterceptor &&
+      getAvailableUltsForActor(state, bestInterceptor, ["DEFENSE"]).length > 0
+  );
+
+  return {
+    targetSlot,
+    targetActor: target,
+    nearbyDefenders,
+    bestInterceptor,
+    defenseThreat,
+    passDistance,
+    distancePenaltyPct,
+    distanceLabel,
+    threatLevel,
+    normalSuccessPct,
+    ultSuccessPct,
+    paInfo: getPaShotInfo(target.pitchX, target.pitchY),
+    canRivalCounterUlt,
+  };
+}
+
+export interface DribbleThreatEvaluation {
+  nearbyDefenders: MatchActor[];
+  bestMarker: MatchActor;
+  ultDefender: MatchActor | null;
+  ultDefenseSkill: CharacterUlt | null;
+  defenseThreat: number;
+  threatLevel: "OPEN" | "GUARDED" | "HEAVY";
+  normalSuccessPct: number;
+  ultSuccessPct: number;
+}
+
+/**
+ * Evaluates dribbling risk for the current Home ball carrier:
+ * - High-DEF/PHY defenders near the carrier or in the dribble lane sharply increase block/steal risk!
+ * - Nearby Rival defenders with an unused DEFENSE Ult can fire it to block/steal even a Normal Dribble!
+ */
+export function evaluateDribbleThreat(
+  state: MatchState
+): DribbleThreatEvaluation | null {
+  const carrier = state.homeActors[state.ballCarrierSlot];
+  if (!carrier) return null;
+
+  const laneEndX = clamp(carrier.pitchX + 22, 24, 90);
+  const laneEndY = carrier.pitchY;
+
+  const defendersWithThreat = state.awayActors
+    .filter((d) => d.role !== "GK")
+    .map((d) => {
+      const distToCarrier = Math.hypot(
+        d.pitchX - carrier.pitchX,
+        d.pitchY - carrier.pitchY
+      );
+      const laneDist = pointToSegmentDist(
+        d.pitchX,
+        d.pitchY,
+        carrier.pitchX,
+        carrier.pitchY,
+        laneEndX,
+        laneEndY
+      );
+      const isNear = distToCarrier <= 22 || laneDist <= 12;
+      const proximity =
+        distToCarrier <= 22
+          ? (1 - distToCarrier / 25) * 1.25
+          : laneDist <= 12
+          ? (1 - laneDist / 14) * 0.95
+          : 0;
+      const defStatFactor = 0.72 + (d.computed.stats.def / 100) * 0.78;
+      const threat = isNear
+        ? d.computed.baseDefensePower * proximity * defStatFactor
+        : 0;
+      return { defender: d, distToCarrier, laneDist, isNear, threat };
+    })
+    .sort((a, b) => b.threat - a.threat || a.distToCarrier - b.distToCarrier);
+
+  const nearbyEntries = defendersWithThreat.filter((x) => x.isNear);
+  const nearbyDefenders = nearbyEntries.map((x) => x.defender);
+  const bestMarker =
+    nearbyDefenders[0] ??
+    pickAwayDefenderNear(
+      state.awayActors,
+      Math.min(90, carrier.pitchX + 10),
+      carrier.pitchY,
+      false
+    );
+
+  // Check if any nearby defender has an unused DEFENSE Ult ready to block/steal the dribble!
+  let ultDefender: MatchActor | null = null;
+  let ultDefenseSkill: CharacterUlt | null = null;
+  for (const d of nearbyDefenders) {
+    const availDef = getAvailableUltsForActor(state, d, ["DEFENSE"]);
+    if (availDef.length > 0) {
+      ultDefender = d;
+      ultDefenseSkill = availDef[0];
+      break;
+    }
+  }
+
+  const rawThreat = nearbyEntries
+    .slice(0, 2)
+    .reduce((sum, x, idx) => sum + x.threat * (idx === 0 ? 1.0 : 0.48), 0);
+  const defenseThreat = Math.round(rawThreat);
+
+  const carrierDribbleSkill =
+    carrier.computed.stats.dri * 0.55 +
+    carrier.computed.stats.pac * 0.3 +
+    carrier.computed.stats.phy * 0.15;
+  const baseOpenPct = clamp(
+    Math.round(78 + (carrierDribbleSkill - 70) * 0.35),
+    66,
+    92
+  );
+  const markerDrop = Math.round(
+    (defenseThreat / Math.max(45, carrierDribbleSkill * 1.1)) * 44
+  );
+  const ultPenalty = ultDefenseSkill ? 24 : 0;
+
+  const normalSuccessPct = clamp(
+    baseOpenPct - markerDrop - ultPenalty,
+    10,
+    92
+  );
+  const ultSuccessPct = clamp(
+    Math.round(baseOpenPct + 14 - markerDrop * 0.52 - (ultDefenseSkill ? 14 : 0)),
+    28,
+    96
+  );
+
+  const threatLevel: "OPEN" | "GUARDED" | "HEAVY" =
+    normalSuccessPct >= 70
+      ? "OPEN"
+      : normalSuccessPct >= 44
+      ? "GUARDED"
+      : "HEAVY";
+
+  return {
+    nearbyDefenders,
+    bestMarker,
+    ultDefender,
+    ultDefenseSkill,
+    defenseThreat,
+    threatLevel,
+    normalSuccessPct,
+    ultSuccessPct,
+  };
+}
+
+export function getAllPassTargets(state: MatchState): PassTargetEvaluation[] {
+  const list: PassTargetEvaluation[] = [];
+  for (const actor of state.homeActors) {
+    if (actor.slotIndex === state.ballCarrierSlot) continue;
+    const ev = evaluatePassTarget(state, actor.slotIndex);
+    if (ev) list.push(ev);
+  }
+  return list;
+}
+
+// ============================================================================
+// FORMATION & KICKOFF POSITIONING (BALL STARTS AT MIDDLE 50, 50!)
+// ============================================================================
+
+function getKickoffCarrierSlot(homeActors: MatchActor[]): number {
+  // Prefer central midfielder or striker to kick off from center circle (50, 50)
+  const centerMids = homeActors
+    .filter((a) => a.role === "MF")
+    .sort((a, b) => b.computed.stats.pas - a.computed.stats.pas);
+  if (centerMids.length > 0) return centerMids[0].slotIndex;
+  const forwards = homeActors
+    .filter((a) => a.role === "FW")
+    .sort((a, b) => b.computed.attackUltPower - a.computed.attackUltPower);
+  return forwards[0]?.slotIndex ?? homeActors[9]?.slotIndex ?? 0;
+}
+
+function resetPitchPositions(
+  homeActors: MatchActor[],
+  awayActors: MatchActor[],
+  homeFormation: FormationId,
+  awayFormation: FormationId,
+  phase: MatchPhase,
+  carrierSlot: number,
+  isKickoffCenter: boolean,
+  awayCarrierSlotInput?: number,
+  turnoverPos?: { x: number; y: number }
+): {
+  homeActors: MatchActor[];
+  awayActors: MatchActor[];
+  ballX: number;
+  ballY: number;
+  awayCarrierSlot: number;
+} {
+  const hSlots = FORMATIONS[homeFormation].slots;
+  const aSlots = FORMATIONS[awayFormation].slots;
+  const awayCarrierSlot =
+    awayCarrierSlotInput !== undefined
+      ? awayCarrierSlotInput
+      : getKickoffCarrierSlot(awayActors);
+
+  const nextHome = homeActors.map((a) => {
+    const slot = hSlots[a.slotIndex];
+    let x = slot ? (phase === "ATTACK" ? slot.attackX : slot.defenseX) : 50;
+    let y = slot ? (phase === "ATTACK" ? slot.attackY : slot.defenseY) : 50;
+    if (isKickoffCenter && phase === "ATTACK") {
+      // Spread teammates cleanly across attacking & midfield lanes; kickoff carrier at (50, 50)
+      if (a.slotIndex === carrierSlot) {
+        x = 50;
+        y = 50;
+      } else if (a.role === "FW") {
+        // Keep forwards near the attacking edge ready to receive passes toward PA
+        x = clamp(x + 8, 66, 86);
+      }
+    } else if (phase === "DEFENSE" && isKickoffCenter) {
+      // Compact defensive shape ready to press Rival kickoff & passing lanes
+      if (a.role === "MF") {
+        x = clamp(x + 6, 36, 48);
+      } else if (a.role === "FW") {
+        x = clamp(x, 48, 62);
+      }
+    }
+    return { ...a, pitchX: x, pitchY: y };
+  });
+
+  const nextAway = awayActors.map((a) => {
+    const slot = aSlots[a.slotIndex];
+    const baseX = slot ? (phase === "ATTACK" ? slot.defenseX : slot.attackX) : 50;
+    const baseY = slot ? (phase === "ATTACK" ? slot.defenseY : slot.attackY) : 50;
+    let x = 100 - baseX;
+    let y = baseY;
+    if (phase === "DEFENSE") {
+      if (isKickoffCenter) {
+        if (a.slotIndex === awayCarrierSlot) {
+          // Rival kickoff starts right at center circle (50, 50) — must pass/dribble into Home's PA!
+          x = 50;
+          y = 50;
+        } else if (a.role === "FW") {
+          // Rival forwards wait near attacking third / edge of Home's PA (x ~ 22..36) for passes
+          x = clamp(x - 6, 20, 38);
+        } else if (a.role === "MF") {
+          x = clamp(x, 42, 62);
+        }
+      } else if (a.slotIndex === awayCarrierSlot && turnoverPos) {
+        // After stealing/saving, Rival builds up from midfield/transition zone (not teleported into PA!)
+        x = clamp(turnoverPos.x, 40, 74);
+        y = clamp(turnoverPos.y, 18, 82);
+      } else if (a.role === "FW") {
+        x = clamp(x, 22, 42);
+      }
+    }
+    return { ...a, pitchX: x, pitchY: y };
+  });
+
+  const homeCarrier = nextHome[carrierSlot];
+  const awayCarrier = nextAway[awayCarrierSlot];
+  const ballX = isKickoffCenter
+    ? 50
+    : phase === "ATTACK"
+    ? homeCarrier?.pitchX ?? 50
+    : awayCarrier?.pitchX ?? 52;
+  const ballY = isKickoffCenter
+    ? 50
+    : phase === "ATTACK"
+    ? homeCarrier?.pitchY ?? 50
+    : awayCarrier?.pitchY ?? 50;
+
+  return {
+    homeActors: nextHome,
+    awayActors: nextAway,
+    ballX,
+    ballY,
+    awayCarrierSlot,
+  };
+}
+
+/**
+ * Living-Pitch 22-Player Tactical Movement after EVERY Pass, Dribble, or Ult:
+ * - Attacking teammates move forward into prime shooting placements around/inside the Penalty Area.
+ * - Defending players close down the ball (closest 3 pressers move directly toward the ball to steal/intercept),
+ *   while remaining defenders drop compactly to protect their Penalty Area!
+ */
+export function advancePitchMovement(
+  homeActors: MatchActor[],
+  awayActors: MatchActor[],
+  attackingSide: "HOME" | "AWAY",
+  ballX: number,
+  ballY: number,
+  carrierSlotIndex: number
+): { homeActors: MatchActor[]; awayActors: MatchActor[] } {
+  const moveSide = (
+    actors: MatchActor[],
+    isAttacking: boolean,
+    side: "HOME" | "AWAY"
+  ): MatchActor[] => {
+    const dir = side === "HOME" ? 1 : -1; // HOME attacks +X (toward 97), AWAY attacks -X (toward 3)
+
+    // For defending side, pick closest 3 outfielders to the ball to actively press & try to steal!
+    const presserSlots = new Set<number>();
+    if (!isAttacking) {
+      actors
+        .filter((a) => a.role !== "GK")
+        .map((a) => ({
+          slot: a.slotIndex,
+          d: Math.hypot(a.pitchX - ballX, a.pitchY - ballY),
+        }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 3)
+        .forEach((item) => presserSlots.add(item.slot));
+    }
+
+    return actors.map((actor) => {
+      // Ball carrier holds the exact new ball coordinate from the pass/dribble!
+      if (isAttacking && actor.slotIndex === carrierSlotIndex) {
+        return { ...actor, pitchX: ballX, pitchY: ballY };
+      }
+
+      // Goalkeeper stays in the goal box & tracks ball Y angle
+      if (actor.role === "GK") {
+        const homeGkX = side === "HOME" ? (isAttacking ? 11 : 7) : isAttacking ? 89 : 93;
+        const targetY = clamp(50 + (ballY - 50) * 0.24, 42, 58);
+        return {
+          ...actor,
+          pitchX: homeGkX,
+          pitchY: Math.round(actor.pitchY + (targetY - actor.pitchY) * 0.45),
+        };
+      }
+
+      if (isAttacking) {
+        // ATTACKING MOVEMENT: push forward until reaching prime shooting placement inside/near PA!
+        let targetX: number;
+        let stepX: number;
+        let targetY = actor.pitchY;
+
+        if (actor.role === "FW") {
+          const isSt = isCenterStrikerSlot(actor.slotLabel);
+          // Strikers hunt the lethal Inside-PA shooting sweet spot (x=86..90 / x=10..14)!
+          const goalSweetX = side === "HOME" ? (isSt ? 88 : 84) : isSt ? 12 : 16;
+          targetX = goalSweetX;
+          stepX = isSt ? 10 : 8;
+          // Strikers drift slightly toward the central shooting corridor; wingers hold width near PA edge
+          if (isSt) {
+            targetY = clamp(actor.pitchY * 0.65 + 50 * 0.35, 34, 66);
+          } else {
+            const laneY = actor.pitchY < 50 ? 27 : 73;
+            targetY = clamp(actor.pitchY * 0.7 + laneY * 0.3, 18, 82);
+          }
+        } else if (actor.role === "MF") {
+          // Midfielders push into attacking support lanes to feed the strikers or threaten edge of PA
+          const idealSupportX =
+            side === "HOME"
+              ? clamp(Math.max(actor.pitchX + 7, ballX + 4), 48, 76)
+              : clamp(Math.min(actor.pitchX - 7, ballX - 4), 24, 52);
+          targetX = idealSupportX;
+          stepX = 8;
+          targetY = clamp(actor.pitchY + (ballY - actor.pitchY) * 0.16, 15, 85);
+        } else {
+          // Defenders step up compactly to support midfield & prevent counter gaps
+          const idealLineX =
+            side === "HOME"
+              ? clamp(ballX - 24, 24, 50)
+              : clamp(ballX + 24, 50, 76);
+          targetX = idealLineX;
+          stepX = 6;
+          targetY = clamp(actor.pitchY + (ballY - actor.pitchY) * 0.12, 18, 82);
+        }
+
+        const dx = targetX - actor.pitchX;
+        const moveX = clamp(dx, -stepX, stepX);
+        // Ensure attackers genuinely step forward if not yet in their target zone
+        const forwardBias =
+          (dir === 1 && actor.pitchX < targetX - 2) ||
+          (dir === -1 && actor.pitchX > targetX + 2)
+            ? moveX
+            : moveX * 0.5;
+        const nextX = clamp(Math.round(actor.pitchX + forwardBias), 10, 91);
+        const nextY = clamp(
+          Math.round(actor.pitchY + clamp(targetY - actor.pitchY, -7, 7)),
+          14,
+          86
+        );
+        return { ...actor, pitchX: nextX, pitchY: nextY };
+      }
+
+      // DEFENDING MOVEMENT: nearby defenders close down the ball to steal; others protect PA & lanes!
+      if (presserSlots.has(actor.slotIndex)) {
+        // Active ball pressers sprint directly toward the ball to contest & steal!
+        const dx = ballX - actor.pitchX;
+        const dy = ballY - actor.pitchY;
+        const dist = Math.hypot(dx, dy);
+        // Stop just in front of the ball carrier (dist ~ 6..9) so they visibly mark tightly!
+        if (dist > 7) {
+          const step = Math.min(12, Math.max(5, dist * 0.44));
+          const ratio = step / dist;
+          const nextX = clamp(Math.round(actor.pitchX + dx * ratio), 10, 90);
+          const nextY = clamp(Math.round(actor.pitchY + dy * ratio), 14, 86);
+          return { ...actor, pitchX: nextX, pitchY: nextY };
+        }
+        return actor;
+      }
+
+      // Remaining defenders & midfielders compact toward their own PA + ball Y-side
+      let targetX: number;
+      let stepX: number;
+      if (actor.role === "DF") {
+        targetX =
+          side === "HOME"
+            ? clamp(Math.min(actor.pitchX, ballX - 10), 14, 34)
+            : clamp(Math.max(actor.pitchX, ballX + 10), 66, 86);
+        stepX = 9;
+      } else if (actor.role === "MF") {
+        targetX =
+          side === "HOME"
+            ? clamp(ballX - 6, 22, 56)
+            : clamp(ballX + 6, 44, 78);
+        stepX = 8;
+      } else {
+        targetX =
+          side === "HOME"
+            ? clamp(ballX + 10, 34, 68)
+            : clamp(ballX - 10, 32, 66);
+        stepX = 7;
+      }
+
+      const nextX = clamp(
+        Math.round(actor.pitchX + clamp(targetX - actor.pitchX, -stepX, stepX)),
+        10,
+        90
+      );
+      const nextY = clamp(
+        Math.round(actor.pitchY + clamp((ballY - actor.pitchY) * 0.24, -7, 7)),
+        14,
+        86
+      );
+      return { ...actor, pitchX: nextX, pitchY: nextY };
+    });
+  };
+
+  return {
+    homeActors: moveSide(homeActors, attackingSide === "HOME", "HOME"),
+    awayActors: moveSide(awayActors, attackingSide === "AWAY", "AWAY"),
+  };
+}
+
+/**
+ * Symmetrical Rival AI Tactical Planner:
+ * - Rival MUST advance into or right at the edge of Home's PA (x <= 32) via PASS or DRIBBLE to score effectively!
+ * - Far from PA -> Rival evaluates forward teammates (avoiding high-DEF Home markers!) to PASS or DRIBBLE closer to PA.
+ * - Inside/Edge of Home PA (x <= 32) -> Rival goes for SHOOT / SHOOT ULT!
+ * - Also identifies the closest 1..3 Home defenders near the ball / passing lane who press to steal!
+ */
+function pickAwayThreat(
+  awayActors: MatchActor[],
+  homeActors: MatchActor[],
+  awayCarrierSlot: number,
+  awayBuildUpBonusPct: number,
+  usedUltKeysThisHalf: string[],
+  round: number,
+  rng: () => number = Math.random,
+  exhaustedHomeDefenders: number[] = []
+): IncomingThreat {
+  const carrier =
+    awayActors[awayCarrierSlot] ??
+    awayActors.find((a) => a.role === "MF") ??
+    awayActors[9];
+  const paInfo = getAwayPaShotInfo(carrier.pitchX, carrier.pitchY);
+  const activeHomeActors = homeActors.filter(
+    (h) => !exhaustedHomeDefenders.includes(h.slotIndex)
+  );
+  const homePool = activeHomeActors.length > 0 ? activeHomeActors : homeActors;
+
+  const unusedUlts = carrier.card.ults.filter(
+    (u) =>
+      !usedUltKeysThisHalf.includes(
+        makeUltUsageKey("AWAY", carrier.slotIndex, u.id)
+      )
+  );
+  const unusedShootUlt = unusedUlts.find((u) => u.category === "SHOOT") ?? null;
+  const unusedPassUlt = unusedUlts.find((u) => u.category === "PASS") ?? null;
+  const unusedDribbleUlt = unusedUlts.find((u) => u.category === "DRIBBLE") ?? null;
+
+  // Measure active Home defense pressure right around the carrier
+  const carrierProx = evaluateHomeDefenderProximity(
+    homePool,
+    carrier.pitchX,
+    carrier.pitchY,
+    "DRIBBLE",
+    Math.max(12, carrier.pitchX - 18),
+    carrier.pitchY
+  );
+  const nearbyDefendersNow = Object.values(carrierProx)
+    .filter((p) => p.isNearBall)
+    .map((p) => homePool.find((h) => h.slotIndex === p.slotIndex))
+    .filter((h): h is MatchActor => Boolean(h));
+  const heavyHomePress =
+    nearbyDefendersNow.length >= 2 ||
+    nearbyDefendersNow.some(
+      (h) =>
+        h.computed.baseDefensePower >= carrier.computed.baseAttackPower * 0.85 ||
+        h.card.ults.some(
+          (u) =>
+            u.category === "DEFENSE" &&
+            !usedUltKeysThisHalf.includes(makeUltUsageKey("HOME", h.slotIndex, u.id))
+        )
+    );
+
+  // Evaluate forward Away teammates (for PASS / PASS ULT build-up or suppressing Edge-PA defense!)
+  const forwardCandidates = awayActors
+    .filter(
+      (cand) =>
+        cand.slotIndex !== carrier.slotIndex &&
+        cand.role !== "GK" &&
+        cand.pitchX < carrier.pitchX - 4
+    )
+    .map((cand) => {
+      const candPa = getAwayPaShotInfo(cand.pitchX, cand.pitchY);
+      const homePressure = homePool
+        .filter((h) => h.role !== "GK")
+        .reduce((sum, h) => {
+          const dRec = Math.hypot(h.pitchX - cand.pitchX, h.pitchY - cand.pitchY);
+          const dLane = pointToSegmentDist(
+            h.pitchX,
+            h.pitchY,
+            carrier.pitchX,
+            carrier.pitchY,
+            cand.pitchX,
+            cand.pitchY
+          );
+          const nearFactor =
+            dRec <= 18
+              ? (1 - dRec / 21) * 1.1
+              : dLane <= 9
+              ? (1 - dLane / 11) * 0.75
+              : 0;
+          return sum + nearFactor * h.computed.baseDefensePower;
+        }, 0);
+
+      const candHasShoot = cand.card.ults.some(
+        (u) =>
+          u.category === "SHOOT" &&
+          !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", cand.slotIndex, u.id))
+      );
+      const candHasBuildUlt = cand.card.ults.some(
+        (u) =>
+          (u.category === "PASS" || u.category === "DRIBBLE") &&
+          !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", cand.slotIndex, u.id))
+      );
+
+      const score =
+        (candPa.isNearPa ? 55 : 0) +
+        (100 - cand.pitchX) * 1.1 +
+        (candHasShoot ? 20 : 0) +
+        (candHasBuildUlt ? 14 : 0) +
+        (cand.role === "FW" ? 16 : 0) -
+        homePressure * 0.35 +
+        ((cand.slotIndex + round) % 3) * 4;
+
+      return { cand, candPa, homePressure, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const bestPass = forwardCandidates[0] ?? null;
+
+  // Smart PC Suppression Check: Even at EDGE_PA (x 19..32), if facing strong Home defense and carrier has an unused
+  // DRIBBLE ULT (to break directly into INSIDE_PA!) or PASS ULT (to feed a striker inside PA), deploy it first to suppress defense!
+  const suppressWithEdgeBuildUlt =
+    paInfo.zone === "EDGE_PA" &&
+    heavyHomePress &&
+    (Boolean(unusedDribbleUlt) || (Boolean(unusedPassUlt) && Boolean(bestPass)));
+
+  // 1. INSIDE HOME PA (or EDGE_PA when ready to shoot) -> SHOOT!
+  if (paInfo.isNearPa && !suppressWithEdgeBuildUlt) {
+    const chosenUlt =
+      unusedShootUlt ?? unusedUlts.find((u) => u.category !== "DEFENSE") ?? null;
+    const roll = rng();
+    const comboCount = roll < 0.55 ? 1 : roll < 0.88 ? 2 : 3;
+    const timeCost = chosenUlt
+      ? getAttackTimeCost(comboCount)
+      : PASS_DRIBBLE_MINUTES;
+    const supportMult = comboCount === 1 ? 1.0 : comboCount === 2 ? 1.07 : 1.14;
+
+    const baseShotPower = chosenUlt
+      ? computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct)
+      : Math.round(
+          carrier.computed.baseAttackPower *
+            carrier.computed.affinityMultiplier *
+            NORMAL_LEAD_MULT *
+            (1 + awayBuildUpBonusPct)
+        );
+    const strikerPaMult = getStrikerPaShotMult(carrier, paInfo);
+    const threatAttackPower = Math.round(
+      baseShotPower * supportMult * paInfo.distanceMult * strikerPaMult
+    );
+
+    const prox = evaluateHomeDefenderProximity(
+      homePool,
+      carrier.pitchX,
+      carrier.pitchY,
+      "SHOOT",
+      4,
+      50
+    );
+    const nearbyHomeDefenders = Object.values(prox)
+      .filter((p) => p.isNearBall)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 3)
+      .map((p) => p.slotIndex);
+
+    return {
+      awayActorSlot: carrier.slotIndex,
+      card: carrier.card,
+      intent: "SHOOT",
+      targetSlot: null,
+      targetShortName: null,
+      targetX: 4,
+      targetY: 50,
+      paInfo,
+      nearbyHomeDefenders,
+      suppressesDefense: false,
+      ultName: chosenUlt
+        ? comboCount > 1
+          ? `${chosenUlt.name} (${comboCount}-MAN)`
+          : chosenUlt.name
+        : "Rival PA Shot",
+      ultId: chosenUlt?.id ?? null,
+      ultCategory: chosenUlt?.category ?? "SHOOT",
+      ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
+      threatAttackPower,
+      comboCount,
+      timeCost,
+    };
+  }
+
+  // 2. BUILD-UP / DEFENSE SUPPRESSION (PASS ULT or DRIBBLE ULT when facing strong press!)
+  // Goalkeeper with the ball always passes out from the back (never dribbles upfield!)
+  const preferDribble =
+    carrier.role !== "GK" &&
+    (!bestPass ||
+      (Boolean(unusedDribbleUlt) && (!unusedPassUlt || (heavyHomePress && rng() < 0.6))) ||
+      (!unusedPassUlt &&
+        carrier.computed.stats.dri >= carrier.computed.stats.pas + 8 &&
+        rng() < 0.45));
+
+  if (!preferDribble && bestPass) {
+    const target = bestPass.cand;
+    const rivalPassDist = Math.hypot(
+      target.pitchX - carrier.pitchX,
+      target.pitchY - carrier.pitchY
+    );
+    // Longer rival passes are also riskier & easier for nearby Home defenders to intercept!
+    const longPassFactor = 1 - clamp((rivalPassDist - 22) * 0.0065, 0, 0.28);
+    // Smart AI: fires PASS ULT to suppress tight Home defense or thread into Home's PA!
+    const usePassUlt =
+      Boolean(unusedPassUlt) &&
+      (heavyHomePress || bestPass.candPa.isNearPa || bestPass.homePressure > 45 || rng() < 0.65);
+    const chosenUlt = usePassUlt ? unusedPassUlt : null;
+    const suppressBoost = chosenUlt ? 1.14 : 1.0;
+    const threatAttackPower = chosenUlt
+      ? Math.round(
+          computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct) *
+            suppressBoost *
+            (0.9 + longPassFactor * 0.1)
+        )
+      : Math.round(
+          (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
+            carrier.computed.affinityMultiplier *
+            1.15 *
+            longPassFactor *
+            (1 + awayBuildUpBonusPct)
+        );
+
+    const prox = evaluateHomeDefenderProximity(
+      homePool,
+      carrier.pitchX,
+      carrier.pitchY,
+      "PASS",
+      target.pitchX,
+      target.pitchY
+    );
+    const nearbyHomeDefenders = Object.values(prox)
+      .filter((p) => p.isNearBall)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 3)
+      .map((p) => p.slotIndex);
+
+    return {
+      awayActorSlot: carrier.slotIndex,
+      card: carrier.card,
+      intent: "PASS",
+      targetSlot: target.slotIndex,
+      targetShortName: target.card.shortName,
+      targetX: target.pitchX,
+      targetY: target.pitchY,
+      paInfo,
+      nearbyHomeDefenders,
+      suppressesDefense: Boolean(chosenUlt),
+      ultName: chosenUlt ? chosenUlt.name : `Pass → ${target.card.shortName}`,
+      ultId: chosenUlt?.id ?? null,
+      ultCategory: "PASS",
+      ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
+      threatAttackPower,
+      comboCount: 1,
+      timeCost: PASS_DRIBBLE_MINUTES,
+    };
+  }
+
+  // DRIBBLE / DRIBBLE ULT toward Home's PA (realistic distance: from midfield reaches PA, won't teleport 70 yards!)
+  const useDribbleUlt =
+    Boolean(unusedDribbleUlt) && (heavyHomePress || paInfo.zone !== "OWN_HALF" || rng() < 0.7);
+  const chosenUlt = useDribbleUlt ? unusedDribbleUlt : null;
+  const dribbleDestX = chosenUlt
+    ? clamp(carrier.pitchX - 32, 13, 82)
+    : clamp(carrier.pitchX - 18, 15, 82);
+  const dribbleDestY = chosenUlt
+    ? clamp(carrier.pitchY * 0.55 + 50 * 0.45, 28, 72)
+    : clamp(carrier.pitchY + (carrier.pitchY < 50 ? 4 : -4), 20, 80);
+
+  const suppressBoost = chosenUlt ? 1.14 : 1.0;
+  const threatAttackPower = chosenUlt
+    ? Math.round(
+        computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct) *
+          suppressBoost
+      )
+    : Math.round(
+        (carrier.computed.stats.dri * 0.55 +
+          carrier.computed.stats.pac * 0.3 +
+          carrier.computed.stats.phy * 0.15) *
+          carrier.computed.affinityMultiplier *
+          1.12 *
+          (1 + awayBuildUpBonusPct)
+      );
+
+  const prox = evaluateHomeDefenderProximity(
+    homePool,
+    carrier.pitchX,
+    carrier.pitchY,
+    "DRIBBLE",
+    dribbleDestX,
+    dribbleDestY
+  );
+  const nearbyHomeDefenders = Object.values(prox)
+    .filter((p) => p.isNearBall)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 3)
+    .map((p) => p.slotIndex);
+
+  return {
+    awayActorSlot: carrier.slotIndex,
+    card: carrier.card,
+    intent: "DRIBBLE",
+    targetSlot: null,
+    targetShortName: null,
+    targetX: dribbleDestX,
+    targetY: dribbleDestY,
+    paInfo,
+    nearbyHomeDefenders,
+    suppressesDefense: Boolean(chosenUlt),
+    ultName: chosenUlt ? chosenUlt.name : "Rival Dribble to PA",
+    ultId: chosenUlt?.id ?? null,
+    ultCategory: "DRIBBLE",
+    ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
+    threatAttackPower,
+    comboCount: 1,
+    timeCost: PASS_DRIBBLE_MINUTES,
+  };
+}
+
+function pickAwayDefenderNear(
+  awayActors: MatchActor[],
+  x: number,
+  y: number,
+  includeGk: boolean
+): MatchActor {
+  const pool = includeGk
+    ? awayActors
+    : awayActors.filter((a) => a.role !== "GK");
+  const sorted = [...pool].sort((a, b) => {
+    const da = Math.hypot(a.pitchX - x, a.pitchY - y);
+    const db = Math.hypot(b.pitchX - x, b.pitchY - y);
+    return da - db;
+  });
+  return sorted[0] ?? awayActors[0];
+}
+
+function pickAwayShotStopper(
+  awayActors: MatchActor[],
+  usedUltKeysThisHalf: string[],
+  round: number
+): { stopper: MatchActor; defenseUlt: CharacterUlt | null } {
   const defenders = awayActors.filter((a) => a.role === "DF" || a.role === "GK");
   const sorted = [...defenders].sort(
     (a, b) => b.computed.defenseUltPower - a.computed.defenseUltPower
   );
-  return sorted[round % Math.min(3, sorted.length)] ?? awayActors[0];
+  const stopper = sorted[round % Math.min(3, sorted.length)] ?? awayActors[0];
+  const unusedDef = stopper.card.ults.find(
+    (u) =>
+      u.category === "DEFENSE" &&
+      !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", stopper.slotIndex, u.id))
+  );
+  return { stopper, defenseUlt: unusedDef ?? null };
 }
+
+function advanceClock(
+  state: MatchState,
+  minutesElapsed: number,
+  _isAttackContinuing: boolean,
+  rng: () => number = Math.random
+): {
+  nextMinute: number;
+  eventMinute: number;
+  eventAddedMinute?: number;
+  nextHalf: 1 | 2;
+  inAddedTime: boolean;
+  addedTimeMinutes: number;
+  addedTimeElapsed: number;
+  addedTimeJustAnnounced: { half: 1 | 2; minutes: number } | null;
+  enterHalftime: boolean;
+  isFinished: boolean;
+} {
+  const limit = state.half === 1 ? HALF_TIME_MINUTE : state.maxMinutes;
+  const delta = Math.max(0, minutesElapsed);
+
+  // Already in Added Time: once extra/added minutes are used up, blow the whistle immediately!
+  if (state.inAddedTime) {
+    const nextAddedElapsed = state.addedTimeElapsed + Math.max(1, delta);
+    const reachedStoppageEnd = nextAddedElapsed >= state.addedTimeMinutes;
+    const displayAdded = Math.min(nextAddedElapsed, state.addedTimeMinutes);
+
+    if (reachedStoppageEnd) {
+      return {
+        nextMinute: limit,
+        eventMinute: limit,
+        eventAddedMinute: displayAdded,
+        nextHalf: state.half,
+        inAddedTime: true,
+        addedTimeMinutes: state.addedTimeMinutes,
+        addedTimeElapsed: displayAdded,
+        addedTimeJustAnnounced: null,
+        enterHalftime: state.half === 1,
+        isFinished: state.half === 2,
+      };
+    }
+
+    return {
+      nextMinute: limit,
+      eventMinute: limit,
+      eventAddedMinute: nextAddedElapsed,
+      nextHalf: state.half,
+      inAddedTime: true,
+      addedTimeMinutes: state.addedTimeMinutes,
+      addedTimeElapsed: nextAddedElapsed,
+      addedTimeJustAnnounced: null,
+      enterHalftime: false,
+      isFinished: false,
+    };
+  }
+
+  const rawNext = state.minute + delta;
+
+  // Crossing 45' (1st half) or 90' (2nd half) -> Announce real-football Added Time (+4'..+8') instead of ending immediately!
+  if (rawNext >= limit) {
+    const goalsThisHalf = state.goalEvents.filter((g) => g.half === state.half).length;
+    const baseAdded = state.half === 1 ? 4 : 5;
+    const extraAdded = Math.floor(rng() * 3) + (goalsThisHalf >= 2 ? 1 : 0);
+    const addedMinutes = clamp(baseAdded + extraAdded, 4, 8);
+
+    return {
+      nextMinute: limit,
+      eventMinute: limit,
+      nextHalf: state.half,
+      inAddedTime: true,
+      addedTimeMinutes: addedMinutes,
+      addedTimeElapsed: 0,
+      addedTimeJustAnnounced: { half: state.half, minutes: addedMinutes },
+      enterHalftime: false,
+      isFinished: false,
+    };
+  }
+
+  return {
+    nextMinute: rawNext,
+    eventMinute: rawNext,
+    nextHalf: state.half,
+    inAddedTime: false,
+    addedTimeMinutes: 0,
+    addedTimeElapsed: 0,
+    addedTimeJustAnnounced: null,
+    enterHalftime: false,
+    isFinished: false,
+  };
+}
+
+function syncActorCooldownFlags(
+  actors: MatchActor[],
+  usedUltKeys: string[],
+  phase: MatchPhase
+): MatchActor[] {
+  return actors.map((a) => {
+    const phaseUlts = a.card.ults.filter((u) =>
+      phase === "ATTACK" ? u.category !== "DEFENSE" : u.category === "DEFENSE"
+    );
+    const anyReady = phaseUlts.some(
+      (u) => !usedUltKeys.includes(makeUltUsageKey(a.side, a.slotIndex, u.id))
+    );
+    return { ...a, cooldown: phaseUlts.length > 0 && !anyReady ? 1 : 0 };
+  });
+}
+
+// ============================================================================
+// CREATE MATCH STATE (STARTS AT CENTER 50, 50!)
+// ============================================================================
 
 export function createMatchState(
   stage: RivalStage,
   playerLineup: string[],
   ownedCards: Record<string, OwnedCardState>,
-  homeFormation: FormationId
+  homeFormation: FormationId,
+  benchCardIds: string[] = [],
+  rng: () => number = Math.random
 ): MatchState {
   const homeForm = FORMATIONS[homeFormation];
   const awayForm = FORMATIONS[stage.formation];
 
-  const homeActors: MatchActor[] = homeForm.slots.map((slot, idx) => {
+  const baseHome: MatchActor[] = homeForm.slots.map((slot, idx) => {
     const cardId = playerLineup[idx] ?? "facility_dfc_n";
     const card = CARD_BY_ID[cardId] ?? CARD_BY_ID["facility_dfc_n"];
     const computed = computeCardStats(card, ownedCards[cardId], slot.role);
@@ -128,13 +1736,38 @@ export function createMatchState(
       slotLabel: slot.label,
       card,
       computed,
+      pitchX: slot.attackX,
+      pitchY: slot.attackY,
       cooldown: 0,
       goalsScored: 0,
       savesMade: 0,
     };
   });
 
-  const awayActors: MatchActor[] = awayForm.slots.map((slot, idx) => {
+  const usedCharKeys = new Set(baseHome.map((a) => a.card.characterKey));
+  const benchActors: MatchActor[] = [];
+  for (const id of benchCardIds) {
+    if (benchActors.length >= 5) break;
+    const card = CARD_BY_ID[id];
+    if (!card || usedCharKeys.has(card.characterKey)) continue;
+    const computed = computeCardStats(card, ownedCards[id]);
+    benchActors.push({
+      slotIndex: benchActors.length,
+      side: "HOME",
+      role: card.bestPosition,
+      slotLabel: `SUB ${benchActors.length + 1}`,
+      card,
+      computed,
+      pitchX: 50,
+      pitchY: 50,
+      cooldown: 0,
+      goalsScored: 0,
+      savesMade: 0,
+    });
+    usedCharKeys.add(card.characterKey);
+  }
+
+  const baseAway: MatchActor[] = awayForm.slots.map((slot, idx) => {
     const cardId = stage.opponentLineup[idx] ?? "facility_dfc_n";
     const card = CARD_BY_ID[cardId] ?? CARD_BY_ID["facility_dfc_n"];
     const computed = computeCardStats(
@@ -149,26 +1782,78 @@ export function createMatchState(
       slotLabel: slot.label,
       card,
       computed,
+      pitchX: 100 - slot.defenseX,
+      pitchY: slot.defenseY,
       cooldown: 0,
       goalsScored: 0,
       savesMade: 0,
     };
   });
 
+  const kickoffSide: "HOME" | "AWAY" = rng() < 0.5 ? "HOME" : "AWAY";
+  const initialPhase: MatchPhase = kickoffSide === "HOME" ? "ATTACK" : "DEFENSE";
+  const initialCarrier = getKickoffCarrierSlot(baseHome);
+  const initialAwayCarrier = getKickoffCarrierSlot(baseAway);
+
+  const positioned = resetPitchPositions(
+    baseHome,
+    baseAway,
+    homeFormation,
+    stage.formation,
+    initialPhase,
+    initialCarrier,
+    true,
+    initialAwayCarrier
+  );
+
+  const initialThreat =
+    initialPhase === "DEFENSE"
+      ? pickAwayThreat(
+          positioned.awayActors,
+          positioned.homeActors,
+          positioned.awayCarrierSlot,
+          0,
+          [],
+          1,
+          rng
+        )
+      : null;
+
   return {
     stage,
     homeFormation,
     awayFormation: stage.formation,
-    homeActors,
-    awayActors,
+    homeActors: positioned.homeActors,
+    awayActors: positioned.awayActors,
+    benchActors,
+    subsUsed: 0,
     round: 1,
-    maxRounds: TOTAL_MATCH_ROUNDS,
-    phase: "ATTACK",
+    minute: 0,
+    maxMinutes: MATCH_MINUTES,
+    half: 1,
+    inAddedTime: false,
+    addedTimeMinutes: 0,
+    addedTimeElapsed: 0,
+    addedTimeJustAnnounced: null,
+    usedUltKeysThisHalf: [],
+    ultsUsedThisHalf: 0,
+    activeChain: null,
+    isHalftime: false,
+    kickoffSide,
+    phase: initialPhase,
     homeScore: 0,
     awayScore: 0,
     flowGauge: 25,
-    incomingThreat: null,
-    ballX: 52,
+    counterBonusPct: 0,
+    dribbleBonusPct: 0,
+    ballCarrierSlot: initialCarrier,
+    awayBallCarrierSlot: positioned.awayCarrierSlot,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    lastPanels: {},
+    incomingThreat: initialThreat,
+    goalEvents: [],
+    ballX: 50,
     ballY: 50,
     lastResolution: null,
     history: [],
@@ -176,198 +1861,2358 @@ export function createMatchState(
   };
 }
 
-/**
- * Returns the clickable Home players for the current round:
- * - ATTACK phase: FW & MF (all 11 allowed to click on pitch, sorted by Attack Ult power)
- * - DEFENSE phase: DF, GK & MF (all 11 allowed, sorted by Defense Ult power)
- */
-export function getSelectablePlayers(
+// ============================================================================
+// TACTICAL PASS (NORMAL PASS OR PASS ULT -> STARTS/EXTENDS 3-ULT CHAIN!)
+// ============================================================================
+
+export function resolveTacticalPass(
   state: MatchState,
-  flowArmed: boolean
-): SelectableOption[] {
-  const canUseFlow = flowArmed && state.flowGauge >= 100;
-
-  return state.homeActors
-    .map((actor) => {
-      const baseUlt =
-        state.phase === "ATTACK"
-          ? actor.computed.attackUltPower
-          : actor.computed.defenseUltPower;
-      const projectedPower = Math.round(
-        canUseFlow ? baseUlt * FLOW_MULTIPLIER : baseUlt
-      );
-      const isAvailable = canUseFlow || actor.cooldown === 0;
-      const ult =
-        state.phase === "ATTACK" ? actor.card.attackUlt : actor.card.defenseUlt;
-
-      return {
-        actor,
-        projectedPower,
-        isAvailable,
-        ultName: ult.name,
-        ultSubtitle: ult.subtitle,
-      };
-    })
-    .sort((a, b) => b.projectedPower - a.projectedPower);
-}
-
-export function resolveRoundAction(
-  state: MatchState,
-  selectedHomeSlot: number,
-  useFlow: boolean,
+  targetSlot: number,
+  ultId: string | null = null,
+  flowArmed = false,
   rng: () => number = Math.random
 ): MatchState {
-  if (state.isFinished) return state;
+  if (state.isFinished || state.isHalftime || state.phase !== "ATTACK") {
+    return state;
+  }
+  const carrier = state.homeActors[state.ballCarrierSlot];
+  const target = state.homeActors[targetSlot];
+  if (!carrier || !target || targetSlot === state.ballCarrierSlot) return state;
 
-  const homeActor = state.homeActors[selectedHomeSlot];
-  if (!homeActor) return state;
+  const passEval = evaluatePassTarget(state, targetSlot);
+  if (!passEval) return state;
 
-  const flowTriggered = useFlow && state.flowGauge >= 100;
-  const flowMul = flowTriggered ? FLOW_MULTIPLIER : 1.0;
-  // Tight ±5% tactical variance so player Attack/Defense stats strongly decide outcomes
-  const homeVar = 0.95 + rng() * 0.1;
-  const awayVar = 0.95 + rng() * 0.1;
+  // Validate requested PASS ULT (must exist, be PASS category, unused this half, and chain < MAX_CHAIN_ULTS)
+  const existingSteps = state.activeChain?.steps ?? [];
+  let chosenUlt: CharacterUlt | null = null;
+  if (ultId && existingSteps.length < MAX_CHAIN_ULTS) {
+    const found = carrier.card.ults.find(
+      (u) =>
+        u.id === ultId &&
+        u.category === "PASS" &&
+        isUltAvailableThisHalf(state, "HOME", carrier.slotIndex, u.id)
+    );
+    if (found) chosenUlt = found;
+  }
 
-  let outcome: ClashOutcome;
-  let awayActor: MatchActor;
-  let homePower: number;
-  let awayPower: number;
-  let headline: string;
-  let subline: string;
-  let ballEndX: number;
-  let ballEndY: number;
-  let nextHomeScore = state.homeScore;
-  let nextAwayScore = state.awayScore;
-  let flowGain = 0;
+  // Both normal Pass and Pass Ult take 3 minutes!
+  const minutesElapsed = PASS_DRIBBLE_MINUTES;
 
-  if (state.phase === "ATTACK") {
-    awayActor = pickAwayDefender(state.awayActors, state.round);
-    homePower = Math.round(homeActor.computed.attackUltPower * flowMul * homeVar);
-    // Away defense combines active defender + slight GK support
-    const awayGk = state.awayActors[0];
-    const gkAssist = awayActor.slotIndex === 0 ? 1.0 : 1.06;
-    const rawAwayDef =
-      awayActor.slotIndex === 0
-        ? awayGk.computed.defenseUltPower
-        : awayActor.computed.defenseUltPower * gkAssist;
-    awayPower = Math.round(rawAwayDef * awayVar);
+  const flowUsed = Boolean(chosenUlt && flowArmed && state.flowGauge >= 100);
+  const nextUsedUltKeys = [...state.usedUltKeysThisHalf];
+  const nextLastPanels = { ...state.lastPanels };
+  let nextUltsUsedCount = state.ultsUsedThisHalf;
 
-    if (homePower >= awayPower) {
-      outcome = "HOME_GOAL";
-      nextHomeScore += 1;
-      flowGain = 26;
-      headline = `GOAL!! ${homeActor.card.shortName}`;
-      subline = `${homeActor.card.attackUlt.name} overwhelms ${awayActor.card.shortName} (${homePower} vs ${awayPower})`;
-      ballEndX = 96;
-      ballEndY = 44 + Math.round(rng() * 12);
-    } else if (homePower >= awayPower * 0.9) {
-      outcome = "HOME_CLOSE_MISS";
-      flowGain = 22;
-      headline = `CROSSBAR! SO CLOSE!`;
-      subline = `${homeActor.card.shortName}'s strike clips the frame (${homePower} vs ${awayPower})`;
-      ballEndX = 92;
-      ballEndY = 34 + Math.round(rng() * 32);
-    } else {
-      outcome = "HOME_SAVED";
-      flowGain = 18;
-      headline = `BLOCKED BY ${awayActor.card.shortName}`;
-      subline = `Defense held firm (${homePower} ATK vs ${awayPower} DEF)`;
-      ballEndX = 84;
-      ballEndY = 50;
-    }
-  } else {
-    // DEFENSE PHASE
-    const threat = state.incomingThreat ?? pickAwayThreat(state.awayActors, state.round);
-    awayActor = state.awayActors[threat.awayActorSlot] ?? state.awayActors[9];
+  let carrierPanel = "";
+  if (chosenUlt) {
+    nextUsedUltKeys.push(makeUltUsageKey("HOME", carrier.slotIndex, chosenUlt.id));
+    nextUltsUsedCount += 1;
+    carrierPanel = pickRandomUltPanel(
+      carrier.card,
+      nextLastPanels[carrier.card.characterKey],
+      rng
+    );
+    if (carrierPanel) nextLastPanels[carrier.card.characterKey] = carrierPanel;
+  }
 
-    homePower = Math.round(homeActor.computed.defenseUltPower * flowMul * homeVar);
-    awayPower = Math.round(threat.threatAttackPower * awayVar);
+  // Check if nearby rival interceptor counters with an unused DEFENSE ULT (ULT vs ULT!)
+  const interceptor =
+    passEval.bestInterceptor ??
+    pickAwayDefenderNear(state.awayActors, target.pitchX, target.pitchY, false);
 
-    if (homePower >= awayPower) {
-      outcome = "HOME_DEFENSE_SAVE";
-      flowGain = 30;
-      headline = `LOCKDOWN!! ${homeActor.card.shortName}`;
-      subline = `${homeActor.card.defenseUlt.name} crushes ${awayActor.card.shortName}'s strike (${homePower} DEF vs ${awayPower} ATK)`;
-      ballEndX = 24;
-      ballEndY = 42 + Math.round(rng() * 16);
-    } else {
-      outcome = "AWAY_GOAL";
-      nextAwayScore += 1;
-      flowGain = 25;
-      headline = `RIVAL GOAL // ${awayActor.card.shortName}`;
-      subline = `${awayActor.card.attackUlt.name} broke through (${awayPower} ATK vs ${homePower} DEF)`;
-      ballEndX = 4;
-      ballEndY = 45 + Math.round(rng() * 10);
+  let rivalDefenseUlt: CharacterUlt | null = null;
+  if (chosenUlt && passEval.bestInterceptor) {
+    const availDef = getAvailableUltsForActor(state, passEval.bestInterceptor, ["DEFENSE"]);
+    if (availDef.length > 0) {
+      rivalDefenseUlt = availDef[0];
+      nextUsedUltKeys.push(
+        makeUltUsageKey("AWAY", passEval.bestInterceptor.slotIndex, rivalDefenseUlt.id)
+      );
     }
   }
 
-  // Update actor stats & 1-round cooldowns
-  const nextHomeActors = state.homeActors.map((a) => {
-    const decCd = Math.max(0, a.cooldown - 1);
-    if (a.slotIndex === homeActor.slotIndex) {
-      return {
-        ...a,
-        cooldown: flowTriggered ? 0 : 1,
-        goalsScored: a.goalsScored + (outcome === "HOME_GOAL" ? 1 : 0),
-        savesMade: a.savesMade + (outcome === "HOME_DEFENSE_SAVE" ? 1 : 0),
-      };
-    }
-    return { ...a, cooldown: decCd };
-  });
+  const chainBonus = state.activeChain?.chainBonusPct ?? 0;
+  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
 
-  const nextAwayActors = state.awayActors.map((a) => {
-    if (a.slotIndex === awayActor.slotIndex) {
-      return {
-        ...a,
-        goalsScored: a.goalsScored + (outcome === "AWAY_GOAL" ? 1 : 0),
-        savesMade: a.savesMade + (outcome === "HOME_SAVED" ? 1 : 0),
+  let homePower: number;
+  let awayPower: number;
+  let success: boolean;
+  let isGood: boolean;
+  let ultVsClash: UltVsClashData | null = null;
+
+  if (chosenUlt) {
+    homePower = Math.round(
+      computeUltActionPower(carrier, chosenUlt, chainBonus + state.counterBonusPct) *
+        flowMult
+    );
+    if (rivalDefenseUlt) {
+      awayPower = Math.round(
+        computeUltActionPower(interceptor, rivalDefenseUlt) *
+          (0.86 + rng() * 0.18)
+      );
+      success = homePower >= awayPower;
+      isGood = success;
+      const awayPanel = pickRandomUltPanel(interceptor.card, undefined, rng);
+      ultVsClash = {
+        clashType: "PASS_VS_DEFENSE",
+        winner: success ? "HOME" : "AWAY",
+        homeSide: {
+          actor: carrier,
+          ultName: chosenUlt.name,
+          ultCategory: "PASS",
+          impactWord: chosenUlt.impactWord,
+          power: homePower,
+          panelImage: carrierPanel,
+          chainNames: [...existingSteps.map((s) => s.actor.card.shortName), carrier.card.shortName],
+        },
+        awaySide: {
+          actor: interceptor,
+          ultName: rivalDefenseUlt.name,
+          ultCategory: "DEFENSE",
+          impactWord: rivalDefenseUlt.impactWord,
+          power: awayPower,
+          panelImage: awayPanel,
+        },
+      };
+    } else {
+      awayPower = Math.max(
+        30,
+        Math.round(
+          (passEval.defenseThreat + passEval.distancePenaltyPct * 2.2) *
+            (0.88 + rng() * 0.18)
+        )
+      );
+      success = rng() * 100 < passEval.ultSuccessPct;
+      isGood = success;
+    }
+  } else {
+    // Normal Pass (vulnerable to high-DEF defenders standing nearby!)
+    homePower = Math.round(
+      (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
+        (0.92 + rng() * 0.16)
+    );
+    awayPower = Math.max(20, Math.round(passEval.defenseThreat * (0.9 + rng() * 0.2)));
+    const rollPct = rng() * 100;
+    success = rollPct < passEval.normalSuccessPct;
+    isGood = success && rollPct < passEval.normalSuccessPct * 0.55;
+  }
+
+  // Build updated home positions: on Pass Ult / Good Pass, receiver pushes closer to PA!
+  const nextTargetX = success
+    ? clamp(target.pitchX + (chosenUlt ? 7 : isGood ? 4 : 1), 16, 89)
+    : target.pitchX;
+  const nextTargetY = target.pitchY;
+
+  const updatedHomeBase = state.homeActors.map((a) =>
+    a.slotIndex === targetSlot
+      ? { ...a, pitchX: nextTargetX, pitchY: nextTargetY }
+      : a
+  );
+
+  // If the pass succeeded, this attack is still alive -> let the last attack play out in Added Time!
+  const clock = advanceClock(state, minutesElapsed, success, rng);
+
+  // Build chain state when Pass Ult succeeds & match didn't end/halftime
+  let nextActiveChain: AttackChainState | null = null;
+  if (chosenUlt && success && !clock.enterHalftime && !clock.isFinished) {
+    const newSteps: ChainStepRecord[] = [
+      ...existingSteps,
+      {
+        slotIndex: carrier.slotIndex,
+        actor: carrier,
+        ult: chosenUlt,
+        panelImage: carrierPanel,
+        power: homePower,
+      },
+    ];
+    if (newSteps.length < MAX_CHAIN_ULTS) {
+      nextActiveChain = {
+        steps: newSteps,
+        chainBonusPct: newSteps.length === 1 ? 0.26 : 0.56,
+        minutesBilled: (state.activeChain?.minutesBilled ?? 0) + minutesElapsed,
       };
     }
-    return a;
-  });
+  }
+
+  const nextPhase: MatchPhase = success ? "ATTACK" : "DEFENSE";
+  const nextDribbleBonus = success
+    ? Math.min(
+        MAX_DRIBBLE_BONUS,
+        state.dribbleBonusPct + (chosenUlt ? 0.18 : isGood ? 0.12 : 0.05)
+      )
+    : 0;
+  const nextFlow = clamp(
+    (flowUsed ? 0 : state.flowGauge) + (chosenUlt ? 16 : success ? 10 : 6),
+    0,
+    100
+  );
+
+  const outcome: ClashOutcome = success
+    ? isGood
+      ? "GOOD_PASS"
+      : "NORMAL_PASS"
+    : "PASS_FAIL";
+
+  const participants: ActionParticipant[] = [
+    ...existingSteps.map((s) => ({
+      actor: s.actor,
+      isLead: false,
+      isScorer: false,
+      hasMatchingUlt: true,
+      usedUlt: true,
+      ultStatus: "ULT" as const,
+      actionName: s.ult.name,
+      ultCategory: s.ult.category,
+      contribution: s.power,
+      panelImage: s.panelImage,
+    })),
+    {
+      actor: carrier,
+      isLead: true,
+      isScorer: false,
+      hasMatchingUlt: Boolean(chosenUlt),
+      usedUlt: Boolean(chosenUlt),
+      ultStatus: chosenUlt ? "ULT" : "NO_ULT",
+      actionName: chosenUlt ? chosenUlt.name : isGood ? "Killer Pass" : "Normal Pass",
+      ultCategory: chosenUlt?.category,
+      contribution: homePower,
+      panelImage: carrierPanel,
+    },
+  ];
+  const ultParticipants = participants.filter((p) => p.usedUlt);
+
+  const headline = chosenUlt
+    ? success
+      ? `PASS ULT!! ${carrier.card.shortName} → ${target.card.shortName} (${
+          existingSteps.length + 1
+        }× CHAIN READY!)`
+      : `PASS ULT INTERCEPTED BY ${interceptor.card.shortName}!!`
+    : success
+    ? isGood
+      ? `GOOD PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
+      : `PASS → ${target.card.shortName}`
+    : `PASS STOLEN BY ${interceptor.card.shortName}!!`;
+
+  const subline = chosenUlt
+    ? success
+      ? `${chosenUlt.name} threads straight to ${target.card.shortName}! Chain another Pass/Dribble/Shoot Ult immediately!`
+      : `${interceptor.card.shortName} read ${chosenUlt.name} and stole possession (${homePower} vs ${awayPower}).`
+    : success
+    ? `${target.card.shortName} receives at ${getPaShotInfo(nextTargetX, nextTargetY).label} (+${Math.round(
+        nextDribbleBonus * 100
+      )}% boost).`
+    : `Heavy marking around ${target.card.shortName} allowed ${interceptor.card.shortName} to steal the pass!`;
 
   const resolution: RoundResolution = {
     round: state.round,
-    phase: state.phase,
+    actionType: chosenUlt ? "PASS_ULT" : "PASS",
+    phase: "ATTACK",
     outcome,
-    homeActor: nextHomeActors[homeActor.slotIndex],
-    awayActor: nextAwayActors[awayActor.slotIndex],
+    shotTier: success ? "GOAL" : "BLOCKED",
+    matchMinute: clock.eventMinute,
+    matchAddedMinute: clock.eventAddedMinute,
+    minutesElapsed,
+    ultPanelImage: carrierPanel,
+    participants,
+    ultParticipants,
+    shouldShowCutIn: Boolean(chosenUlt),
+    ultVsClash,
+    scorerName: null,
+    scorerShortName: null,
+    synergyTitle: null,
+    synergyPlayline: null,
+    ballRecovered: success,
+    homeActor: carrier,
+    awayActor: interceptor,
     homePower,
     awayPower,
-    usedFlow: flowTriggered,
+    usedFlow: flowUsed,
     headline,
     subline,
-    ballEndX,
-    ballEndY,
+    ballStartX: carrier.pitchX,
+    ballStartY: carrier.pitchY,
+    ballEndX: success ? nextTargetX : interceptor.pitchX,
+    ballEndY: success ? nextTargetY : interceptor.pitchY,
   };
 
-  const nextRound = state.round + 1;
-  const isFinished = nextRound > state.maxRounds;
-  const nextPhase: MatchPhase = state.phase === "ATTACK" ? "DEFENSE" : "ATTACK";
-  const nextFlow = flowTriggered
-    ? Math.min(100, flowGain)
-    : Math.min(100, state.flowGauge + flowGain);
+  let nextHomeActors = syncActorCooldownFlags(
+    updatedHomeBase,
+    nextUsedUltKeys,
+    nextPhase
+  );
+  let nextAwayActors = syncActorCooldownFlags(
+    state.awayActors,
+    nextUsedUltKeys,
+    nextPhase === "ATTACK" ? "DEFENSE" : "ATTACK"
+  );
+  let nextBallX = resolution.ballEndX;
+  let nextBallY = resolution.ballEndY;
+  let nextAwayCarrier = state.awayBallCarrierSlot;
+
+  if (success) {
+    // Living pitch: Home attackers run forward into PA shooting spots & Away defenders close down the ball!
+    const moved = advancePitchMovement(
+      nextHomeActors,
+      nextAwayActors,
+      "HOME",
+      nextTargetX,
+      nextTargetY,
+      targetSlot
+    );
+    nextHomeActors = moved.homeActors;
+    nextAwayActors = moved.awayActors;
+  } else {
+    const stealAwaySlot =
+      interceptor.role === "GK"
+        ? getKickoffCarrierSlot(nextAwayActors)
+        : interceptor.slotIndex;
+    const reset = resetPitchPositions(
+      nextHomeActors,
+      nextAwayActors,
+      state.homeFormation,
+      state.awayFormation,
+      "DEFENSE",
+      targetSlot,
+      false,
+      stealAwaySlot,
+      { x: interceptor.pitchX, y: interceptor.pitchY }
+    );
+    nextHomeActors = reset.homeActors;
+    nextAwayActors = reset.awayActors;
+    nextBallX = reset.ballX;
+    nextBallY = reset.ballY;
+    nextAwayCarrier = reset.awayCarrierSlot;
+  }
 
   const nextThreat =
-    !isFinished && nextPhase === "DEFENSE"
-      ? pickAwayThreat(nextAwayActors, nextRound)
+    !clock.isFinished && !clock.enterHalftime && nextPhase === "DEFENSE"
+      ? pickAwayThreat(
+          nextAwayActors,
+          nextHomeActors,
+          nextAwayCarrier,
+          0,
+          nextUsedUltKeys,
+          state.round + 1,
+          rng
+        )
       : null;
 
   return {
     ...state,
     homeActors: nextHomeActors,
     awayActors: nextAwayActors,
-    round: isFinished ? state.maxRounds : nextRound,
+    round: state.round + 1,
+    minute: clock.nextMinute,
+    half: clock.nextHalf,
+    inAddedTime: clock.inAddedTime,
+    addedTimeMinutes: clock.addedTimeMinutes,
+    addedTimeElapsed: clock.addedTimeElapsed,
+    addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+    usedUltKeysThisHalf: nextUsedUltKeys,
+    ultsUsedThisHalf: nextUltsUsedCount,
+    activeChain: nextActiveChain,
+    isHalftime: clock.enterHalftime,
     phase: nextPhase,
-    homeScore: nextHomeScore,
-    awayScore: nextAwayScore,
     flowGauge: nextFlow,
+    counterBonusPct: 0,
+    dribbleBonusPct: nextDribbleBonus,
+    ballCarrierSlot: success ? targetSlot : state.ballCarrierSlot,
+    awayBallCarrierSlot: nextAwayCarrier,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    lastPanels: nextLastPanels,
     incomingThreat: nextThreat,
-    ballX: ballEndX,
-    ballY: ballEndY,
+    ballX: nextBallX,
+    ballY: nextBallY,
     lastResolution: resolution,
     history: [...state.history, resolution],
-    isFinished,
+    isFinished: clock.isFinished,
+  };
+}
+
+// ============================================================================
+// TACTICAL DRIBBLE (NORMAL DRIBBLE OR DRIBBLE ULT -> SURGES TO PA!)
+// ============================================================================
+
+export function resolveTacticalDribble(
+  state: MatchState,
+  ultId: string | null = null,
+  flowArmed = false,
+  rng: () => number = Math.random
+): MatchState {
+  if (state.isFinished || state.isHalftime || state.phase !== "ATTACK") {
+    return state;
+  }
+  const carrier = state.homeActors[state.ballCarrierSlot];
+  if (!carrier) return state;
+
+  const existingSteps = state.activeChain?.steps ?? [];
+  let chosenUlt: CharacterUlt | null = null;
+  if (ultId && existingSteps.length < MAX_CHAIN_ULTS) {
+    const found = carrier.card.ults.find(
+      (u) =>
+        u.id === ultId &&
+        u.category === "DRIBBLE" &&
+        isUltAvailableThisHalf(state, "HOME", carrier.slotIndex, u.id)
+    );
+    if (found) chosenUlt = found;
+  }
+
+  // Both normal Pass and Pass Ult take 3 minutes!
+  const minutesElapsed = PASS_DRIBBLE_MINUTES;
+
+  const flowUsed = Boolean(chosenUlt && flowArmed && state.flowGauge >= 100);
+  const nextUsedUltKeys = [...state.usedUltKeysThisHalf];
+  const nextLastPanels = { ...state.lastPanels };
+  let nextUltsUsedCount = state.ultsUsedThisHalf;
+
+  let carrierPanel = "";
+  if (chosenUlt) {
+    nextUsedUltKeys.push(makeUltUsageKey("HOME", carrier.slotIndex, chosenUlt.id));
+    nextUltsUsedCount += 1;
+    carrierPanel = pickRandomUltPanel(
+      carrier.card,
+      nextLastPanels[carrier.card.characterKey],
+      rng
+    );
+    if (carrierPanel) nextLastPanels[carrier.card.characterKey] = carrierPanel;
+  }
+
+  const dribbleEval = evaluateDribbleThreat(state);
+  const marker =
+    dribbleEval?.ultDefender ??
+    dribbleEval?.bestMarker ??
+    pickAwayDefenderNear(
+      state.awayActors,
+      Math.min(90, carrier.pitchX + 10),
+      carrier.pitchY,
+      false
+    );
+
+  // Nearby Rival defender with an unused DEFENSE Ult can fire it to block/steal BOTH Dribble Ult AND Normal Dribble!
+  let rivalDefenseUlt: CharacterUlt | null = null;
+  if (dribbleEval?.ultDefender && dribbleEval.ultDefenseSkill) {
+    // Always counter a Dribble Ult; against Normal Dribble, fire Defense Ult when defender is close & pressuring!
+    if (chosenUlt || dribbleEval.defenseThreat >= 35) {
+      rivalDefenseUlt = dribbleEval.ultDefenseSkill;
+      nextUsedUltKeys.push(
+        makeUltUsageKey(
+          "AWAY",
+          dribbleEval.ultDefender.slotIndex,
+          rivalDefenseUlt.id
+        )
+      );
+    }
+  } else if (chosenUlt) {
+    const availDef = getAvailableUltsForActor(state, marker, ["DEFENSE"]);
+    if (availDef.length > 0) {
+      rivalDefenseUlt = availDef[0];
+      nextUsedUltKeys.push(
+        makeUltUsageKey("AWAY", marker.slotIndex, rivalDefenseUlt.id)
+      );
+    }
+  }
+
+  const chainBonus = state.activeChain?.chainBonusPct ?? 0;
+  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+
+  let homePower: number;
+  let awayPower: number;
+  let success: boolean;
+  let isGood: boolean;
+  let ultVsClash: UltVsClashData | null = null;
+  let rivalUltShowcase: RivalUltShowcaseData | null = null;
+
+  if (chosenUlt) {
+    homePower = Math.round(
+      computeUltActionPower(carrier, chosenUlt, chainBonus + state.counterBonusPct) *
+        flowMult
+    );
+    if (rivalDefenseUlt) {
+      awayPower = Math.round(
+        computeUltActionPower(marker, rivalDefenseUlt) * (0.88 + rng() * 0.18)
+      );
+      success = homePower >= awayPower;
+      isGood = success;
+      const awayPanel = pickRandomUltPanel(marker.card, undefined, rng);
+      ultVsClash = {
+        clashType: "DRIBBLE_VS_DEFENSE",
+        winner: success ? "HOME" : "AWAY",
+        homeSide: {
+          actor: carrier,
+          ultName: chosenUlt.name,
+          ultCategory: "DRIBBLE",
+          impactWord: chosenUlt.impactWord,
+          power: homePower,
+          panelImage: carrierPanel,
+          chainNames: [
+            ...existingSteps.map((s) => s.actor.card.shortName),
+            carrier.card.shortName,
+          ],
+        },
+        awaySide: {
+          actor: marker,
+          ultName: rivalDefenseUlt.name,
+          ultCategory: "DEFENSE",
+          impactWord: rivalDefenseUlt.impactWord,
+          power: awayPower,
+          panelImage: awayPanel,
+        },
+      };
+    } else {
+      const nearbyWall = Math.max(
+        marker.computed.baseDefensePower,
+        dribbleEval?.defenseThreat ?? 0
+      );
+      awayPower = Math.round(nearbyWall * (0.88 + rng() * 0.18));
+      success = homePower >= awayPower;
+      isGood = success;
+    }
+  } else {
+    // Normal Dribble: high-DEF nearby defenders OR a nearby Rival Defense Ult can block / steal it!
+    const baseDribblePower = Math.round(
+      (carrier.computed.stats.dri * 0.55 +
+        carrier.computed.stats.pac * 0.3 +
+        carrier.computed.stats.phy * 0.15) *
+        carrier.computed.affinityMultiplier *
+        (1 + state.counterBonusPct)
+    );
+    homePower = Math.round(baseDribblePower * (0.92 + rng() * 0.16));
+
+    if (rivalDefenseUlt) {
+      awayPower = Math.round(
+        computeUltActionPower(marker, rivalDefenseUlt) * (0.88 + rng() * 0.16)
+      );
+      success = homePower >= awayPower;
+      isGood = false;
+      rivalUltShowcase = {
+        actor: marker,
+        ultName: rivalDefenseUlt.name,
+        ultCategory: "DEFENSE",
+        power: awayPower,
+        panelImage: pickRandomUltPanel(marker.card, undefined, rng),
+        scored: false,
+        isUlt: true,
+      };
+    } else {
+      const nearbyWall = Math.max(
+        Math.round(
+          (marker.computed.stats.def * 0.65 + marker.computed.stats.phy * 0.35) *
+            0.9
+        ),
+        dribbleEval?.defenseThreat ?? 0
+      );
+      awayPower = Math.round(nearbyWall * (0.88 + rng() * 0.2));
+      const rollPct = rng() * 100;
+      const pct = dribbleEval?.normalSuccessPct ?? 65;
+      success = homePower >= awayPower && rollPct < pct + 14;
+      isGood = success && homePower >= awayPower * 1.15;
+    }
+  }
+
+  // Realistic Dribble distance:
+  // - Dribble Ult advances +32 (from midfield x=52 reaches PA x=84, won't teleport 70 yards from own box!)
+  // - Normal Dribble advances +16..+22 (from midfield reaches PA edge/inside!)
+  const nextX = success
+    ? chosenUlt
+      ? clamp(carrier.pitchX + 32, 24, 88)
+      : clamp(carrier.pitchX + (isGood ? 22 : 16), 24, 86)
+    : carrier.pitchX;
+  const nextY = success
+    ? chosenUlt
+      ? clamp(carrier.pitchY * 0.55 + 50 * 0.45, 28, 72)
+      : clamp(carrier.pitchY + (carrier.pitchY < 50 ? 4 : -4), 20, 80)
+    : carrier.pitchY;
+
+  const updatedHomeBase = state.homeActors.map((a) =>
+    a.slotIndex === carrier.slotIndex ? { ...a, pitchX: nextX, pitchY: nextY } : a
+  );
+
+  // If dribble succeeded, this attack is still alive -> let the last attack play out in Added Time!
+  const clock = advanceClock(state, minutesElapsed, success, rng);
+
+  let nextActiveChain: AttackChainState | null = null;
+  if (chosenUlt && success && !clock.enterHalftime && !clock.isFinished) {
+    const newSteps: ChainStepRecord[] = [
+      ...existingSteps,
+      {
+        slotIndex: carrier.slotIndex,
+        actor: { ...carrier, pitchX: nextX, pitchY: nextY },
+        ult: chosenUlt,
+        panelImage: carrierPanel,
+        power: homePower,
+      },
+    ];
+    if (newSteps.length < MAX_CHAIN_ULTS) {
+      nextActiveChain = {
+        steps: newSteps,
+        chainBonusPct: newSteps.length === 1 ? 0.26 : 0.56,
+        minutesBilled: (state.activeChain?.minutesBilled ?? 0) + minutesElapsed,
+      };
+    }
+  }
+
+  const nextPhase: MatchPhase = success ? "ATTACK" : "DEFENSE";
+  const nextDribbleBonus = success
+    ? Math.min(
+        MAX_DRIBBLE_BONUS,
+        state.dribbleBonusPct + (chosenUlt ? 0.22 : isGood ? 0.14 : 0.08)
+      )
+    : 0;
+  const nextFlow = clamp(
+    (flowUsed ? 0 : state.flowGauge) + (chosenUlt ? 16 : success ? 12 : 6),
+    0,
+    100
+  );
+
+  const outcome: ClashOutcome = success
+    ? isGood
+      ? "GOOD_DRIBBLE"
+      : "NORMAL_DRIBBLE"
+    : "DRIBBLE_FAIL";
+
+  const participants: ActionParticipant[] = [
+    ...existingSteps.map((s) => ({
+      actor: s.actor,
+      isLead: false,
+      isScorer: false,
+      hasMatchingUlt: true,
+      usedUlt: true,
+      ultStatus: "ULT" as const,
+      actionName: s.ult.name,
+      ultCategory: s.ult.category,
+      contribution: s.power,
+      panelImage: s.panelImage,
+    })),
+    {
+      actor: { ...carrier, pitchX: nextX, pitchY: nextY },
+      isLead: true,
+      isScorer: false,
+      hasMatchingUlt: Boolean(chosenUlt),
+      usedUlt: Boolean(chosenUlt),
+      ultStatus: chosenUlt ? "ULT" : "NO_ULT",
+      actionName: chosenUlt ? chosenUlt.name : isGood ? "Ankle-Breaker" : "Dribble",
+      ultCategory: chosenUlt?.category,
+      contribution: homePower,
+      panelImage: carrierPanel,
+    },
+  ];
+  const ultParticipants = participants.filter((p) => p.usedUlt);
+
+  const headline = chosenUlt
+    ? success
+      ? `DRIBBLE ULT!! ${carrier.card.shortName} SURGES FORWARD!!`
+      : `DRIBBLE ULT STOLEN BY ${marker.card.shortName}!!`
+    : success
+    ? isGood
+      ? `GOOD DRIBBLE!! ${carrier.card.shortName} ADVANCES`
+      : `DRIBBLE ADVANCE — ${carrier.card.shortName}`
+    : rivalDefenseUlt
+    ? `DEFENSE ULT STEAL!! ${marker.card.shortName} (${rivalDefenseUlt.name})`
+    : awayPower >= homePower * 1.15
+    ? `STOLEN BY ${marker.card.shortName}!!`
+    : `DRIBBLE BLOCKED BY ${marker.card.shortName}!!`;
+
+  const subline = chosenUlt
+    ? success
+      ? `${chosenUlt.name} beats ${marker.card.shortName}! Chain Shoot/Pass Ult now!`
+      : `${marker.card.shortName} shut down ${chosenUlt.name} (${homePower} vs ${awayPower}).`
+    : success
+    ? `${carrier.card.shortName} pushes to ${getPaShotInfo(nextX, nextY).label} (+${Math.round(
+        nextDribbleBonus * 100
+      )}% boost).`
+    : rivalDefenseUlt
+    ? `${marker.card.shortName} fired ${rivalDefenseUlt.name} to steal the ball (${awayPower} vs ${homePower})!`
+    : `High-DEF marker ${marker.card.shortName} (DEF ${marker.computed.stats.def}) blocked & stole the dribble (${awayPower} vs ${homePower})!`;
+
+  const resolution: RoundResolution = {
+    round: state.round,
+    actionType: chosenUlt ? "DRIBBLE_ULT" : "DRIBBLE",
+    phase: "ATTACK",
+    outcome,
+    shotTier: success ? "GOAL" : "BLOCKED",
+    matchMinute: clock.eventMinute,
+    matchAddedMinute: clock.eventAddedMinute,
+    minutesElapsed,
+    ultPanelImage: carrierPanel,
+    participants,
+    ultParticipants,
+    shouldShowCutIn: Boolean(chosenUlt),
+    ultVsClash,
+    rivalUltShowcase,
+    scorerName: null,
+    scorerShortName: null,
+    synergyTitle: null,
+    synergyPlayline: null,
+    ballRecovered: success,
+    homeActor: carrier,
+    awayActor: marker,
+    homePower,
+    awayPower,
+    usedFlow: flowUsed,
+    headline,
+    subline,
+    ballStartX: carrier.pitchX,
+    ballStartY: carrier.pitchY,
+    ballEndX: success ? nextX : marker.pitchX,
+    ballEndY: success ? nextY : marker.pitchY,
+  };
+
+  let nextHomeActors = syncActorCooldownFlags(
+    updatedHomeBase,
+    nextUsedUltKeys,
+    nextPhase
+  );
+  let nextAwayActors = syncActorCooldownFlags(
+    state.awayActors,
+    nextUsedUltKeys,
+    nextPhase === "ATTACK" ? "DEFENSE" : "ATTACK"
+  );
+  let nextBallX = resolution.ballEndX;
+  let nextBallY = resolution.ballEndY;
+  let nextAwayCarrier = state.awayBallCarrierSlot;
+
+  if (success) {
+    // Living pitch: Home attackers push into shooting spots inside PA & Away defenders sprint to press the dribbler!
+    const moved = advancePitchMovement(
+      nextHomeActors,
+      nextAwayActors,
+      "HOME",
+      nextX,
+      nextY,
+      carrier.slotIndex
+    );
+    nextHomeActors = moved.homeActors;
+    nextAwayActors = moved.awayActors;
+  } else {
+    const tackleAwaySlot =
+      marker.role === "GK"
+        ? getKickoffCarrierSlot(nextAwayActors)
+        : marker.slotIndex;
+    const reset = resetPitchPositions(
+      nextHomeActors,
+      nextAwayActors,
+      state.homeFormation,
+      state.awayFormation,
+      "DEFENSE",
+      carrier.slotIndex,
+      false,
+      tackleAwaySlot,
+      { x: marker.pitchX, y: marker.pitchY }
+    );
+    nextHomeActors = reset.homeActors;
+    nextAwayActors = reset.awayActors;
+    nextBallX = reset.ballX;
+    nextBallY = reset.ballY;
+    nextAwayCarrier = reset.awayCarrierSlot;
+  }
+
+  const nextThreat =
+    !clock.isFinished && !clock.enterHalftime && nextPhase === "DEFENSE"
+      ? pickAwayThreat(
+          nextAwayActors,
+          nextHomeActors,
+          nextAwayCarrier,
+          0,
+          nextUsedUltKeys,
+          state.round + 1,
+          rng
+        )
+      : null;
+
+  return {
+    ...state,
+    homeActors: nextHomeActors,
+    awayActors: nextAwayActors,
+    round: state.round + 1,
+    minute: clock.nextMinute,
+    half: clock.nextHalf,
+    inAddedTime: clock.inAddedTime,
+    addedTimeMinutes: clock.addedTimeMinutes,
+    addedTimeElapsed: clock.addedTimeElapsed,
+    addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+    usedUltKeysThisHalf: nextUsedUltKeys,
+    ultsUsedThisHalf: nextUltsUsedCount,
+    activeChain: nextActiveChain,
+    isHalftime: clock.enterHalftime,
+    phase: nextPhase,
+    flowGauge: nextFlow,
+    counterBonusPct: 0,
+    dribbleBonusPct: nextDribbleBonus,
+    ballCarrierSlot: carrier.slotIndex,
+    awayBallCarrierSlot: nextAwayCarrier,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    lastPanels: nextLastPanels,
+    incomingThreat: nextThreat,
+    ballX: nextBallX,
+    ballY: nextBallY,
+    lastResolution: resolution,
+    history: [...state.history, resolution],
+    isFinished: clock.isFinished,
+  };
+}
+
+// ============================================================================
+// TACTICAL SHOOT (PA-DISTANCE SCORING + 1/2/3-ULT CHAIN FINISHER + ULT vs ULT!)
+// ============================================================================
+
+export function resolveTacticalShoot(
+  state: MatchState,
+  ultId: string | null = null,
+  flowArmed = false,
+  rng: () => number = Math.random
+): MatchState {
+  if (state.isFinished || state.isHalftime || state.phase !== "ATTACK") {
+    return state;
+  }
+  const shooter = state.homeActors[state.ballCarrierSlot];
+  if (!shooter) return state;
+
+  const existingSteps = state.activeChain?.steps ?? [];
+  let chosenUlt: CharacterUlt | null = null;
+  if (ultId && existingSteps.length < MAX_CHAIN_ULTS) {
+    const found = shooter.card.ults.find(
+      (u) =>
+        u.id === ultId &&
+        u.category === "SHOOT" &&
+        isUltAvailableThisHalf(state, "HOME", shooter.slotIndex, u.id)
+    );
+    if (found) chosenUlt = found;
+  }
+
+  // Shoot Ult = 8', Normal Shot = 3' (Pass/Dribble Ult already took 3' each!)
+  const minutesElapsed = chosenUlt ? ULT_BASE_MINUTES : PASS_DRIBBLE_MINUTES;
+  const clock = advanceClock(state, minutesElapsed, false, rng);
+
+  const flowUsed = Boolean(flowArmed && state.flowGauge >= 100);
+  const nextUsedUltKeys = [...state.usedUltKeysThisHalf];
+  const nextLastPanels = { ...state.lastPanels };
+  let nextUltsUsedCount = state.ultsUsedThisHalf;
+
+  let shooterPanel = "";
+  if (chosenUlt) {
+    nextUsedUltKeys.push(makeUltUsageKey("HOME", shooter.slotIndex, chosenUlt.id));
+    nextUltsUsedCount += 1;
+    shooterPanel = pickRandomUltPanel(
+      shooter.card,
+      nextLastPanels[shooter.card.characterKey],
+      rng
+    );
+    if (shooterPanel) nextLastPanels[shooter.card.characterKey] = shooterPanel;
+  }
+
+  const paInfo = getPaShotInfo(shooter.pitchX, shooter.pitchY);
+  const allActorsInChain = [...existingSteps.map((s) => s.actor), shooter];
+  const synergy = findComboSynergy(allActorsInChain.map((a) => a.card.characterKey));
+  const synergyBonus = synergy ? synergy.bonusPct : 0;
+  const chainBonus = state.activeChain?.chainBonusPct ?? 0;
+
+  const baseShotPower = chosenUlt
+    ? computeUltActionPower(shooter, chosenUlt)
+    : Math.round(
+        shooter.computed.baseAttackPower *
+          shooter.computed.affinityMultiplier *
+          NORMAL_LEAD_MULT
+      );
+
+  // Combine chain bonus + synergy + dribble/counter + Flow, THEN apply PA distance + ST Inside-PA ×2.0!
+  const totalBonus =
+    1 + chainBonus + synergyBonus + state.dribbleBonusPct + state.counterBonusPct;
+  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+  const strikerPaMult = getStrikerPaShotMult(shooter, paInfo);
+  const homePower = Math.round(
+    baseShotPower *
+      totalBonus *
+      flowMult *
+      paInfo.distanceMult *
+      strikerPaMult *
+      (0.94 + rng() * 0.12)
+  );
+
+  // Rival Defender/GK counter
+  const { stopper, defenseUlt: rivalDefenseUlt } = pickAwayShotStopper(
+    state.awayActors,
+    nextUsedUltKeys,
+    state.round
+  );
+
+  const totalUltsInPlay = existingSteps.length + (chosenUlt ? 1 : 0);
+  let awayUsedDefenseUlt: CharacterUlt | null = null;
+  if (totalUltsInPlay > 0 && rivalDefenseUlt) {
+    awayUsedDefenseUlt = rivalDefenseUlt;
+    nextUsedUltKeys.push(
+      makeUltUsageKey("AWAY", stopper.slotIndex, rivalDefenseUlt.id)
+    );
+  }
+
+  const rawStopperDef = awayUsedDefenseUlt
+    ? computeUltActionPower(stopper, awayUsedDefenseUlt)
+    : Math.round(
+        stopper.computed.baseDefensePower *
+          stopper.computed.affinityMultiplier *
+          0.95
+      );
+  const balancedAwayDef =
+    stopper.card.bestPosition === "GK"
+      ? Math.round(rawStopperDef * 0.62)
+      : rawStopperDef;
+  const awayPower = Math.round(balancedAwayDef * (0.9 + rng() * 0.16));
+
+  // Hard PA rule: from OWN_HALF (x < 50), nearly impossible unless overwhelming 3x power gap!
+  const scored =
+    paInfo.zone === "OWN_HALF"
+      ? homePower >= awayPower * 1.35
+      : homePower >= awayPower;
+
+  const isSuperGoal =
+    scored &&
+    (totalUltsInPlay >= 2 ||
+      flowUsed ||
+      Boolean(synergy) ||
+      homePower >= Math.round(awayPower * SUPER_GOAL_RATIO));
+
+  let ultVsClash: UltVsClashData | null = null;
+  if (totalUltsInPlay > 0 && awayUsedDefenseUlt) {
+    const awayPanel = pickRandomUltPanel(stopper.card, undefined, rng);
+    const leadUltName = chosenUlt
+      ? totalUltsInPlay > 1
+        ? `${totalUltsInPlay}× CHAIN: ${chosenUlt.name}`
+        : chosenUlt.name
+      : `${existingSteps.length}× CHAIN SHOT`;
+    ultVsClash = {
+      clashType: "SHOOT_VS_DEFENSE",
+      winner: scored ? "HOME" : "AWAY",
+      homeSide: {
+        actor: shooter,
+        ultName: leadUltName,
+        ultCategory: "SHOOT",
+        impactWord: chosenUlt?.impactWord ?? "CHAIN SHOT!!",
+        power: homePower,
+        panelImage: shooterPanel || existingSteps[existingSteps.length - 1]?.panelImage || "",
+        chainNames: allActorsInChain.map((a) => a.card.shortName),
+      },
+      awaySide: {
+        actor: stopper,
+        ultName: awayUsedDefenseUlt.name,
+        ultCategory: "DEFENSE",
+        impactWord: awayUsedDefenseUlt.impactWord,
+        power: awayPower,
+        panelImage: awayPanel,
+      },
+    };
+  }
+
+  const participants: ActionParticipant[] = [
+    ...existingSteps.map((s) => ({
+      actor: s.actor,
+      isLead: false,
+      isScorer: false,
+      hasMatchingUlt: true,
+      usedUlt: true,
+      ultStatus: "ULT" as const,
+      actionName: s.ult.name,
+      ultCategory: s.ult.category,
+      contribution: s.power,
+      panelImage: s.panelImage,
+    })),
+    {
+      actor: shooter,
+      isLead: true,
+      isScorer: true,
+      hasMatchingUlt: Boolean(chosenUlt),
+      usedUlt: Boolean(chosenUlt),
+      ultStatus: chosenUlt ? "ULT" : "NO_ULT",
+      actionName: chosenUlt ? chosenUlt.name : "Normal Shot",
+      ultCategory: chosenUlt?.category,
+      contribution: homePower,
+      panelImage: shooterPanel,
+    },
+  ];
+  const ultParticipants = participants.filter((p) => p.usedUlt);
+
+  const nextGoalEvents = [...state.goalEvents];
+  let nextHomeScore = state.homeScore;
+  if (scored) {
+    nextHomeScore += 1;
+    nextGoalEvents.push({
+      side: "HOME",
+      minute: clock.eventMinute,
+      addedMinute: clock.eventAddedMinute,
+      half: clock.nextHalf,
+      scorerName: shooter.card.name,
+      scorerShortName: shooter.card.shortName,
+      cardId: shooter.card.id,
+      actionName: chosenUlt ? chosenUlt.name : "Normal Shot",
+      shotTier: isSuperGoal ? "SUPER_GOAL" : "GOAL",
+    });
+  }
+
+  const outcome: ClashOutcome = scored
+    ? "HOME_GOAL"
+    : homePower >= Math.round(awayPower * 0.85)
+    ? "HOME_CLOSE_MISS"
+    : "HOME_SAVED";
+
+  const chainLabel =
+    totalUltsInPlay >= 2 ? `${totalUltsInPlay}× ULT CHAIN ` : "";
+  const timeStamp = formatMatchMinute(clock.eventMinute, clock.eventAddedMinute);
+  const headline = scored
+    ? isSuperGoal
+      ? `${chainLabel}SUPER GOAL ${timeStamp}!! ${shooter.card.shortName}`
+      : `${chainLabel}GOAL ${timeStamp}!! ${shooter.card.shortName}`
+    : !paInfo.isNearPa
+    ? `TOO FAR FROM PA!! SAVED BY ${stopper.card.shortName}`
+    : `SAVED BY ${stopper.card.shortName}!!`;
+
+  const subline = scored
+    ? `${allActorsInChain.map((a) => a.card.shortName).join(" → ")} (${paInfo.label}, ${homePower} vs ${awayPower})`
+    : `${paInfo.label} (${Math.round(paInfo.distanceMult * 100)}% range) — ${stopper.card.shortName} stopped ${shooter.card.shortName} (${homePower} vs ${awayPower})`;
+
+  const resolution: RoundResolution = {
+    round: state.round,
+    actionType: chosenUlt ? "SHOOT_ULT" : "SHOT_COMBO",
+    phase: "ATTACK",
+    outcome,
+    shotTier: scored ? (isSuperGoal ? "SUPER_GOAL" : "GOAL") : "BLOCKED",
+    matchMinute: clock.eventMinute,
+    matchAddedMinute: clock.eventAddedMinute,
+    minutesElapsed,
+    ultPanelImage: shooterPanel || ultParticipants[ultParticipants.length - 1]?.panelImage || "",
+    participants,
+    ultParticipants,
+    shouldShowCutIn: ultParticipants.length > 0,
+    ultVsClash,
+    scorerName: scored ? shooter.card.name : null,
+    scorerShortName: scored ? shooter.card.shortName : null,
+    synergyTitle: synergy?.title ?? null,
+    synergyPlayline: synergy?.playline ?? null,
+    ballRecovered: null,
+    homeActor: shooter,
+    awayActor: stopper,
+    homePower,
+    awayPower,
+    usedFlow: flowUsed,
+    headline,
+    subline,
+    ballStartX: shooter.pitchX,
+    ballStartY: shooter.pitchY,
+    ballEndX: scored ? 97 : 91,
+    ballEndY: scored ? 46 + Math.round((rng() - 0.5) * 14) : 50,
+  };
+
+  const scoredHomeActors = state.homeActors.map((a) =>
+    a.slotIndex === shooter.slotIndex && scored
+      ? { ...a, goalsScored: a.goalsScored + 1 }
+      : a
+  );
+  const nextAwayWithSaves = state.awayActors.map((a) =>
+    a.slotIndex === stopper.slotIndex && !scored
+      ? { ...a, savesMade: a.savesMade + 1 }
+      : a
+  );
+
+  // If Home's shot was BLOCKED/SAVED:
+  // - If Rival GK made the save -> Rival GK catches & holds the ball in their box (starts build-up from GK)!
+  // - If an outfield defender blocked it -> distance-weighted loose-ball rebound!
+  if (!scored) {
+    const gkHeldBall = stopper.role === "GK";
+    const loose = gkHeldBall
+      ? { side: "AWAY" as const, actor: stopper, distance: 0 }
+      : pickLooseBallRecipient(
+          scoredHomeActors,
+          nextAwayWithSaves,
+          90,
+          50,
+          rng,
+          0.58
+        );
+    const reboundToHome = loose.side === "HOME";
+    const nextPhaseAfterBlock: MatchPhase = reboundToHome ? "ATTACK" : "DEFENSE";
+    const movedOnBlock = advancePitchMovement(
+      scoredHomeActors,
+      nextAwayWithSaves,
+      reboundToHome ? "HOME" : "AWAY",
+      loose.actor.pitchX,
+      loose.actor.pitchY,
+      loose.actor.slotIndex
+    );
+    const nextHomeSynced = syncActorCooldownFlags(
+      movedOnBlock.homeActors,
+      nextUsedUltKeys,
+      nextPhaseAfterBlock
+    );
+    const nextAwaySynced = syncActorCooldownFlags(
+      movedOnBlock.awayActors,
+      nextUsedUltKeys,
+      reboundToHome ? "DEFENSE" : "ATTACK"
+    );
+
+    const reboundResolution: RoundResolution = {
+      ...resolution,
+      ballRecovered: reboundToHome,
+      subline: gkHeldBall
+        ? `${resolution.subline} · GK ${stopper.card.shortName} holds the ball in the box!`
+        : `${resolution.subline} · Loose ball recovered by ${loose.actor.card.shortName} (${
+            reboundToHome ? "REBOUND ATTACK!" : "Rival starts counter!"
+          })`,
+      ballEndX: loose.actor.pitchX,
+      ballEndY: loose.actor.pitchY,
+    };
+
+    const reboundAwayCarrier = reboundToHome
+      ? getKickoffCarrierSlot(nextAwaySynced)
+      : loose.actor.slotIndex;
+    const nextThreatAfterBlock =
+      !clock.isFinished && !clock.enterHalftime && !reboundToHome
+        ? pickAwayThreat(
+            nextAwaySynced,
+            nextHomeSynced,
+            reboundAwayCarrier,
+            0,
+            nextUsedUltKeys,
+            state.round + 1,
+            rng,
+            []
+          )
+        : null;
+
+    return {
+      ...state,
+      homeActors: nextHomeSynced,
+      awayActors: nextAwaySynced,
+      round: state.round + 1,
+      minute: clock.nextMinute,
+      half: clock.nextHalf,
+      inAddedTime: clock.inAddedTime,
+      addedTimeMinutes: clock.addedTimeMinutes,
+      addedTimeElapsed: clock.addedTimeElapsed,
+      addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+      usedUltKeysThisHalf: nextUsedUltKeys,
+      ultsUsedThisHalf: nextUltsUsedCount,
+      activeChain: null,
+      isHalftime: clock.enterHalftime,
+      phase: nextPhaseAfterBlock,
+      homeScore: nextHomeScore,
+      flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 14, 0, 100),
+      counterBonusPct: 0,
+      dribbleBonusPct: 0,
+      ballCarrierSlot: reboundToHome
+        ? loose.actor.slotIndex
+        : getKickoffCarrierSlot(nextHomeSynced),
+      awayBallCarrierSlot: reboundAwayCarrier,
+      awayBuildUpBonusPct: 0,
+      exhaustedDefendersThisPossession: [],
+      lastPanels: nextLastPanels,
+      incomingThreat: nextThreatAfterBlock,
+      goalEvents: nextGoalEvents,
+      ballX: loose.actor.pitchX,
+      ballY: loose.actor.pitchY,
+      lastResolution: reboundResolution,
+      history: [...state.history, reboundResolution],
+      isFinished: clock.isFinished,
+    };
+  }
+
+  // Goal scored -> Rival kicks off at center (50, 50)
+  const nextAwayStartSlot = getKickoffCarrierSlot(nextAwayWithSaves);
+  const reset = resetPitchPositions(
+    syncActorCooldownFlags(scoredHomeActors, nextUsedUltKeys, "DEFENSE"),
+    syncActorCooldownFlags(nextAwayWithSaves, nextUsedUltKeys, "ATTACK"),
+    state.homeFormation,
+    state.awayFormation,
+    "DEFENSE",
+    getKickoffCarrierSlot(scoredHomeActors),
+    true,
+    nextAwayStartSlot
+  );
+
+  const nextThreat =
+    !clock.isFinished && !clock.enterHalftime
+      ? pickAwayThreat(
+          reset.awayActors,
+          reset.homeActors,
+          reset.awayCarrierSlot,
+          0,
+          nextUsedUltKeys,
+          state.round + 1,
+          rng,
+          []
+        )
+      : null;
+
+  return {
+    ...state,
+    homeActors: reset.homeActors,
+    awayActors: reset.awayActors,
+    round: state.round + 1,
+    minute: clock.nextMinute,
+    half: clock.nextHalf,
+    inAddedTime: clock.inAddedTime,
+    addedTimeMinutes: clock.addedTimeMinutes,
+    addedTimeElapsed: clock.addedTimeElapsed,
+    addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+    usedUltKeysThisHalf: nextUsedUltKeys,
+    ultsUsedThisHalf: nextUltsUsedCount,
+    activeChain: null,
+    isHalftime: clock.enterHalftime,
+    phase: "DEFENSE",
+    homeScore: nextHomeScore,
+    flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 26, 0, 100),
+    counterBonusPct: 0,
+    dribbleBonusPct: 0,
+    ballCarrierSlot: getKickoffCarrierSlot(reset.homeActors),
+    awayBallCarrierSlot: reset.awayCarrierSlot,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    lastPanels: nextLastPanels,
+    incomingThreat: nextThreat,
+    goalEvents: nextGoalEvents,
+    ballX: reset.ballX,
+    ballY: reset.ballY,
+    lastResolution: resolution,
+    history: [...state.history, resolution],
+    isFinished: clock.isFinished,
+  };
+}
+
+/** Ends an active Pass/Dribble Ult chain cleanly while keeping possession at the new carrier. */
+export function endAttackChain(state: MatchState): MatchState {
+  if (!state.activeChain) return state;
+  return { ...state, activeChain: null };
+}
+
+// ============================================================================
+// TACTICAL DEFENSE (1..3 DEFENDERS + ONCE-PER-HALF DEFENSE ULT + ULT vs ULT!)
+// ============================================================================
+
+export function resolveTacticalDefense(
+  state: MatchState,
+  selectedSlotsInput: number | number[],
+  chosenUltId: string | null = null,
+  flowArmed = false,
+  rng: () => number = Math.random
+): MatchState {
+  if (state.isFinished || state.isHalftime || state.phase !== "DEFENSE") {
+    return state;
+  }
+
+  const slots = Array.isArray(selectedSlotsInput)
+    ? selectedSlotsInput
+    : [selectedSlotsInput];
+  const exhaustedSet = new Set(state.exhaustedDefendersThisPossession);
+  const allExhausted = exhaustedSet.size >= state.homeActors.length;
+  const uniqueSlots = Array.from(new Set(slots))
+    .filter(
+      (s) => Boolean(state.homeActors[s]) && (allExhausted || !exhaustedSet.has(s))
+    )
+    .slice(0, MAX_COMBO_SIZE);
+  if (uniqueSlots.length === 0) return state;
+
+  const threat =
+    state.incomingThreat ??
+    pickAwayThreat(
+      state.awayActors,
+      state.homeActors,
+      state.awayBallCarrierSlot,
+      state.awayBuildUpBonusPct,
+      state.usedUltKeysThisHalf,
+      state.round,
+      rng,
+      state.exhaustedDefendersThisPossession
+    );
+  const awayActor = state.awayActors[threat.awayActorSlot] ?? state.awayActors[9];
+
+  // Nearby Home defenders press with +20% / +10% bonus; far-away players take -24%!
+  const proxMap = evaluateHomeDefenderProximity(
+    state.homeActors,
+    awayActor.pitchX,
+    awayActor.pitchY,
+    threat.intent,
+    threat.targetX,
+    threat.targetY
+  );
+
+  const minutesElapsed = threat.timeCost;
+
+  const flowUsed = Boolean(flowArmed && state.flowGauge >= 100);
+  const nextUsedUltKeys = [...state.usedUltKeysThisHalf];
+  const nextLastPanels = { ...state.lastPanels };
+  let nextUltsUsedCount = state.ultsUsedThisHalf;
+
+  // Mark rival's incoming Ult used this half if they fired one
+  if (threat.ultId) {
+    nextUsedUltKeys.push(
+      makeUltUsageKey("AWAY", awayActor.slotIndex, threat.ultId)
+    );
+  }
+
+  const participants: ActionParticipant[] = [];
+  let sumHomeDef = 0;
+
+  uniqueSlots.forEach((slotIdx, idx) => {
+    const actor = state.homeActors[slotIdx];
+    const isLead = idx === 0;
+    const proxMult = proxMap[slotIdx]?.proximityMult ?? 1.0;
+    const availDefUlts = getAvailableUltsForActor(state, actor, ["DEFENSE"]);
+    let firedUlt: CharacterUlt | null = null;
+    if (availDefUlts.length > 0) {
+      firedUlt =
+        isLead && chosenUltId
+          ? availDefUlts.find((u) => u.id === chosenUltId) ?? availDefUlts[0]
+          : availDefUlts[0];
+    }
+
+    let panelImage = "";
+    if (firedUlt) {
+      nextUsedUltKeys.push(makeUltUsageKey("HOME", actor.slotIndex, firedUlt.id));
+      nextUltsUsedCount += 1;
+      panelImage = pickRandomUltPanel(
+        actor.card,
+        nextLastPanels[actor.card.characterKey],
+        rng
+      );
+      if (panelImage) nextLastPanels[actor.card.characterKey] = panelImage;
+    }
+
+    // Sum every defender's individual stat, then apply multi-defender scaling (1->1.0, 2->0.75, 3->0.55)!
+    const baseDef =
+      actor.computed.baseDefensePower * actor.computed.affinityMultiplier;
+    const indivPower = firedUlt
+      ? Math.round(computeUltActionPower(actor, firedUlt) * proxMult)
+      : Math.round(baseDef * proxMult * NORMAL_LEAD_MULT);
+
+    sumHomeDef += indivPower;
+    const hasAnyDef = actor.card.ults.some((u) => u.category === "DEFENSE");
+    participants.push({
+      actor,
+      isLead,
+      isScorer: false,
+      hasMatchingUlt: hasAnyDef,
+      usedUlt: Boolean(firedUlt),
+      ultStatus: firedUlt ? "ULT" : hasAnyDef ? "USED_HALF" : "NO_ULT",
+      actionName: firedUlt
+        ? firedUlt.name
+        : threat.intent === "PASS"
+        ? "Intercept Press"
+        : threat.intent === "DRIBBLE"
+        ? "Standing Tackle"
+        : "Normal Block",
+      ultCategory: firedUlt?.category,
+      contribution: indivPower,
+      panelImage,
+    });
+  });
+
+  const ultParticipants = participants.filter((p) => p.usedUlt);
+  const nonUltDefenderSlots = participants
+    .filter((p) => !p.usedUlt)
+    .map((p) => p.actor.slotIndex);
+  const synergy = findComboSynergy(participants.map((p) => p.actor.card.characterKey));
+  const synergyBonus = synergy ? synergy.bonusPct : 0;
+  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+  const defenseComboMult = getDefenseComboMultiplier(uniqueSlots.length);
+  // PC Pass Ult / Dribble Ult suppresses non-Ult defense!
+  const suppressMult =
+    threat.suppressesDefense && ultParticipants.length === 0
+      ? RIVAL_SUPPRESS_NON_ULT_MULT
+      : 1.0;
+
+  const homePower = Math.round(
+    sumHomeDef *
+      defenseComboMult *
+      suppressMult *
+      (1 + synergyBonus) *
+      flowMult *
+      (0.94 + rng() * 0.12)
+  );
+  const awayPower = Math.round(threat.threatAttackPower * (0.9 + rng() * 0.16));
+  const leadHome = participants[0].actor;
+
+  // =========================================================================
+  // BRANCH A: RIVAL BUILD-UP (PASS OR DRIBBLE TOWARD HOME'S PENALTY AREA!)
+  // =========================================================================
+  if (threat.intent === "PASS" || threat.intent === "DRIBBLE") {
+    const isPass = threat.intent === "PASS";
+    const intercepted = homePower >= awayPower;
+    // If Rival completes their Pass/Dribble, their attack is still alive -> let the last attack play out!
+    const clock = advanceClock(state, minutesElapsed, !intercepted, rng);
+
+    let ultVsClash: UltVsClashData | null = null;
+    if (ultParticipants.length > 0 && threat.ultId) {
+      const leadDef = ultParticipants[0];
+      ultVsClash = {
+        clashType: isPass ? "PASS_VS_DEFENSE" : "DRIBBLE_VS_DEFENSE",
+        winner: intercepted ? "HOME" : "AWAY",
+        homeSide: {
+          actor: leadDef.actor,
+          ultName: leadDef.actionName,
+          ultCategory: "DEFENSE",
+          impactWord: isPass ? "INTERCEPT!!" : "SHUTDOWN!!",
+          power: homePower,
+          panelImage: leadDef.panelImage,
+          chainNames: ultParticipants.map((p) => p.actor.card.shortName),
+        },
+        awaySide: {
+          actor: awayActor,
+          ultName: threat.ultName,
+          ultCategory: threat.ultCategory,
+          impactWord: isPass ? "THREAD PASS!!" : "BREAKTHROUGH!!",
+          power: awayPower,
+          panelImage: threat.ultPanelImage,
+        },
+      };
+    }
+
+    const rivalUltShowcase: RivalUltShowcaseData | null =
+      !ultVsClash && Boolean(threat.ultId)
+        ? {
+            actor: awayActor,
+            ultName: threat.ultName,
+            ultCategory: threat.ultCategory,
+            power: awayPower,
+            panelImage:
+              threat.ultPanelImage ||
+              pickRandomUltPanel(awayActor.card, undefined, rng),
+            scored: false,
+            isUlt: true,
+          }
+        : null;
+
+    if (intercepted) {
+      // Nearby Home defender stole the ball! Flip to Home ATTACK with counter bonus!
+      const nextCarrier =
+        leadHome.role === "GK"
+          ? getKickoffCarrierSlot(state.homeActors)
+          : leadHome.slotIndex;
+      const updatedHome = state.homeActors.map((a) =>
+        a.slotIndex === leadHome.slotIndex
+          ? { ...a, savesMade: a.savesMade + 1 }
+          : a
+      );
+
+      const reset = resetPitchPositions(
+        syncActorCooldownFlags(updatedHome, nextUsedUltKeys, "ATTACK"),
+        syncActorCooldownFlags(state.awayActors, nextUsedUltKeys, "DEFENSE"),
+        state.homeFormation,
+        state.awayFormation,
+        "ATTACK",
+        nextCarrier,
+        false
+      );
+
+      const shotTier: UltShotTier =
+        ultParticipants.length > 0 ? "STEAL" : "NORMAL_BLOCK";
+
+      const resolution: RoundResolution = {
+        round: state.round,
+        actionType: "DEFENSE",
+        phase: "DEFENSE",
+        outcome: "HOME_DEFENSE_SAVE",
+        shotTier,
+        matchMinute: clock.eventMinute,
+        matchAddedMinute: clock.eventAddedMinute,
+        minutesElapsed,
+        ultPanelImage: ultParticipants[0]?.panelImage ?? "",
+        participants,
+        ultParticipants,
+        shouldShowCutIn: ultParticipants.length > 0,
+        ultVsClash,
+        rivalUltShowcase,
+        scorerName: null,
+        scorerShortName: null,
+        synergyTitle: synergy?.title ?? null,
+        synergyPlayline: synergy?.playline ?? null,
+        ballRecovered: true,
+        homeActor: leadHome,
+        awayActor,
+        homePower,
+        awayPower,
+        usedFlow: flowUsed,
+        headline: isPass
+          ? `PASS INTERCEPTED!! ${leadHome.card.shortName} STEALS IT!`
+          : `TACKLE STEAL!! ${leadHome.card.shortName} STOPS ${awayActor.card.shortName}!`,
+        subline: `Nearby defender ${leadHome.card.shortName} broke up ${threat.ultName} (${homePower} vs ${awayPower}) — Counter-attack!`,
+        ballStartX: awayActor.pitchX,
+        ballStartY: awayActor.pitchY,
+        ballEndX: leadHome.pitchX,
+        ballEndY: leadHome.pitchY,
+      };
+
+      return {
+        ...state,
+        homeActors: reset.homeActors,
+        awayActors: reset.awayActors,
+        round: state.round + 1,
+        minute: clock.nextMinute,
+        half: clock.nextHalf,
+        inAddedTime: clock.inAddedTime,
+        addedTimeMinutes: clock.addedTimeMinutes,
+        addedTimeElapsed: clock.addedTimeElapsed,
+        addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+        usedUltKeysThisHalf: nextUsedUltKeys,
+        ultsUsedThisHalf: nextUltsUsedCount,
+        activeChain: null,
+        isHalftime: clock.enterHalftime,
+        phase: "ATTACK",
+        flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 18, 0, 100),
+        counterBonusPct: 0.12,
+        dribbleBonusPct: 0,
+        ballCarrierSlot: nextCarrier,
+        awayBallCarrierSlot: getKickoffCarrierSlot(reset.awayActors),
+        awayBuildUpBonusPct: 0,
+        exhaustedDefendersThisPossession: [],
+        lastPanels: nextLastPanels,
+        incomingThreat: null,
+        ballX: reset.ballX,
+        ballY: reset.ballY,
+        lastResolution: resolution,
+        history: [...state.history, resolution],
+        isFinished: clock.isFinished,
+      };
+    }
+
+    // Rival completed the PASS or DRIBBLE closer to Home's PA!
+    const nextAwayCarrier =
+      isPass && threat.targetSlot !== null
+        ? threat.targetSlot
+        : awayActor.slotIndex;
+
+    let ballEndX: number;
+    let ballEndY: number;
+
+    const advancedAwayActors = state.awayActors.map((a) => {
+      if (isPass && a.slotIndex === nextAwayCarrier) {
+        // Receiver pushes closer to/into Home's PA (x <= 18 is Inside PA!)
+        const push = threat.ultId ? 9 : 6;
+        const nx = clamp(a.pitchX - push, 11, 82);
+        return { ...a, pitchX: nx };
+      }
+      if (!isPass && a.slotIndex === awayActor.slotIndex) {
+        return { ...a, pitchX: threat.targetX, pitchY: threat.targetY };
+      }
+      return a;
+    });
+
+    const newCarrier = advancedAwayActors[nextAwayCarrier] ?? awayActor;
+    ballEndX = newCarrier.pitchX;
+    ballEndY = newCarrier.pitchY;
+
+    // Living pitch: Rival attackers push forward into shooting spots near Home's PA,
+    // while nearby Home defenders actively sprint toward the ball to press & steal!
+    const moved = advancePitchMovement(
+      state.homeActors,
+      advancedAwayActors,
+      "AWAY",
+      ballEndX,
+      ballEndY,
+      nextAwayCarrier
+    );
+
+    const nextBuildUp = Math.min(
+      0.38,
+      state.awayBuildUpBonusPct + (threat.ultId ? 0.18 : 0.1)
+    );
+    const nextHomeSynced = syncActorCooldownFlags(
+      moved.homeActors,
+      nextUsedUltKeys,
+      "DEFENSE"
+    );
+    const nextAwaySynced = syncActorCooldownFlags(
+      moved.awayActors,
+      nextUsedUltKeys,
+      "ATTACK"
+    );
+
+    // Non-Ult defenders used during this Rival attack cannot defend again until score or block!
+    const combinedExhausted = Array.from(
+      new Set([...state.exhaustedDefendersThisPossession, ...nonUltDefenderSlots])
+    );
+    const nextExhaustedDefenders =
+      combinedExhausted.length >= nextHomeSynced.length ? [] : combinedExhausted;
+
+    const nextThreat =
+      !clock.isFinished && !clock.enterHalftime
+        ? pickAwayThreat(
+            nextAwaySynced,
+            nextHomeSynced,
+            nextAwayCarrier,
+            nextBuildUp,
+            nextUsedUltKeys,
+            state.round + 1,
+            rng,
+            nextExhaustedDefenders
+          )
+        : null;
+
+    const newPaInfo = getAwayPaShotInfo(ballEndX, ballEndY);
+    const resolution: RoundResolution = {
+      round: state.round,
+      actionType: "DEFENSE",
+      phase: "DEFENSE",
+      outcome: isPass ? "RIVAL_PASS" : "RIVAL_DRIBBLE",
+      shotTier: "NORMAL_BLOCK",
+      matchMinute: clock.eventMinute,
+      matchAddedMinute: clock.eventAddedMinute,
+      minutesElapsed,
+      ultPanelImage: ultParticipants[0]?.panelImage ?? "",
+      participants,
+      ultParticipants,
+      shouldShowCutIn: ultParticipants.length > 0,
+      ultVsClash,
+      rivalUltShowcase,
+      scorerName: null,
+      scorerShortName: null,
+      synergyTitle: synergy?.title ?? null,
+      synergyPlayline: synergy?.playline ?? null,
+      ballRecovered: false,
+      homeActor: leadHome,
+      awayActor,
+      homePower,
+      awayPower,
+      usedFlow: flowUsed,
+      headline: isPass
+        ? `RIVAL PASS → ${newCarrier.card.shortName} (${newPaInfo.isNearPa ? "IN PA RANGE!!" : "ADVANCING"})`
+        : `RIVAL DRIBBLE!! ${awayActor.card.shortName} PUSHES TO ${newPaInfo.isNearPa ? "YOUR PA!!" : "MIDFIELD"}`,
+      subline: isPass
+        ? `${awayActor.card.shortName} ${
+            threat.suppressesDefense && ultParticipants.length === 0
+              ? "SUPPRESSED your defense"
+              : `beat ${leadHome.card.shortName}'s press`
+          } (${awayPower} vs ${homePower}) — ${newCarrier.card.shortName} now at ${newPaInfo.label}!`
+        : `${awayActor.card.shortName} ${
+            threat.suppressesDefense && ultParticipants.length === 0
+              ? "SUPPRESSED your defense"
+              : `dribbled past ${leadHome.card.shortName}`
+          } (${awayPower} vs ${homePower}) — ${newPaInfo.label}!`,
+      ballStartX: awayActor.pitchX,
+      ballStartY: awayActor.pitchY,
+      ballEndX,
+      ballEndY,
+    };
+
+    return {
+      ...state,
+      homeActors: nextHomeSynced,
+      awayActors: nextAwaySynced,
+      round: state.round + 1,
+      minute: clock.nextMinute,
+      half: clock.nextHalf,
+      inAddedTime: clock.inAddedTime,
+      addedTimeMinutes: clock.addedTimeMinutes,
+      addedTimeElapsed: clock.addedTimeElapsed,
+      addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+      usedUltKeysThisHalf: nextUsedUltKeys,
+      ultsUsedThisHalf: nextUltsUsedCount,
+      activeChain: null,
+      isHalftime: clock.enterHalftime,
+      phase: "DEFENSE",
+      flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 10, 0, 100),
+      counterBonusPct: 0,
+      dribbleBonusPct: 0,
+      awayBallCarrierSlot: nextAwayCarrier,
+      awayBuildUpBonusPct: nextBuildUp,
+      exhaustedDefendersThisPossession: nextExhaustedDefenders,
+      lastPanels: nextLastPanels,
+      incomingThreat: nextThreat,
+      ballX: ballEndX,
+      ballY: ballEndY,
+      lastResolution: resolution,
+      history: [...state.history, resolution],
+      isFinished: clock.isFinished,
+    };
+  }
+
+  // =========================================================================
+  // BRANCH B: RIVAL SHOT (INSIDE / EDGE OF HOME PA!)
+  // =========================================================================
+  const saved = homePower >= awayPower;
+  const clock = advanceClock(state, minutesElapsed, false, rng);
+
+  let ultVsClash: UltVsClashData | null = null;
+  if (ultParticipants.length > 0 && threat.ultId) {
+    const leadDef = ultParticipants[0];
+    ultVsClash = {
+      clashType: "DEFENSE_VS_SHOOT",
+      winner: saved ? "HOME" : "AWAY",
+      homeSide: {
+        actor: leadDef.actor,
+        ultName: leadDef.actionName,
+        ultCategory: "DEFENSE",
+        impactWord: "LOCKDOWN!!",
+        power: homePower,
+        panelImage: leadDef.panelImage,
+        chainNames: ultParticipants.map((p) => p.actor.card.shortName),
+      },
+      awaySide: {
+        actor: awayActor,
+        ultName: threat.ultName,
+        ultCategory: threat.ultCategory,
+        impactWord: "STRIKE!!",
+        power: awayPower,
+        panelImage: threat.ultPanelImage,
+      },
+    };
+  }
+
+  let shotTier: UltShotTier;
+  let ballRecovered: boolean;
+  let looseRecipient: LooseBallRecipient | null = null;
+  let nextAwayScore = state.awayScore;
+  const nextGoalEvents = [...state.goalEvents];
+
+  const gkParticipant = participants.find((p) => p.actor.role === "GK") ?? null;
+  const gkBlocked = saved && Boolean(gkParticipant);
+
+  const blockX = gkParticipant
+    ? gkParticipant.actor.pitchX
+    : Math.max(8, leadHome.pitchX);
+  const blockY = gkParticipant ? gkParticipant.actor.pitchY : leadHome.pitchY;
+
+  if (saved) {
+    const isSteal =
+      ultParticipants.length > 0 &&
+      (flowUsed || homePower >= Math.round(awayPower * STEAL_RATIO));
+    const isSuperClear = ultParticipants.length > 0 && !isSteal;
+    if (gkBlocked && gkParticipant) {
+      // Goalkeeper catches & holds the ball in goal — does NOT teleport it straight to the front!
+      shotTier = isSteal
+        ? "STEAL"
+        : isSuperClear
+        ? "SUPER_CLEAR"
+        : "NORMAL_BLOCK";
+      looseRecipient = {
+        side: "HOME",
+        actor: gkParticipant.actor,
+        distance: 0,
+      };
+      ballRecovered = true;
+    } else if (isSteal) {
+      shotTier = "STEAL";
+      ballRecovered = true;
+    } else if (isSuperClear) {
+      shotTier = "SUPER_CLEAR";
+      looseRecipient = pickLooseBallRecipient(
+        state.homeActors,
+        state.awayActors,
+        blockX,
+        blockY,
+        rng,
+        1.5
+      );
+      ballRecovered = looseRecipient.side === "HOME";
+    } else {
+      shotTier = "NORMAL_BLOCK";
+      looseRecipient = pickLooseBallRecipient(
+        state.homeActors,
+        state.awayActors,
+        blockX,
+        blockY,
+        rng,
+        1.15
+      );
+      ballRecovered = looseRecipient.side === "HOME";
+    }
+  } else {
+    shotTier = "CONCEDED";
+    ballRecovered = true; // Kickoff from center after conceding!
+    nextAwayScore += 1;
+    nextGoalEvents.push({
+      side: "AWAY",
+      minute: clock.eventMinute,
+      addedMinute: clock.eventAddedMinute,
+      half: clock.nextHalf,
+      scorerName: awayActor.card.name,
+      scorerShortName: awayActor.card.shortName,
+      cardId: awayActor.card.id,
+      actionName: threat.ultName,
+      shotTier: "CONCEDED",
+    });
+  }
+
+  const nextPhase: MatchPhase = ballRecovered ? "ATTACK" : "DEFENSE";
+  const nextCarrier = !saved
+    ? getKickoffCarrierSlot(state.homeActors)
+    : gkBlocked && gkParticipant
+    ? gkParticipant.actor.slotIndex
+    : looseRecipient && looseRecipient.side === "HOME"
+    ? looseRecipient.actor.slotIndex
+    : leadHome.slotIndex;
+
+  const updatedHome = state.homeActors.map((a) =>
+    a.slotIndex === leadHome.slotIndex && saved
+      ? { ...a, savesMade: a.savesMade + 1 }
+      : a
+  );
+  const updatedAway = state.awayActors.map((a) =>
+    a.slotIndex === awayActor.slotIndex && !saved
+      ? { ...a, goalsScored: a.goalsScored + 1 }
+      : a
+  );
+
+  let nextHomeActors: MatchActor[];
+  let nextAwayActors: MatchActor[];
+  let nextBallX: number;
+  let nextBallY: number;
+  let nextAwayCarrier: number;
+
+  if (!saved) {
+    // Rival scored -> Kickoff at center (50, 50) for Home!
+    const reset = resetPitchPositions(
+      syncActorCooldownFlags(updatedHome, nextUsedUltKeys, "ATTACK"),
+      syncActorCooldownFlags(updatedAway, nextUsedUltKeys, "DEFENSE"),
+      state.homeFormation,
+      state.awayFormation,
+      "ATTACK",
+      nextCarrier,
+      true
+    );
+    nextHomeActors = reset.homeActors;
+    nextAwayActors = reset.awayActors;
+    nextBallX = reset.ballX;
+    nextBallY = reset.ballY;
+    nextAwayCarrier = reset.awayCarrierSlot;
+  } else if (looseRecipient) {
+    // Block deflection / GK hold -> ball stays at recipient while all 22 players dynamically react!
+    const movedOnSave = advancePitchMovement(
+      updatedHome,
+      updatedAway,
+      looseRecipient.side,
+      looseRecipient.actor.pitchX,
+      looseRecipient.actor.pitchY,
+      looseRecipient.actor.slotIndex
+    );
+    nextHomeActors = syncActorCooldownFlags(
+      movedOnSave.homeActors,
+      nextUsedUltKeys,
+      nextPhase
+    );
+    nextAwayActors = syncActorCooldownFlags(
+      movedOnSave.awayActors,
+      nextUsedUltKeys,
+      nextPhase === "ATTACK" ? "DEFENSE" : "ATTACK"
+    );
+    nextBallX = looseRecipient.actor.pitchX;
+    nextBallY = looseRecipient.actor.pitchY;
+    nextAwayCarrier =
+      looseRecipient.side === "AWAY"
+        ? looseRecipient.actor.slotIndex
+        : getKickoffCarrierSlot(nextAwayActors);
+  } else {
+    // Clean Steal -> Home transitions smoothly into attack!
+    const reset = resetPitchPositions(
+      syncActorCooldownFlags(updatedHome, nextUsedUltKeys, "ATTACK"),
+      syncActorCooldownFlags(updatedAway, nextUsedUltKeys, "DEFENSE"),
+      state.homeFormation,
+      state.awayFormation,
+      "ATTACK",
+      nextCarrier,
+      false
+    );
+    nextHomeActors = reset.homeActors;
+    nextAwayActors = reset.awayActors;
+    nextBallX = reset.ballX;
+    nextBallY = reset.ballY;
+    nextAwayCarrier = reset.awayCarrierSlot;
+  }
+
+  // Block OR Score resets exhausted normal defenders!
+  const nextThreat =
+    !clock.isFinished && !clock.enterHalftime && nextPhase === "DEFENSE"
+      ? pickAwayThreat(
+          nextAwayActors,
+          nextHomeActors,
+          nextAwayCarrier,
+          0,
+          nextUsedUltKeys,
+          state.round + 1,
+          rng,
+          []
+        )
+      : null;
+
+  const rivalTimeStamp = formatMatchMinute(clock.eventMinute, clock.eventAddedMinute);
+  const headline = saved
+    ? shotTier === "STEAL"
+      ? `CLEAN STEAL!! ${leadHome.card.shortName}`
+      : shotTier === "SUPER_CLEAR"
+      ? `SUPER CLEAR!! ${leadHome.card.shortName}`
+      : `BLOCKED BY ${leadHome.card.shortName}!!`
+    : `RIVAL GOAL ${rivalTimeStamp} — ${awayActor.card.shortName}`;
+
+  const subline = saved
+    ? `${leadHome.card.shortName} denied ${threat.ultName} (${homePower} vs ${awayPower})${
+        gkBlocked && gkParticipant
+          ? ` — GK ${gkParticipant.actor.card.shortName} catches & holds the ball in the box!`
+          : looseRecipient
+          ? ` — Deflected ball picked up by ${looseRecipient.actor.card.shortName} (${
+              looseRecipient.side === "HOME" ? "YOUR BALL!" : "Rival rebound!"
+            })`
+          : " — Counter-attack!"
+      }`
+    : `${threat.ultName} from ${threat.paInfo.label} broke through (${awayPower} ATK vs ${homePower} DEF).`;
+
+  const rivalUltShowcase: RivalUltShowcaseData | null =
+    !ultVsClash && (Boolean(threat.ultId) || !saved)
+      ? {
+          actor: awayActor,
+          ultName: threat.ultName,
+          ultCategory: threat.ultCategory,
+          power: awayPower,
+          panelImage:
+            threat.ultPanelImage ||
+            pickRandomUltPanel(awayActor.card, undefined, rng),
+          scored: !saved,
+          isUlt: Boolean(threat.ultId),
+        }
+      : null;
+
+  const resolution: RoundResolution = {
+    round: state.round,
+    actionType: "DEFENSE",
+    phase: "DEFENSE",
+    outcome: saved ? "HOME_DEFENSE_SAVE" : "AWAY_GOAL",
+    shotTier,
+    matchMinute: clock.eventMinute,
+    matchAddedMinute: clock.eventAddedMinute,
+    minutesElapsed,
+    ultPanelImage: ultParticipants[0]?.panelImage ?? "",
+    participants,
+    ultParticipants,
+    shouldShowCutIn: ultParticipants.length > 0,
+    ultVsClash,
+    rivalUltShowcase,
+    scorerName: saved ? null : awayActor.card.name,
+    scorerShortName: saved ? null : awayActor.card.shortName,
+    synergyTitle: synergy?.title ?? null,
+    synergyPlayline: synergy?.playline ?? null,
+    ballRecovered,
+    homeActor: leadHome,
+    awayActor,
+    homePower,
+    awayPower,
+    usedFlow: flowUsed,
+    headline,
+    subline,
+    ballStartX: awayActor.pitchX,
+    ballStartY: awayActor.pitchY,
+    ballEndX: saved
+      ? looseRecipient
+        ? looseRecipient.actor.pitchX
+        : blockX
+      : 4,
+    ballEndY: saved
+      ? looseRecipient
+        ? looseRecipient.actor.pitchY
+        : blockY
+      : 50,
+  };
+
+  return {
+    ...state,
+    homeActors: nextHomeActors,
+    awayActors: nextAwayActors,
+    round: state.round + 1,
+    minute: clock.nextMinute,
+    half: clock.nextHalf,
+    inAddedTime: clock.inAddedTime,
+    addedTimeMinutes: clock.addedTimeMinutes,
+    addedTimeElapsed: clock.addedTimeElapsed,
+    addedTimeJustAnnounced: clock.addedTimeJustAnnounced,
+    usedUltKeysThisHalf: nextUsedUltKeys,
+    ultsUsedThisHalf: nextUltsUsedCount,
+    activeChain: null,
+    isHalftime: clock.enterHalftime,
+    phase: nextPhase,
+    awayScore: nextAwayScore,
+    flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + (saved ? 22 : 16), 0, 100),
+    counterBonusPct: saved && ballRecovered ? 0.12 : 0,
+    dribbleBonusPct: 0,
+    ballCarrierSlot: nextCarrier,
+    awayBallCarrierSlot: nextAwayCarrier,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    lastPanels: nextLastPanels,
+    incomingThreat: nextThreat,
+    goalEvents: nextGoalEvents,
+    ballX: nextBallX,
+    ballY: nextBallY,
+    lastResolution: resolution,
+    history: [...state.history, resolution],
+    isFinished: clock.isFinished,
+  };
+}
+
+// ============================================================================
+// LEGACY COMPATIBILITY WRAPPERS (for Defense multi-select & existing callers)
+// ============================================================================
+
+export function getSelectablePlayers(
+  state: MatchState,
+  _flowArmed: boolean
+): SelectableOption[] {
+  const categories: UltCategory[] =
+    state.phase === "ATTACK" ? ["SHOOT", "PASS", "DRIBBLE"] : ["DEFENSE"];
+
+  const threat = state.phase === "DEFENSE" ? state.incomingThreat : null;
+  const awayCarrier = threat ? state.awayActors[threat.awayActorSlot] : null;
+  const exhaustedSet = new Set(state.exhaustedDefendersThisPossession);
+  const allExhausted = exhaustedSet.size >= state.homeActors.length;
+  const proxMap =
+    threat && awayCarrier
+      ? evaluateHomeDefenderProximity(
+          state.homeActors,
+          awayCarrier.pitchX,
+          awayCarrier.pitchY,
+          threat.intent,
+          threat.targetX,
+          threat.targetY
+        )
+      : null;
+
+  return state.homeActors
+    .map((actor) => {
+      const matchingAll = actor.card.ults.filter((u) =>
+        categories.includes(u.category)
+      );
+      const availableUlts = getAvailableUltsForActor(state, actor, categories);
+      const bestUlt = availableUlts[0] ?? null;
+      const prox = proxMap ? proxMap[actor.slotIndex] : undefined;
+      const proxMult = prox?.proximityMult ?? 1.0;
+      const isExhaustedDefender =
+        state.phase === "DEFENSE" &&
+        !allExhausted &&
+        exhaustedSet.has(actor.slotIndex);
+
+      const baseRaw =
+        state.phase === "ATTACK"
+          ? actor.computed.baseAttackPower * actor.computed.affinityMultiplier
+          : actor.computed.baseDefensePower *
+            actor.computed.affinityMultiplier *
+            proxMult;
+      const projectedPower = bestUlt
+        ? Math.round(computeUltActionPower(actor, bestUlt) * proxMult)
+        : Math.round(baseRaw * NORMAL_LEAD_MULT);
+      const supportPower = bestUlt
+        ? Math.round(
+            computeUltActionPower(actor, bestUlt) * proxMult * ULT_SUPPORT_MULT
+          )
+        : Math.round(baseRaw * NORMAL_SUPPORT_MULT);
+
+      return {
+        actor,
+        projectedPower,
+        supportPower,
+        ultReady: Boolean(bestUlt),
+        hasMatchingUlt: matchingAll.length > 0,
+        ultStatus: (bestUlt
+          ? "ULT"
+          : matchingAll.length > 0
+          ? "USED_HALF"
+          : "NO_ULT") as SelectableOption["ultStatus"],
+        isAvailable: !isExhaustedDefender,
+        ultName: isExhaustedDefender
+          ? "EXHAUSTED (THIS ATTACK)"
+          : bestUlt
+          ? bestUlt.name
+          : state.phase === "ATTACK"
+          ? "Normal Shot"
+          : threat?.intent === "PASS"
+          ? "Intercept Press"
+          : threat?.intent === "DRIBBLE"
+          ? "Standing Tackle"
+          : "Normal Block",
+        ultSubtitle: isExhaustedDefender
+          ? "USED NORMAL DEF — WAIT FOR BLOCK/GOAL"
+          : bestUlt
+          ? `${bestUlt.category} ULT (x${bestUlt.multiplier.toFixed(2)})`
+          : matchingAll.length > 0
+          ? "USED THIS HALF (RESETS AT HT)"
+          : state.phase === "ATTACK"
+          ? "NORMAL ACTION ONLY"
+          : "NORMAL BLOCK ONLY",
+        availableUlts,
+        isNearBall: prox?.isNearBall,
+        distToBall: prox?.dist,
+        proximityMult: prox?.proximityMult,
+        isExhaustedDefender,
+      };
+    })
+    .sort((a, b) => {
+      if (state.phase === "DEFENSE") {
+        // Available defenders before exhausted defenders
+        if (Boolean(a.isExhaustedDefender) !== Boolean(b.isExhaustedDefender)) {
+          return a.isExhaustedDefender ? 1 : -1;
+        }
+        // Put defenders NEAR THE BALL first so the user sees who is pressing right on the ball!
+        if (Boolean(a.isNearBall) !== Boolean(b.isNearBall)) {
+          return a.isNearBall ? -1 : 1;
+        }
+      }
+      if (a.ultReady !== b.ultReady) return a.ultReady ? -1 : 1;
+      return b.projectedPower - a.projectedPower;
+    });
+}
+
+export function evaluateSelection(
+  state: MatchState,
+  selectedSlots: number[],
+  flowArmed: boolean
+): SelectionEvaluation {
+  const exhaustedSet = new Set(state.exhaustedDefendersThisPossession);
+  const allExhausted = exhaustedSet.size >= state.homeActors.length;
+  const uniqueSlots = Array.from(new Set(selectedSlots))
+    .filter(
+      (s) =>
+        Boolean(state.homeActors[s]) &&
+        (state.phase !== "DEFENSE" || allExhausted || !exhaustedSet.has(s))
+    )
+    .slice(0, MAX_COMBO_SIZE);
+  const flowActive = flowArmed && state.flowGauge >= 100;
+  const opts = getSelectablePlayers(state, flowArmed);
+  const optMap = new Map(opts.map((o) => [o.actor.slotIndex, o]));
+
+  let rawPower = 0;
+  const entries: ActionParticipant[] = uniqueSlots.map((slotIdx, idx) => {
+    const opt = optMap.get(slotIdx)!;
+    // On DEFENSE: sum every defender's full individual power, then scale by 1.0 / 0.75 / 0.55!
+    const contrib =
+      state.phase === "DEFENSE"
+        ? opt.projectedPower
+        : idx === 0
+        ? opt.projectedPower
+        : opt.supportPower;
+    rawPower += contrib;
+    return {
+      actor: opt.actor,
+      isLead: idx === 0,
+      isScorer: state.phase === "ATTACK" && idx === uniqueSlots.length - 1,
+      hasMatchingUlt: opt.hasMatchingUlt,
+      usedUlt: opt.ultReady,
+      ultStatus: opt.ultStatus,
+      actionName: opt.ultName,
+      ultCategory: opt.availableUlts[0]?.category,
+      contribution: contrib,
+      panelImage: "",
+    };
+  });
+
+  const ultEntries = entries.filter((e) => e.usedUlt);
+  const synergy = findComboSynergy(entries.map((e) => e.actor.card.characterKey));
+  const synergyBonusPct = synergy?.bonusPct ?? 0;
+  const counterBonusPct = state.phase === "ATTACK" ? state.counterBonusPct : 0;
+  const dribbleBonusPct = state.phase === "ATTACK" ? state.dribbleBonusPct : 0;
+  const defenseComboMult =
+    state.phase === "DEFENSE" ? getDefenseComboMultiplier(uniqueSlots.length) : 1.0;
+  const suppressMult =
+    state.phase === "DEFENSE" &&
+    state.incomingThreat?.suppressesDefense &&
+    ultEntries.length === 0
+      ? RIVAL_SUPPRESS_NON_ULT_MULT
+      : 1.0;
+
+  const totalPower = Math.round(
+    rawPower *
+      defenseComboMult *
+      suppressMult *
+      (1 + synergyBonusPct + counterBonusPct + dribbleBonusPct) *
+      (flowActive ? FLOW_MULTIPLIER : 1.0)
+  );
+
+  return {
+    entries,
+    ultEntries,
+    rawPower,
+    synergy,
+    synergyBonusPct,
+    synergyLabel: synergy?.title ?? null,
+    synergyPlayline: synergy?.playline ?? null,
+    counterBonusPct,
+    dribbleBonusPct,
+    flowActive,
+    defenseComboMult,
+    totalPower,
+    timeCost:
+      state.phase === "ATTACK"
+        ? getAttackTimeCost(Math.max(1, uniqueSlots.length))
+        : 0,
+    scorerSlotIndex:
+      state.phase === "ATTACK" && uniqueSlots.length > 0
+        ? uniqueSlots[uniqueSlots.length - 1]
+        : null,
+  };
+}
+
+export function resolvePassAction(
+  state: MatchState,
+  targetSlot: number,
+  rng: () => number = Math.random
+): MatchState {
+  return resolveTacticalPass(state, targetSlot, null, false, rng);
+}
+
+export function resolveDribbleAction(
+  state: MatchState,
+  rng: () => number = Math.random
+): MatchState {
+  return resolveTacticalDribble(state, null, false, rng);
+}
+
+export function resolveRoundAction(
+  state: MatchState,
+  selectedSlotsInput: number | number[],
+  flowArmed: boolean,
+  rng: () => number = Math.random
+): MatchState {
+  if (state.phase === "DEFENSE") {
+    return resolveTacticalDefense(state, selectedSlotsInput, null, flowArmed, rng);
+  }
+  const slots = Array.isArray(selectedSlotsInput)
+    ? selectedSlotsInput
+    : [selectedSlotsInput];
+  const shooterSlot = slots[slots.length - 1] ?? state.ballCarrierSlot;
+  const carrier = state.homeActors[shooterSlot] ?? state.homeActors[state.ballCarrierSlot];
+  const shootUlt = getAvailableUltsForActor(state, carrier, ["SHOOT"])[0] ?? null;
+  const nextState: MatchState = { ...state, ballCarrierSlot: carrier.slotIndex };
+  return resolveTacticalShoot(nextState, shootUlt?.id ?? null, flowArmed, rng);
+}
+
+// ============================================================================
+// HALFTIME SUBSTITUTIONS & 2ND HALF RESUME (RESETS EVERY ULT ONCE-PER-HALF!)
+// ============================================================================
+
+export function applyHalftimeSubstitution(
+  state: MatchState,
+  pitchSlotIndex: number,
+  benchIndex: number,
+  ownedCards: Record<string, OwnedCardState>
+): MatchState {
+  if (!state.isHalftime) return state;
+  const currentStarter = state.homeActors[pitchSlotIndex];
+  const subActor = state.benchActors[benchIndex];
+  if (!currentStarter || !subActor) return state;
+
+  const conflict = state.homeActors.some(
+    (a) =>
+      a.slotIndex !== pitchSlotIndex &&
+      a.card.characterKey === subActor.card.characterKey
+  );
+  if (conflict) return state;
+
+  const slotDef = FORMATIONS[state.homeFormation].slots[pitchSlotIndex];
+  const newStarterComputed = computeCardStats(
+    subActor.card,
+    ownedCards[subActor.card.id],
+    slotDef?.role ?? currentStarter.role
+  );
+
+  const incomingStarter: MatchActor = {
+    slotIndex: pitchSlotIndex,
+    side: "HOME",
+    role: slotDef?.role ?? currentStarter.role,
+    slotLabel: slotDef?.label ?? currentStarter.slotLabel,
+    card: subActor.card,
+    computed: newStarterComputed,
+    pitchX: currentStarter.pitchX,
+    pitchY: currentStarter.pitchY,
+    cooldown: 0,
+    goalsScored: subActor.goalsScored,
+    savesMade: subActor.savesMade,
+  };
+
+  const outgoingBench: MatchActor = {
+    slotIndex: benchIndex,
+    side: "HOME",
+    role: currentStarter.card.bestPosition,
+    slotLabel: `SUB ${benchIndex + 1}`,
+    card: currentStarter.card,
+    computed: computeCardStats(
+      currentStarter.card,
+      ownedCards[currentStarter.card.id]
+    ),
+    pitchX: 50,
+    pitchY: 50,
+    cooldown: 0,
+    goalsScored: currentStarter.goalsScored,
+    savesMade: currentStarter.savesMade,
+  };
+
+  const nextHomeActors = state.homeActors.map((a) =>
+    a.slotIndex === pitchSlotIndex ? incomingStarter : a
+  );
+  const nextBenchActors = state.benchActors.map((b, idx) =>
+    idx === benchIndex ? outgoingBench : b
+  );
+
+  return {
+    ...state,
+    homeActors: nextHomeActors,
+    benchActors: nextBenchActors,
+    subsUsed: state.subsUsed + 1,
+  };
+}
+
+export function resumeSecondHalf(
+  state: MatchState,
+  rng: () => number = Math.random
+): MatchState {
+  if (!state.isHalftime || state.isFinished) return state;
+
+  const secondHalfPhase: MatchPhase =
+    state.kickoffSide === "HOME" ? "DEFENSE" : "ATTACK";
+  const freshHome = state.homeActors.map((a) => ({ ...a, cooldown: 0 }));
+  const freshAway = state.awayActors.map((a) => ({ ...a, cooldown: 0 }));
+  const nextCarrier = getKickoffCarrierSlot(freshHome);
+  const nextAwayCarrier = getKickoffCarrierSlot(freshAway);
+
+  const reset = resetPitchPositions(
+    freshHome,
+    freshAway,
+    state.homeFormation,
+    state.awayFormation,
+    secondHalfPhase,
+    nextCarrier,
+    true,
+    nextAwayCarrier
+  );
+
+  const nextThreat =
+    secondHalfPhase === "DEFENSE"
+      ? pickAwayThreat(
+          reset.awayActors,
+          reset.homeActors,
+          reset.awayCarrierSlot,
+          0,
+          [],
+          state.round,
+          rng
+        )
+      : null;
+
+  return {
+    ...state,
+    homeActors: reset.homeActors,
+    awayActors: reset.awayActors,
+    half: 2,
+    minute: HALF_TIME_MINUTE,
+    inAddedTime: false,
+    addedTimeMinutes: 0,
+    addedTimeElapsed: 0,
+    addedTimeJustAnnounced: null,
+    usedUltKeysThisHalf: [], // Every Ult resets once-per-half at Halftime!
+    ultsUsedThisHalf: 0,
+    activeChain: null,
+    isHalftime: false,
+    phase: secondHalfPhase,
+    dribbleBonusPct: 0,
+    counterBonusPct: 0,
+    ballCarrierSlot: nextCarrier,
+    awayBallCarrierSlot: reset.awayCarrierSlot,
+    awayBuildUpBonusPct: 0,
+    exhaustedDefendersThisPossession: [],
+    incomingThreat: nextThreat,
+    ballX: 50,
+    ballY: 50,
   };
 }
 
@@ -406,8 +4251,8 @@ export function getMatchRewards(
   }
   return {
     result,
-    gems: Math.round(state.stage.repeatGems * 0.3),
-    trainingData: Math.round(state.stage.trainingReward * 0.4),
+    gems: Math.round(state.stage.repeatGems * 0.25),
+    trainingData: Math.round(state.stage.trainingReward * 0.35),
     isFirstClear: false,
   };
 }

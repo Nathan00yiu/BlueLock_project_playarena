@@ -17,8 +17,6 @@ function buildParticleBuffers(count: number) {
   const sizes = new Float32Array(count);
   const radii = new Float32Array(count);
   const heights = new Float32Array(count);
-  const displacements = new Float32Array(count * 3);
-  const energies = new Float32Array(count);
 
   let seed = 1337901;
   const rand = () => {
@@ -35,7 +33,7 @@ function buildParticleBuffers(count: number) {
     phases[i] = phase;
     heights[i] = h;
     radii[i] = radius;
-    sizes[i] = 1.1 + Math.pow(rand(), 2.2) * 3.1;
+    sizes[i] = 1.2 + Math.pow(rand(), 2.2) * 3.2;
 
     const angle = phase * Math.PI * 2;
     const y = -3.1 + h * 6.6;
@@ -48,19 +46,23 @@ function buildParticleBuffers(count: number) {
     positions[i * 3 + 2] = Math.sin(angle) * radius * env * 0.72;
   }
 
-  return { positions, phases, sizes, radii, heights, displacements, energies };
+  return { positions, phases, sizes, radii, heights };
 }
 
 function EgoField({
-  presetRef,
-  opacityRef,
+  preset,
+  opacity,
+  reducedMotion,
+  tabHiddenRef,
 }: {
-  presetRef: React.MutableRefObject<AuraShaderPreset>;
-  opacityRef: React.MutableRefObject<number>;
+  preset: AuraShaderPreset;
+  opacity: number;
+  reducedMotion: boolean;
+  tabHiddenRef: React.MutableRefObject<boolean>;
 }) {
   const { gl } = useThree();
-  const count = 9000;
-  const buffers = useMemo(() => buildParticleBuffers(count), []);
+  const count = reducedMotion ? 2600 : 5400;
+  const buffers = useMemo(() => buildParticleBuffers(count), [count]);
 
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
@@ -69,24 +71,41 @@ function EgoField({
     geo.setAttribute("aSize", new THREE.BufferAttribute(buffers.sizes, 1));
     geo.setAttribute("aRadius", new THREE.BufferAttribute(buffers.radii, 1));
     geo.setAttribute("aHeightNorm", new THREE.BufferAttribute(buffers.heights, 1));
-    geo.setAttribute(
-      "aDisplacement",
-      new THREE.BufferAttribute(buffers.displacements, 3)
-    );
-    geo.setAttribute(
-      "aImpulseEnergy",
-      new THREE.BufferAttribute(buffers.energies, 1)
-    );
     return geo;
   }, [buffers]);
 
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  const materialRef = useRef<THREE.ShaderMaterial | null>(null);
 
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+
+  useEffect(() => {
+    return () => {
+      materialRef.current?.dispose();
+    };
+  }, []);
+
+  const presetRef = useRef<AuraShaderPreset>(preset);
+  const opacityRef = useRef<number>(opacity);
   const primary = useRef(new THREE.Color(HERO_AURA_PRESET.primaryColor));
   const secondary = useRef(new THREE.Color(HERO_AURA_PRESET.secondaryColor));
-  const targetPrimary = useRef(new THREE.Color(HERO_AURA_PRESET.primaryColor));
-  const targetSecondary = useRef(new THREE.Color(HERO_AURA_PRESET.secondaryColor));
+  const targetPrimary = useRef(new THREE.Color(preset.primaryColor));
+  const targetSecondary = useRef(new THREE.Color(preset.secondaryColor));
   const simTime = useRef(0);
+
+  // Parse target hex colors ONLY when preset colors actually change (zero per-frame hex parsing!)
+  useEffect(() => {
+    presetRef.current = preset;
+    targetPrimary.current.set(preset.primaryColor);
+    targetSecondary.current.set(preset.secondaryColor);
+  }, [preset]);
+
+  useEffect(() => {
+    opacityRef.current = opacity;
+  }, [opacity]);
 
   const uniforms = useMemo(
     () => ({
@@ -99,14 +118,20 @@ function EgoField({
       uVortexStrength: { value: HERO_AURA_PRESET.vortexStrength },
       uCurlScale: { value: HERO_AURA_PRESET.curlScale },
       uEmberIntensity: { value: HERO_AURA_PRESET.emberIntensity },
-      uScrollShift: { value: 0 },
       uOpacity: { value: 0.45 },
-      uReducedMotion: { value: 0.0 },
+      uReducedMotion: { value: reducedMotion ? 1.0 : 0.0 },
     }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [gl]
   );
 
+  useEffect(() => {
+    uniforms.uReducedMotion.value = reducedMotion ? 1.0 : 0.0;
+  }, [reducedMotion, uniforms]);
+
   useFrame((_, rawDelta) => {
+    if (tabHiddenRef.current) return;
+
     const dt = Math.min(rawDelta, 0.05);
     simTime.current += dt;
     uniforms.uTime.value = simTime.current;
@@ -114,8 +139,6 @@ function EgoField({
     const p = presetRef.current;
     const rate = Math.min(1, dt * 4.5);
 
-    targetPrimary.current.set(p.primaryColor);
-    targetSecondary.current.set(p.secondaryColor);
     primary.current.lerp(targetPrimary.current, rate);
     secondary.current.lerp(targetSecondary.current, rate);
 
@@ -134,6 +157,7 @@ function EgoField({
   return (
     <points geometry={geometry} frustumCulled={false}>
       <shaderMaterial
+        ref={materialRef}
         vertexShader={AURA_VERTEX_SHADER}
         fragmentShader={AURA_FRAGMENT_SHADER}
         uniforms={uniforms}
@@ -165,12 +189,9 @@ export default function ArenaAuraCanvas({
   preset,
   opacity = 0.42,
 }: ArenaAuraCanvasProps) {
-  const presetRef = useRef<AuraShaderPreset>(preset);
-  const opacityRef = useRef<number>(opacity);
   const [webglOk, setWebglOk] = useState(true);
-
-  presetRef.current = preset;
-  opacityRef.current = opacity;
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const tabHiddenRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -180,6 +201,21 @@ export default function ArenaAuraCanvas({
     } catch {
       setWebglOk(false);
     }
+
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onMotionChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener?.("change", onMotionChange);
+
+    const onVisibility = () => {
+      tabHiddenRef.current = document.hidden;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      mq.removeEventListener?.("change", onMotionChange);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const fallback = (
@@ -210,7 +246,12 @@ export default function ArenaAuraCanvas({
           }}
           style={{ width: "100%", height: "100%", pointerEvents: "none" }}
         >
-          <EgoField presetRef={presetRef} opacityRef={opacityRef} />
+          <EgoField
+            preset={preset}
+            opacity={opacity}
+            reducedMotion={reducedMotion}
+            tabHiddenRef={tabHiddenRef}
+          />
         </Canvas>
       </WebGLErrorBoundary>
     </div>

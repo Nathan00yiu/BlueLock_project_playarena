@@ -1,6 +1,6 @@
 /**
  * Custom GLSL shaders for BLUE LOCK // EGO ARENA WebGL Ego Aura Particle System.
- * Reused directly from Phase 1 (BLUE LOCK // PEAK MOMENTS).
+ * Optimized for 60fps: removed unused displacement/impulse attributes and reduced per-vertex work.
  */
 
 export const AURA_VERTEX_SHADER = /* glsl */ `
@@ -10,8 +10,6 @@ export const AURA_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aRadius;
   attribute float aHeightNorm;
-  attribute vec3 aDisplacement;
-  attribute float aImpulseEnergy;
 
   uniform float uTime;
   uniform float uPixelRatio;
@@ -20,11 +18,9 @@ export const AURA_VERTEX_SHADER = /* glsl */ `
   uniform float uVortexStrength;
   uniform float uCurlScale;
   uniform float uEmberIntensity;
-  uniform float uScrollShift;
   uniform float uReducedMotion;
 
   varying float vHeightNorm;
-  varying float vEnergy;
   varying float vFlicker;
   varying float vCoreDist;
 
@@ -93,20 +89,14 @@ export const AURA_VERTEX_SHADER = /* glsl */ `
     return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
   }
 
-  vec3 curlNoise(vec3 p) {
-    const float e = 0.12;
-    vec3 dx = vec3(e, 0.0, 0.0);
-    vec3 dy = vec3(0.0, e, 0.0);
-    vec3 dz = vec3(0.0, 0.0, e);
-
-    float n1 = snoise(p + dy) - snoise(p - dy);
-    float n2 = snoise(p + dz) - snoise(p - dz);
-    float n3 = snoise(p + dz) - snoise(p - dz);
-    float n4 = snoise(p + dx) - snoise(p - dx);
-    float n5 = snoise(p + dx) - snoise(p - dx);
-    float n6 = snoise(p + dy) - snoise(p - dy);
-
-    return normalize(vec3(n1 - n2, n3 - n4, n5 - n6) + 1e-5);
+  // Forward-difference 3-sample pseudo-curl (halves snoise calls vs 6-sample central diff)
+  vec3 fastCurl(vec3 p) {
+    const float e = 0.14;
+    float n0 = snoise(p);
+    float nx = snoise(p + vec3(e, 0.0, 0.0)) - n0;
+    float ny = snoise(p + vec3(0.0, e, 0.0)) - n0;
+    float nz = snoise(p + vec3(0.0, 0.0, e)) - n0;
+    return normalize(vec3(ny - nz, nz - nx, nx - ny) + 1e-5);
   }
 
   void main() {
@@ -130,25 +120,20 @@ export const AURA_VERTEX_SHADER = /* glsl */ `
     );
 
     vec3 noiseCoord = basePos * (0.55 * uCurlScale) + vec3(0.0, -t * 0.65, t * 0.22);
-    vec3 curl = curlNoise(noiseCoord);
+    vec3 curl = fastCurl(noiseCoord);
     float turbWeight = (0.16 + 0.58 * life) * uTurbulence * motionMul;
     vec3 displaced = basePos + curl * turbWeight;
 
-    displaced.x += uScrollShift;
-    displaced += aDisplacement;
-
     float flicker = 0.68 + 0.32 * sin(t * 7.5 + aPhase * 43.0);
     vHeightNorm = life;
-    vEnergy = clamp(aImpulseEnergy * 1.4, 0.0, 1.5);
     vFlicker = flicker * uEmberIntensity;
     vCoreDist = clamp(aRadius / 1.45, 0.0, 1.0);
 
     vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float sizeBoost = 1.0 + vEnergy * 0.95;
     float tipFade = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.78, 1.0, life));
-    float computedSize = aSize * sizeBoost * (0.45 + 0.55 * tipFade) * uPixelRatio;
+    float computedSize = aSize * (0.45 + 0.55 * tipFade) * uPixelRatio;
 
     gl_PointSize = clamp(computedSize * (8.5 / max(-mvPosition.z, 1.2)), 1.0, 32.0);
   }
@@ -162,7 +147,6 @@ export const AURA_FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
 
   varying float vHeightNorm;
-  varying float vEnergy;
   varying float vFlicker;
   varying float vCoreDist;
 
@@ -183,9 +167,9 @@ export const AURA_FRAGMENT_SHADER = /* glsl */ `
     alpha *= verticalFade * uOpacity;
 
     vec3 auraMix = mix(uPrimaryColor, uSecondaryColor, clamp(vCoreDist * 0.8 + vHeightNorm * 0.35, 0.0, 1.0));
-    float whiteHot = smoothstep(0.55, 0.95, core) * 0.75 + clamp(vEnergy * 0.55, 0.0, 0.85);
+    float whiteHot = smoothstep(0.55, 0.95, core) * 0.75;
     vec3 finalColor = mix(auraMix, vec3(0.96, 0.98, 1.0), clamp(whiteHot, 0.0, 0.92));
 
-    gl_FragColor = vec4(finalColor * (1.15 + vEnergy * 0.65), alpha);
+    gl_FragColor = vec4(finalColor * 1.15, alpha);
   }
 `;
