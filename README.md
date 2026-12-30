@@ -146,8 +146,34 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm run dev` | Start the local Next.js development server |
 | `npm run test` | Run automated engine unit tests (`node --test`) |
 | `npm run typecheck` | Run strict TypeScript validation (`tsc --noEmit`) |
-| `npm run build` | Build the optimized production bundle |
-| `npm run start` | Serve the production build |
+| `npm run build` | Build the static production export into `out/` |
+
+---
+
+## Deploying to GitHub Pages (GitHub Actions)
+
+This repository is preconfigured to deploy as a **GitHub Pages project site** via `.github/workflows/deploy-pages.yml` (and verify pull requests via `.github/workflows/ci.yml`).
+
+### One-Time GitHub Setup
+1. Push your changes to the `main` branch on GitHub.
+2. Open **Settings → Pages** in your GitHub repository.
+3. Under **Build and deployment → Source**, select **GitHub Actions**.
+4. The **Deploy to GitHub Pages** workflow will automatically typecheck, run unit tests, build the static export (`out/`) with the detected repository `base_path`, and publish to:
+   `https://<your-username>.github.io/BlueLock_project_playarena/`
+
+You can also trigger a deployment manually anytime from **Actions → Deploy to GitHub Pages → Run workflow**.
+
+### Testing the GitHub Pages Static Export Locally
+
+```bash
+# macOS / Linux
+NEXT_PUBLIC_BASE_PATH=/BlueLock_project_playarena npm run build
+
+# Windows PowerShell
+$env:NEXT_PUBLIC_BASE_PATH="/BlueLock_project_playarena"; npm run build
+```
+
+All `/panels/...` assets automatically pick up `NEXT_PUBLIC_BASE_PATH` via `src/lib/assetPath.ts`, while `npm run dev` stays at `/` (`http://localhost:3000`).
 
 ---
 

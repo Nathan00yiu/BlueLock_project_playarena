@@ -264,7 +264,7 @@ export default function PreMatchScoutingModal({
               <div className="border border-manga-white/15 bg-pitch/80 p-3 flex flex-col items-center justify-center">
                 <span className="font-impact text-2xl text-amber-300">VS</span>
                 <span className="text-[8px] text-manga-white/50 uppercase mt-0.5">
-                  LV.{stage.opponentLevel} · ★{stage.opponentStars}
+                  ★{stage.opponentStars} LIMIT BREAK
                 </span>
               </div>
 

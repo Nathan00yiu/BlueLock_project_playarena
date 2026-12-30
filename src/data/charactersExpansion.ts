@@ -214,7 +214,7 @@ export const EXPANSION_BLUEPRINTS: Blueprint[] = [
     variants: {
       SR: {
         epithet: "SHARK-SPEED SATELLITE",
-        panelNum: 1,
+        panelNum: 2,
         attackUlt: {
           name: "Quick-Turn One-Two",
           subtitle: "SHORT-BURST ORBIT",
@@ -232,7 +232,7 @@ export const EXPANSION_BLUEPRINTS: Blueprint[] = [
       },
       SSR: {
         epithet: "PLANET HOTLINE",
-        panelNum: 2,
+        panelNum: 1,
         attackUlt: {
           name: "Planet Hotline: Zero-Lag Chain",
           subtitle: "BASTARD MÜNCHEN ORBIT",

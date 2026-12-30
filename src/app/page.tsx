@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { COLLECTIBLE_CARDS, HERO_AURA_PRESET, type AuraShaderPreset } from "@/data/characters";
 import {
   DEFAULT_TESTING_GEMS,
@@ -23,6 +23,11 @@ function EgoArenaShell() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("MATCH");
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [auraOverride, setAuraOverride] = useState<AuraShaderPreset | null>(null);
+
+  useEffect(() => {
+    setAudioEnabled(arenaAudio.isEnabled());
+    return arenaAudio.subscribe(setAudioEnabled);
+  }, []);
 
   const tabPreset: AuraShaderPreset =
     auraOverride ??
@@ -81,7 +86,7 @@ function EgoArenaShell() {
         <div className="relative z-30 border-b border-emerald-400/40 bg-emerald-950/80 backdrop-blur-sm px-4 md:px-8 py-2">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
             <span className="text-emerald-300 font-bold">
-              ● DEV MODE ACTIVE — ∞ GEMS &amp; TRAINING DATA // OWNED {ownedCollectibleCount}/{COLLECTIBLE_CARDS.length}
+              ● DEV MODE ACTIVE — ∞ EGO GEMS // OWNED {ownedCollectibleCount}/{COLLECTIBLE_CARDS.length}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {ownedCollectibleCount < COLLECTIBLE_CARDS.length && (

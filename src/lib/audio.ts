@@ -1,21 +1,114 @@
 import type { Rarity } from "@/data/characters";
 
+type SampleKey =
+  | "kickPower"
+  | "kickVolley"
+  | "kickPass"
+  | "ballBounce"
+  | "goalRoar"
+  | "superGoalCheer"
+  | "stadiumAmbience"
+  | "whistleShort"
+  | "whistleLong";
+
+const SAMPLE_URLS: Record<SampleKey, string> = {
+  kickPower: "/audio/kick-power.mp3",
+  kickVolley: "/audio/kick-volley.mp3",
+  kickPass: "/audio/kick-pass.mp3",
+  ballBounce: "/audio/ball-bounce.mp3",
+  goalRoar: "/audio/goal-roar.mp3",
+  superGoalCheer: "/audio/super-goal-cheer.mp3",
+  stadiumAmbience: "/audio/stadium-ambience.mp3",
+  whistleShort: "/audio/whistle-short.mp3",
+  whistleLong: "/audio/whistle-long.mp3",
+};
+
+interface DecodedSample {
+  buffer: AudioBuffer;
+  /** Trimmed start offset in seconds so shots fire with zero leading silence */
+  trimStart: number;
+}
+
+export type KickIntensity = "normal" | "power" | "ult";
+
 /**
- * Procedural Web Audio API sound engine for BLUE LOCK // EGO ARENA.
- * Optimized for 60fps sessions:
- * - Pre-bakes metallic slash noise buffer once (zero per-shot heap allocations).
- * - Disconnects transient oscillator/filter/gain nodes on completion.
- * - Auto-suspends AudioContext when the browser tab is hidden and resumes when visible.
+ * Real-sample Football Audio Engine for BLUE LOCK // EGO ARENA.
+ * - Preloads authentic recorded football .mp3 audio into decoded Web Audio AudioBuffers
+ *   (leather ball power shots, volleys, passes, bounces/glove saves, stadium goal roars,
+ *   stadium ambience, and real referee whistles).
+ * - Automatically detects & trims leading silence so every kick fires instantaneously.
+ * - Falls back cleanly to acoustic Web Audio synthesis if a sample is still loading.
  */
 class ArenaAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private crowdNoise: AudioBufferSourceNode | null = null;
-  private slashNoiseBuffer: AudioBuffer | null = null;
+  private synthCrowdGain: GainNode | null = null;
+  private realAmbienceSource: AudioBufferSourceNode | null = null;
+  private realAmbienceGain: GainNode | null = null;
   private whiteNoiseBuffer: AudioBuffer | null = null;
+
+  private samples = new Map<SampleKey, DecodedSample>();
+  private rawBuffers = new Map<SampleKey, ArrayBuffer>();
+  private prefetchStarted = false;
+  private loadingStarted = false;
+  private kickToggle = false;
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      this.prefetchRawBuffers();
+    }
+  }
+
+  /** Prefetches raw .mp3 bytes on load (no user gesture needed) so the very first shot is instant real audio. */
+  private prefetchRawBuffers(): void {
+    if (this.prefetchStarted || typeof window === "undefined") return;
+    this.prefetchStarted = true;
+    (Object.keys(SAMPLE_URLS) as SampleKey[]).forEach((key) => {
+      void fetch(SAMPLE_URLS[key])
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((arr) => {
+          if (!arr) return;
+          this.rawBuffers.set(key, arr);
+          if (this.ctx && !this.samples.has(key)) {
+            this.decodeKey(key, arr);
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
+  private decodeKey(key: SampleKey, arr: ArrayBuffer): void {
+    if (!this.ctx || this.samples.has(key)) return;
+    const ctx = this.ctx;
+    // Slice a copy so decodeAudioData detaching the buffer never invalidates cache
+    void ctx
+      .decodeAudioData(arr.slice(0))
+      .then((decoded) => {
+        const trimStart =
+          key === "stadiumAmbience" ? 0.2 : this.detectTrimStart(decoded);
+        this.samples.set(key, { buffer: decoded, trimStart });
+        if (key === "stadiumAmbience") {
+          this.startRealStadiumAmbience(decoded);
+        }
+      })
+      .catch(() => {});
+  }
+
   private enabled = false;
   private userMuted = false;
   private visibilityBound = false;
+  private listeners = new Set<(enabled: boolean) => void>();
+
+  public subscribe(listener: (enabled: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    this.listeners.forEach((fn) => fn(this.enabled));
+  }
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -37,7 +130,7 @@ class ArenaAudioEngine {
   }
 
   /**
-   * Unlocks Web Audio automatically on a game gesture (like clicking KICK OFF)
+   * Unlocks Web Audio automatically on a game gesture (like clicking KICK OFF or STRIKE BALL)
    * unless the player explicitly muted SFX. Returns true if audio is active.
    */
   public ensureUnlocked(): boolean {
@@ -49,9 +142,10 @@ class ArenaAudioEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(0.28, now, 0.08);
+      this.masterGain.gain.setTargetAtTime(0.55, now, 0.06);
     }
     this.enabled = true;
+    this.notify();
     return true;
   }
 
@@ -70,6 +164,58 @@ class ArenaAudioEngine {
     });
   }
 
+  private detectTrimStart(buffer: AudioBuffer, threshold = 0.015): number {
+    const ch = buffer.getChannelData(0);
+    const len = ch.length;
+    for (let i = 0; i < len; i++) {
+      if (Math.abs(ch[i]) >= threshold) {
+        const preRollSamples = Math.floor(buffer.sampleRate * 0.004);
+        return Math.max(0, (i - preRollSamples) / buffer.sampleRate);
+      }
+    }
+    return 0;
+  }
+
+  private preloadAllSamples(): void {
+    if (this.loadingStarted || !this.ctx || typeof window === "undefined") return;
+    this.loadingStarted = true;
+    this.prefetchRawBuffers();
+    this.rawBuffers.forEach((arr, key) => {
+      this.decodeKey(key, arr);
+    });
+  }
+
+  private startRealStadiumAmbience(buffer: AudioBuffer): void {
+    if (!this.ctx || !this.masterGain || this.realAmbienceSource) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1650, now);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 1.2);
+
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+
+    this.realAmbienceSource = src;
+    this.realAmbienceGain = gain;
+
+    // Fade out synthetic brown-noise hum once real stadium ambience is running
+    if (this.synthCrowdGain) {
+      this.synthCrowdGain.gain.cancelScheduledValues(now);
+      this.synthCrowdGain.gain.setTargetAtTime(0.0001, now, 0.4);
+    }
+  }
+
   private initGraph(): void {
     if (this.ctx || typeof window === "undefined") return;
     const AudioCtx =
@@ -83,27 +229,7 @@ class ArenaAudioEngine {
     this.masterGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
     this.masterGain.connect(this.ctx.destination);
 
-    // Pre-bake subtle night-stadium crowd hum buffer
-    const loopLen = Math.floor(this.ctx.sampleRate * 4);
-    const buf = this.ctx.createBuffer(1, loopLen, this.ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let lastOut = 0;
-    for (let i = 0; i < loopLen; i++) {
-      const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.025 * white) / 1.025;
-      data[i] = lastOut * 2.2;
-    }
-
-    // Pre-bake metallic Ult slash burst buffer once (reused across all Ults)
-    const slashLen = Math.floor(this.ctx.sampleRate * 0.14);
-    const sBuf = this.ctx.createBuffer(1, slashLen, this.ctx.sampleRate);
-    const sData = sBuf.getChannelData(0);
-    for (let i = 0; i < slashLen; i++) {
-      sData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / slashLen, 2.0);
-    }
-    this.slashNoiseBuffer = sBuf;
-
-    // Pre-bake steady white noise buffer (reused for whistle breath, net swish, turf scuffs, crowd gasps)
+    // Pre-bake white noise buffer for nylon net swish & turf scuff accents
     const whiteLen = Math.floor(this.ctx.sampleRate * 1.2);
     const wBuf = this.ctx.createBuffer(1, whiteLen, this.ctx.sampleRate);
     const wData = wBuf.getChannelData(0);
@@ -112,24 +238,114 @@ class ArenaAudioEngine {
     }
     this.whiteNoiseBuffer = wBuf;
 
-    this.crowdNoise = this.ctx.createBufferSource();
-    this.crowdNoise.buffer = buf;
-    this.crowdNoise.loop = true;
+    // Temporary subtle stadium crowd bed until real stadium-ambience.mp3 decodes
+    const loopLen = Math.floor(this.ctx.sampleRate * 4);
+    const buf = this.ctx.createBuffer(1, loopLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < loopLen; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.025 * white) / 1.025;
+      data[i] = lastOut * 2.0;
+    }
+
+    const synthCrowd = this.ctx.createBufferSource();
+    synthCrowd.buffer = buf;
+    synthCrowd.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.setValueAtTime(210, this.ctx.currentTime);
+    filter.frequency.setValueAtTime(220, this.ctx.currentTime);
     filter.Q.setValueAtTime(0.9, this.ctx.currentTime);
 
-    const crowdGain = this.ctx.createGain();
-    crowdGain.gain.setValueAtTime(0.14, this.ctx.currentTime);
+    this.synthCrowdGain = this.ctx.createGain();
+    this.synthCrowdGain.gain.setValueAtTime(0.08, this.ctx.currentTime);
 
-    this.crowdNoise.connect(filter);
-    filter.connect(crowdGain);
-    crowdGain.connect(this.masterGain);
-    this.crowdNoise.start();
+    synthCrowd.connect(filter);
+    filter.connect(this.synthCrowdGain);
+    this.synthCrowdGain.connect(this.masterGain);
+    synthCrowd.start();
 
     this.bindVisibility();
+    this.preloadAllSamples();
+  }
+
+  /** Helper to play a decoded real audio sample with optional rate, EQ, offset, and fade-out. */
+  private playSample(
+    key: SampleKey,
+    opts?: {
+      gain?: number;
+      rate?: number;
+      delay?: number;
+      maxDuration?: number;
+      fadeOut?: number;
+      lowpassHz?: number;
+      bassBoostDb?: number;
+    }
+  ): boolean {
+    if (!this.ctx || !this.masterGain) return false;
+    const entry = this.samples.get(key);
+    if (!entry) return false;
+
+    const ctx = this.ctx;
+    const startAt = ctx.currentTime + (opts?.delay ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = entry.buffer;
+    src.playbackRate.setValueAtTime(opts?.rate ?? 1.0, startAt);
+
+    let tail: AudioNode = src;
+    const extraNodes: AudioNode[] = [];
+
+    if (opts?.bassBoostDb) {
+      const shelf = ctx.createBiquadFilter();
+      shelf.type = "lowshelf";
+      shelf.frequency.setValueAtTime(110, startAt);
+      shelf.gain.setValueAtTime(opts.bassBoostDb, startAt);
+      tail.connect(shelf);
+      tail = shelf;
+      extraNodes.push(shelf);
+    }
+
+    if (opts?.lowpassHz) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(opts.lowpassHz, startAt);
+      tail.connect(lp);
+      tail = lp;
+      extraNodes.push(lp);
+    }
+
+    const gainNode = ctx.createGain();
+    const targetGain = opts?.gain ?? 0.9;
+    gainNode.gain.setValueAtTime(targetGain, startAt);
+
+    const availableDur =
+      (entry.buffer.duration - entry.trimStart) / (opts?.rate ?? 1.0);
+    const playDur = opts?.maxDuration
+      ? Math.min(opts.maxDuration, availableDur)
+      : availableDur;
+
+    if (opts?.fadeOut && playDur > opts.fadeOut) {
+      const fadeStart = startAt + playDur - opts.fadeOut;
+      gainNode.gain.setValueAtTime(targetGain, fadeStart);
+      gainNode.gain.exponentialRampToValueAtTime(0.0008, startAt + playDur);
+    }
+
+    tail.connect(gainNode);
+    gainNode.connect(this.masterGain);
+
+    src.onended = () => {
+      src.disconnect();
+      extraNodes.forEach((n) => n.disconnect());
+      gainNode.disconnect();
+    };
+
+    if (opts?.maxDuration) {
+      src.start(startAt, entry.trimStart, playDur * (opts?.rate ?? 1.0));
+    } else {
+      src.start(startAt, entry.trimStart);
+    }
+    return true;
   }
 
   public enable(): void {
@@ -141,14 +357,16 @@ class ArenaAudioEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(0.26, now, 0.15);
+      this.masterGain.gain.setTargetAtTime(0.55, now, 0.12);
     }
     this.enabled = true;
-    this.playUltSlash(1.0);
+    this.notify();
+    this.playKick("normal");
   }
 
   public disable(): void {
     this.enabled = false;
+    this.notify();
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
@@ -156,256 +374,225 @@ class ArenaAudioEngine {
     }
   }
 
-  public playKick(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(165, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.16);
-    gain.gain.setValueAtTime(0.62, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.2);
-  }
-
-  public playUltSlash(pitch = 1.0): void {
-    if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(150 * pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(30, now + 0.24);
-    gain.gain.setValueAtTime(0.45, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.28);
-
-    // Reuse pre-baked metallic blade noise buffer (zero allocation)
-    if (this.slashNoiseBuffer) {
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = this.slashNoiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(2600 * pitch, now);
-      bp.Q.setValueAtTime(3.0, now);
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.28, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      noise.connect(bp);
-      bp.connect(ng);
-      ng.connect(this.masterGain);
-      noise.onended = () => {
-        noise.disconnect();
-        bp.disconnect();
-        ng.disconnect();
-      };
-      noise.start(now);
-    }
-  }
-
   /**
-   * Authentic stadium referee pea-whistle (Acme Thunderer / Fox 40 style):
-   * - Piercing dual-chamber sine tones (~2820 Hz & ~3110 Hz) creating a sharp ~290 Hz ring.
-   * - True amplitude+pitch pea-ball flutter (~28 Hz trill) instead of a flat synth beep.
-   * - High-frequency breath hiss through the whistle barrel + short stadium slapback echo.
+   * Real recorded leather football kick / shooting audio!
+   * - "normal": crisp quick ball kick (UI taps / light strikes)
+   * - "power":  heavy outdoor leather football shot (standard match shots)
+   * - "ult":    layered dual-strike cannon shot (Ult shots, Super Goals, Blue Lock Man strikes)
    */
-  public playWhistle(kind: "kickoff" | "halftime" | "fulltime" = "kickoff"): void {
+  public playKick(intensity: KickIntensity = "normal"): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const ctx = this.ctx;
-    const master = this.masterGain;
-    const base = ctx.currentTime;
 
-    const notes: Array<{ start: number; dur: number; pitch: number; gain: number }> =
-      kind === "kickoff"
-        ? [{ start: 0, dur: 0.56, pitch: 1.0, gain: 1.0 }]
-        : kind === "halftime"
-        ? [
-            { start: 0, dur: 0.24, pitch: 0.99, gain: 0.92 },
-            { start: 0.34, dur: 0.62, pitch: 1.01, gain: 1.0 },
-          ]
-        : [
-            { start: 0, dur: 0.2, pitch: 0.98, gain: 0.88 },
-            { start: 0.29, dur: 0.22, pitch: 1.0, gain: 0.94 },
-            { start: 0.6, dur: 0.72, pitch: 1.02, gain: 1.05 },
-          ];
+    const jitter = 0.96 + Math.random() * 0.08;
 
-    // Subtle open-stadium echo bus (shared for this whistle call, disconnected after tail)
-    const dryBus = ctx.createGain();
-    dryBus.gain.setValueAtTime(1.0, base);
-    dryBus.connect(master);
-
-    const delay = ctx.createDelay(0.4);
-    delay.delayTime.setValueAtTime(0.115, base);
-    const echoFilter = ctx.createBiquadFilter();
-    echoFilter.type = "lowpass";
-    echoFilter.frequency.setValueAtTime(2400, base);
-    const echoGain = ctx.createGain();
-    echoGain.gain.setValueAtTime(0.24, base);
-    dryBus.connect(delay);
-    delay.connect(echoFilter);
-    echoFilter.connect(echoGain);
-    echoGain.connect(master);
-
-    // One-shot cleanup after echo finishes
-    const lastNote = notes[notes.length - 1];
-    const totalEnd = base + lastNote.start + lastNote.dur + 0.45;
-    window.setTimeout(() => {
-      try {
-        dryBus.disconnect();
-        delay.disconnect();
-        echoFilter.disconnect();
-        echoGain.disconnect();
-      } catch {
-        // Ignore already-disconnected nodes
+    if (intensity === "ult") {
+      const playedPower = this.playSample("kickPower", {
+        gain: 1.05,
+        rate: 0.91 * jitter,
+        bassBoostDb: 6,
+      });
+      const playedVolley = this.playSample("kickVolley", {
+        gain: 0.85,
+        rate: 1.05 * jitter,
+        delay: 0.014,
+      });
+      if (playedPower || playedVolley) {
+        this.playAirWhip(0.18);
+        return;
       }
-    }, Math.ceil((totalEnd - base) * 1000) + 120);
-
-    for (const n of notes) {
-      const t0 = base + n.start;
-      const t1 = t0 + n.dur;
-
-      // Dual chamber resonance (pure shrill sines beat together like a real brass/plastic pea whistle)
-      const oscA = ctx.createOscillator();
-      const oscB = ctx.createOscillator();
-      const oscC = ctx.createOscillator();
-      oscA.type = "sine";
-      oscB.type = "sine";
-      oscC.type = "sine";
-
-      // Slight breath-pressure chirp upward on attack, then steady ring
-      oscA.frequency.setValueAtTime(2740 * n.pitch, t0);
-      oscA.frequency.exponentialRampToValueAtTime(2845 * n.pitch, t0 + 0.032);
-      oscB.frequency.setValueAtTime(3010 * n.pitch, t0);
-      oscB.frequency.exponentialRampToValueAtTime(3120 * n.pitch, t0 + 0.032);
-      // Subtle harmonic shimmer
-      oscC.frequency.setValueAtTime(5960 * n.pitch, t0);
-
-      const gA = ctx.createGain();
-      const gB = ctx.createGain();
-      const gC = ctx.createGain();
-      gA.gain.setValueAtTime(0.22 * n.gain, t0);
-      gB.gain.setValueAtTime(0.18 * n.gain, t0);
-      gC.gain.setValueAtTime(0.035 * n.gain, t0);
-
-      // Pea-ball flutter: real choppy AM + subtle FM trill (~29 Hz)
-      const peaLfo = ctx.createOscillator();
-      peaLfo.type = "sine";
-      peaLfo.frequency.setValueAtTime(29, t0);
-
-      const peaFm = ctx.createGain();
-      peaFm.gain.setValueAtTime(52, t0);
-      peaLfo.connect(peaFm);
-      peaFm.connect(oscA.frequency);
-      peaFm.connect(oscB.frequency);
-
-      const peaAmNode = ctx.createGain();
-      peaAmNode.gain.setValueAtTime(0.68, t0);
-      const peaAmDepth = ctx.createGain();
-      peaAmDepth.gain.setValueAtTime(0.32, t0);
-      peaLfo.connect(peaAmDepth);
-      peaAmDepth.connect(peaAmNode.gain);
-
-      // Crisp breath air rush through the whistle mouthpiece
-      let airSrc: AudioBufferSourceNode | null = null;
-      let airBp: BiquadFilterNode | null = null;
-      let airGain: GainNode | null = null;
-      if (this.whiteNoiseBuffer) {
-        airSrc = ctx.createBufferSource();
-        airSrc.buffer = this.whiteNoiseBuffer;
-        airSrc.loop = true;
-        airBp = ctx.createBiquadFilter();
-        airBp.type = "bandpass";
-        airBp.frequency.setValueAtTime(3150 * n.pitch, t0);
-        airBp.Q.setValueAtTime(2.4, t0);
-        airGain = ctx.createGain();
-        airGain.gain.setValueAtTime(0.14 * n.gain, t0);
-        airSrc.connect(airBp);
-        airBp.connect(airGain);
-        airGain.connect(peaAmNode);
+    } else if (intensity === "power") {
+      this.kickToggle = !this.kickToggle;
+      const primary: SampleKey = this.kickToggle ? "kickPower" : "kickVolley";
+      const played = this.playSample(primary, {
+        gain: 0.96,
+        rate: jitter,
+        bassBoostDb: 3.5,
+      });
+      if (played) {
+        this.playAirWhip(0.09);
+        return;
       }
-
-      // Main envelope: sharp referee attack -> sustained trill -> crisp tongue stop
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t0);
-      env.gain.linearRampToValueAtTime(0.95, t0 + 0.016);
-      env.gain.setValueAtTime(0.88, Math.max(t0 + 0.03, t1 - 0.045));
-      env.gain.exponentialRampToValueAtTime(0.0001, t1);
-
-      oscA.connect(gA);
-      oscB.connect(gB);
-      oscC.connect(gC);
-      gA.connect(peaAmNode);
-      gB.connect(peaAmNode);
-      gC.connect(peaAmNode);
-      peaAmNode.connect(env);
-      env.connect(dryBus);
-
-      oscA.onended = () => {
-        oscA.disconnect();
-        oscB.disconnect();
-        oscC.disconnect();
-        gA.disconnect();
-        gB.disconnect();
-        gC.disconnect();
-        peaLfo.disconnect();
-        peaFm.disconnect();
-        peaAmDepth.disconnect();
-        peaAmNode.disconnect();
-        env.disconnect();
-        if (airSrc) airSrc.disconnect();
-        if (airBp) airBp.disconnect();
-        if (airGain) airGain.disconnect();
-      };
-
-      peaLfo.start(t0);
-      oscA.start(t0);
-      oscB.start(t0);
-      oscC.start(t0);
-      if (airSrc) airSrc.start(t0);
-
-      peaLfo.stop(t1 + 0.02);
-      oscA.stop(t1 + 0.02);
-      oscB.stop(t1 + 0.02);
-      oscC.stop(t1 + 0.02);
-      if (airSrc) airSrc.stop(t1 + 0.02);
+    } else {
+      const played = this.playSample("kickPass", {
+        gain: 0.65,
+        rate: 1.02 * jitter,
+      });
+      if (played) return;
     }
+
+    // Fallback acoustic leather thump if samples are still decoding
+    this.playSynthLeatherKick(intensity === "ult" ? 1.15 : 0.85);
   }
 
-  /**
-   * Ready-to-use football sound library (can be hooked into match actions, misses & transitions):
-   */
-
-  /** Clean nylon net swish when a shot ripples the back of the goal. */
-  public playNetSwish(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain || !this.whiteNoiseBuffer) return;
+  private playAirWhip(volume: number): void {
+    if (!this.ctx || !this.masterGain || !this.whiteNoiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.whiteNoiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.frequency.setValueAtTime(2200, now);
-    bp.frequency.exponentialRampToValueAtTime(680, now + 0.24);
-    bp.Q.setValueAtTime(1.1, now);
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+    bp.Q.setValueAtTime(1.4, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(volume, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+    src.stop(now + 0.2);
+  }
+
+  private playSynthLeatherKick(power = 1.0): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(155 * power, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+    gain.gain.setValueAtTime(0.62 * power, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  /**
+   * Ult activation impact — real heavy football cannon strike layered with air whip
+   * instead of a sci-fi synth beep.
+   */
+  public playUltSlash(pitch = 1.0): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    const rate = Math.max(0.84, Math.min(1.14, 0.92 + (pitch - 1.0) * 0.25));
+    const a = this.playSample("kickPower", {
+      gain: 1.0,
+      rate,
+      bassBoostDb: 6,
+    });
+    const b = this.playSample("kickVolley", {
+      gain: 0.78,
+      rate: rate * 1.12,
+      delay: 0.018,
+    });
+    if (a || b) {
+      this.playAirWhip(0.22);
+      return;
+    }
+    this.playSynthLeatherKick(1.1);
+  }
+
+  /**
+   * Real recorded stadium referee pea-whistle (kickoff / halftime / fulltime).
+   */
+  public playWhistle(kind: "kickoff" | "halftime" | "fulltime" = "kickoff"): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+
+    const hasShort = this.samples.has("whistleShort");
+    const hasLong = this.samples.has("whistleLong");
+
+    if (hasShort || hasLong) {
+      if (kind === "kickoff") {
+        this.playSample(hasLong ? "whistleLong" : "whistleShort", {
+          gain: 0.58,
+          rate: 1.02,
+          maxDuration: 0.65,
+          fadeOut: 0.08,
+        });
+      } else if (kind === "halftime") {
+        this.playSample(hasShort ? "whistleShort" : "whistleLong", {
+          gain: 0.52,
+          rate: 1.0,
+          maxDuration: 0.26,
+          fadeOut: 0.05,
+        });
+        this.playSample(hasLong ? "whistleLong" : "whistleShort", {
+          gain: 0.6,
+          rate: 1.03,
+          delay: 0.36,
+          maxDuration: 0.72,
+          fadeOut: 0.1,
+        });
+      } else {
+        this.playSample(hasShort ? "whistleShort" : "whistleLong", {
+          gain: 0.5,
+          rate: 0.99,
+          maxDuration: 0.22,
+          fadeOut: 0.04,
+        });
+        this.playSample(hasShort ? "whistleShort" : "whistleLong", {
+          gain: 0.54,
+          rate: 1.01,
+          delay: 0.3,
+          maxDuration: 0.24,
+          fadeOut: 0.05,
+        });
+        this.playSample(hasLong ? "whistleLong" : "whistleShort", {
+          gain: 0.64,
+          rate: 1.03,
+          delay: 0.62,
+          maxDuration: 0.85,
+          fadeOut: 0.12,
+        });
+      }
+      return;
+    }
+
+    // Minimal fallback whistle if samples are still decoding
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(2860, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+
+  /** Clean nylon net swish + ball-in-net thump when a shot rips the back of the goal. */
+  public playNetSwish(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    // Muffled ball-hitting-net thump
+    this.playSample("ballBounce", {
+      gain: 0.55,
+      rate: 0.78,
+      lowpassHz: 950,
+    });
+
+    if (!this.whiteNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(2300, now);
+    bp.frequency.exponentialRampToValueAtTime(620, now + 0.28);
+    bp.Q.setValueAtTime(1.0, now);
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.32, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     src.connect(bp);
     bp.connect(gain);
     gain.connect(this.masterGain);
@@ -415,80 +602,43 @@ class ArenaAudioEngine {
       gain.disconnect();
     };
     src.start(now);
-    src.stop(now + 0.3);
+    src.stop(now + 0.34);
   }
 
-  /** Crisp instep leather ball pass + subtle turf scuff (ready for Pass action). */
+  /** Real recorded crisp instep football pass. */
   public playBootPass(): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(58, now + 0.09);
-    gain.gain.setValueAtTime(0.45, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.12);
-
-    if (this.whiteNoiseBuffer) {
-      const scuff = this.ctx.createBufferSource();
-      scuff.buffer = this.whiteNoiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(1250, now);
-      bp.Q.setValueAtTime(1.6, now);
-      const sg = this.ctx.createGain();
-      sg.gain.setValueAtTime(0.14, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      scuff.connect(bp);
-      bp.connect(sg);
-      sg.connect(this.masterGain);
-      scuff.onended = () => {
-        scuff.disconnect();
-        bp.disconnect();
-        sg.disconnect();
-      };
-      scuff.start(now);
-      scuff.stop(now + 0.09);
+    const jitter = 0.96 + Math.random() * 0.1;
+    if (this.playSample("kickPass", { gain: 0.85, rate: jitter })) {
+      return;
     }
+    this.playSynthLeatherKick(0.65);
   }
 
-  /** Quick soft double-tap ball touch & grass glide (ready for Dribble action). */
+  /** Real recorded quick double-tap football dribble touches. */
   public playDribbleTouch(): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const base = this.ctx.currentTime;
-    [0, 0.11].forEach((offset, idx) => {
-      if (!this.ctx || !this.masterGain) return;
-      const t = base + offset;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(idx === 0 ? 155 : 178, t);
-      osc.frequency.exponentialRampToValueAtTime(52, t + 0.07);
-      g.gain.setValueAtTime(0.28, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-      osc.connect(g);
-      g.connect(this.masterGain);
-      osc.onended = () => {
-        osc.disconnect();
-        g.disconnect();
-      };
-      osc.start(t);
-      osc.stop(t + 0.09);
+    const a = this.playSample("ballBounce", {
+      gain: 0.45,
+      rate: 1.15,
+      lowpassHz: 1800,
     });
+    const b = this.playSample("kickPass", {
+      gain: 0.48,
+      rate: 1.12,
+      delay: 0.13,
+      lowpassHz: 2200,
+    });
+    if (a || b) return;
+    this.playSynthLeatherKick(0.45);
   }
 
-  /** Metallic crossbar / goalpost clang for close misses. */
+  /** Real leather ball strike smashing into the metallic crossbar / goalpost. */
   public playPostClang(): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
+    // Real ball impact transient
+    this.playSample("kickVolley", { gain: 0.65, rate: 1.15 });
+
     const now = this.ctx.currentTime;
     [620, 1430, 2190].forEach((freq, i) => {
       if (!this.ctx || !this.masterGain) return;
@@ -496,9 +646,9 @@ class ArenaAudioEngine {
       const g = this.ctx.createGain();
       osc.type = i === 0 ? "triangle" : "sine";
       osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.985, now + 0.45);
-      g.gain.setValueAtTime(0.26 / (i + 1), now);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + (0.48 - i * 0.08));
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.985, now + 0.48);
+      g.gain.setValueAtTime(0.3 / (i + 1), now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + (0.5 - i * 0.08));
       osc.connect(g);
       g.connect(this.masterGain);
       osc.onended = () => {
@@ -506,13 +656,14 @@ class ArenaAudioEngine {
         g.disconnect();
       };
       osc.start(now);
-      osc.stop(now + 0.5);
+      osc.stop(now + 0.52);
     });
   }
 
   /** Stadium crowd "OOH!" gasp swell for near misses and dramatic saves. */
   public playCrowdGasp(): void {
-    if (!this.enabled || !this.ctx || !this.masterGain || !this.whiteNoiseBuffer) return;
+    if (!this.enabled || !this.ctx || !this.masterGain || !this.whiteNoiseBuffer)
+      return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.whiteNoiseBuffer;
@@ -524,7 +675,7 @@ class ArenaAudioEngine {
     bp.Q.setValueAtTime(1.4, now);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.32, now + 0.12);
+    g.gain.linearRampToValueAtTime(0.3, now + 0.12);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
     src.connect(bp);
     bp.connect(g);
@@ -538,132 +689,81 @@ class ArenaAudioEngine {
     src.stop(now + 0.7);
   }
 
+  /**
+   * Real football goal audio:
+   * - Instant nylon net swish & muffled net impact
+   * - Authentic recorded stadium goal crowd eruption (super-goal-cheer.mp3 + goal-roar.mp3)
+   */
   public playGoalRoar(isJackpot = false, isRival = false): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
 
-    // Crisp net ripple right on goal impact
+    // Immediate net ripple on ball impact
     this.playNetSwish();
 
-    // Punchy stadium goal horn chord
-    const hornFreqs = isRival ? [130.8, 155.6] : isJackpot ? [196.0, 246.9, 293.7] : [174.6, 220.0, 261.6];
-    hornFreqs.forEach((f) => {
-      if (!this.ctx || !this.masterGain) return;
-      const hOsc = this.ctx.createOscillator();
-      const hLp = this.ctx.createBiquadFilter();
-      const hGain = this.ctx.createGain();
-      hOsc.type = "sawtooth";
-      hOsc.frequency.setValueAtTime(f, now);
-      hLp.type = "lowpass";
-      hLp.frequency.setValueAtTime(isRival ? 680 : 1200, now);
-      hGain.gain.setValueAtTime(0.001, now);
-      hGain.gain.linearRampToValueAtTime(isRival ? 0.14 : 0.16, now + 0.04);
-      hGain.gain.exponentialRampToValueAtTime(0.001, now + (isRival ? 0.55 : isJackpot ? 0.95 : 0.65));
-      hOsc.connect(hLp);
-      hLp.connect(hGain);
-      hGain.connect(this.masterGain);
-      hOsc.onended = () => {
-        hOsc.disconnect();
-        hLp.disconnect();
-        hGain.disconnect();
-      };
-      hOsc.start(now);
-      hOsc.stop(now + 1.0);
+    if (isRival) {
+      // Distant opponent goal murmur + crowd gasp (no Blue Lock celebration)
+      this.playCrowdGasp();
+      this.playSample("goalRoar", {
+        gain: 0.24,
+        rate: 0.88,
+        delay: 0.08,
+        lowpassHz: 900,
+        maxDuration: 1.5,
+        fadeOut: 0.6,
+      });
+      return;
+    }
+
+    // Blue Lock goal: authentic packed stadium crowd eruption!
+    const playedCheer = this.playSample("superGoalCheer", {
+      gain: isJackpot ? 0.88 : 0.7,
+      rate: isJackpot ? 1.03 : 0.98,
+      delay: 0.04,
+      maxDuration: isJackpot ? 2.8 : 2.1,
+      fadeOut: 0.75,
     });
 
-    if (isRival) return;
-
-    // Triumphant rising fanfare arpeggio for Blue Lock goals
-    const freqs = isJackpot
-      ? [261.6, 329.6, 392.0, 523.25, 659.25]
-      : [261.6, 329.6, 392.0];
-    freqs.forEach((f, idx) => {
-      if (!this.ctx || !this.masterGain) return;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      const lp = this.ctx.createBiquadFilter();
-      osc.type = isJackpot ? "sawtooth" : "triangle";
-      osc.frequency.setValueAtTime(f, now + idx * 0.055);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.055);
-      gain.gain.linearRampToValueAtTime(
-        isJackpot ? 0.18 : 0.16,
-        now + idx * 0.055 + 0.04
-      );
-      gain.gain.exponentialRampToValueAtTime(
-        0.001,
-        now + idx * 0.055 + (isJackpot ? 0.85 : 0.52)
-      );
-      lp.type = "lowpass";
-      lp.frequency.setValueAtTime(isJackpot ? 2500 : 1600, now);
-      osc.connect(lp);
-      lp.connect(gain);
-      gain.connect(this.masterGain);
-      osc.onended = () => {
-        osc.disconnect();
-        lp.disconnect();
-        gain.disconnect();
-      };
-      osc.start(now + idx * 0.055);
-      osc.stop(now + idx * 0.055 + 0.92);
-    });
-
-    // Crowd roar swell (reuse pre-baked noise buffer pitched down)
-    if (this.slashNoiseBuffer) {
-      const cheer = this.ctx.createBufferSource();
-      cheer.buffer = this.slashNoiseBuffer;
-      cheer.playbackRate.setValueAtTime(0.24, now);
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(750, now);
-      bp.Q.setValueAtTime(0.7, now);
-      const cg = this.ctx.createGain();
-      cg.gain.setValueAtTime(0.001, now);
-      cg.gain.linearRampToValueAtTime(isJackpot ? 0.36 : 0.25, now + 0.08);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
-      cheer.connect(bp);
-      bp.connect(cg);
-      cg.connect(this.masterGain);
-      cheer.onended = () => {
-        cheer.disconnect();
-        bp.disconnect();
-        cg.disconnect();
-      };
-      cheer.start(now);
+    if (isJackpot || !playedCheer) {
+      this.playSample("goalRoar", {
+        gain: isJackpot ? 0.62 : 0.75,
+        rate: 1.0,
+        delay: 0.1,
+        maxDuration: isJackpot ? 3.0 : 2.2,
+        fadeOut: 0.85,
+      });
     }
   }
 
+  /**
+   * Real goalkeeper glove parry / defender tackle block thud
+   * (replaces the old arcade square-wave buzz).
+   */
   public playBlockClang(): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-    [320, 480].forEach((f) => {
-      if (!this.ctx || !this.masterGain) return;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = "square";
-      osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.45, now + 0.18);
-      gain.gain.setValueAtTime(0.18, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.onended = () => {
-        osc.disconnect();
-        gain.disconnect();
-      };
-      osc.start(now);
-      osc.stop(now + 0.22);
+    const jitter = 0.94 + Math.random() * 0.12;
+    const a = this.playSample("ballBounce", {
+      gain: 0.95,
+      rate: 0.88 * jitter,
+      bassBoostDb: 4,
     });
+    const b = this.playSample("kickVolley", {
+      gain: 0.55,
+      rate: 0.82 * jitter,
+      lowpassHz: 920,
+      delay: 0.012,
+    });
+    if (a || b) return;
+
+    this.playSynthLeatherKick(0.8);
   }
 
   public playGachaOutcome(rarity: Rarity): void {
     if (rarity === "UR") {
-      this.playUltSlash(1.65);
-      this.playGoalRoar(true);
+      this.playGoalRoar(true, false);
     } else if (rarity === "SSR") {
-      this.playUltSlash(1.4);
-      this.playGoalRoar(true);
+      this.playGoalRoar(true, false);
     } else if (rarity === "SR") {
-      this.playGoalRoar(false);
+      this.playGoalRoar(false, false);
     } else {
       this.playBlockClang();
     }

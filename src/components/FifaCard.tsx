@@ -761,8 +761,8 @@ export default function FifaCard({
             </div>
           )}
           {!locked && owned ? (
-            <span className="font-mono text-[7px] text-manga-white/55">
-              LV.{owned.level}
+            <span className="font-mono text-[7px] text-amber-300/85">
+              {owned.stars > 0 ? `★${owned.stars}` : "★0"}
             </span>
           ) : locked ? (
             <span className="font-mono text-[7px] text-amber-300/80 uppercase">
@@ -838,9 +838,9 @@ export default function FifaCard({
               <span
                 className={`font-mono tracking-widest uppercase ${
                   isLarge ? "text-[11px]" : "text-[9px]"
-                } text-manga-white/60`}
+                } text-manga-white/65`}
               >
-                LV.{owned.level} // {card.jerseyNumber}
+                {owned.stars > 0 ? `★${owned.stars} LB` : "BASE"} // {card.jerseyNumber}
               </span>
             ) : (
               <span

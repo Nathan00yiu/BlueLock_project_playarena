@@ -379,9 +379,6 @@ export default function StoryModeView({
                         : selectedChapter.stage.firstClearGems}{" "}
                       {clearedSet.has(selectedChapter.id) ? "REPEAT" : "1ST CLEAR"}
                     </span>
-                    <span className="px-2.5 py-1 border border-amber-400/50 text-amber-300">
-                      ⚡ {selectedChapter.stage.trainingReward}
-                    </span>
                   </div>
                 </div>
 

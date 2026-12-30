@@ -18,6 +18,7 @@ import { useGameStore, type PullHistoryEntry } from "@/store/gameStore";
 import FifaCard from "./FifaCard";
 import BlueLockManPullModal from "./BlueLockManPullModal";
 import CardPreviewModal from "./CardPreviewModal";
+import BannerRatesModal from "./BannerRatesModal";
 
 interface ScoutViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -28,10 +29,13 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
   const { state, executeScout } = useGameStore();
   const [bannerId, setBannerId] = useState<BannerId>("isagi_gamble_up");
   const [activePull, setActivePull] = useState<{
+    pullId: number;
     result: ScoutPullResult;
     entries: PullHistoryEntry[];
   } | null>(null);
+  const pullSeqRef = React.useRef(0);
   const [previewCard, setPreviewCard] = useState<CharacterCard | null>(null);
+  const [showRatesModal, setShowRatesModal] = useState(false);
 
   const banner = SCOUT_BANNERS[bannerId];
   const featuredCards = banner.featuredCardIds
@@ -45,7 +49,8 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
   const triggerPull = (count: 1 | 10) => {
     const res = executeScout(bannerId, count);
     if (!res) return;
-    setActivePull(res);
+    pullSeqRef.current += 1;
+    setActivePull({ pullId: pullSeqRef.current, ...res });
   };
 
   return (
@@ -135,8 +140,17 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
 
             {/* Shot Outcome Rules Box */}
             <div className="border border-manga-white/15 bg-pitch/90 p-4 space-y-2 font-mono text-[11px]">
-              <div className="text-manga-white/50 tracking-[0.18em] uppercase text-[10px]">
-                BLUE LOCK MAN GOAL TELEMETRY
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-manga-white/50 tracking-[0.18em] uppercase text-[10px]">
+                  BLUE LOCK MAN GOAL TELEMETRY
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRatesModal(true)}
+                  className="manga-cut-badge px-2.5 py-1 border border-ego-cyan/70 bg-ego-cyan/15 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-mono text-[10px] font-bold tracking-[0.14em] uppercase transition-colors"
+                >
+                  % DETAIL
+                </button>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-rose-400 font-bold">ULTRA SUPER GOAL</span>
@@ -234,10 +248,27 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
       {/* Blue Lock Man Shoot-to-Pull Cinematic Modal */}
       {activePull && (
         <BlueLockManPullModal
+          key={activePull.pullId}
           pullResult={activePull.result}
           entries={activePull.entries}
           onAuraOverride={onAuraOverride}
           onClose={() => setActivePull(null)}
+          onPullTenMore={
+            activePull.entries.length === 10 ? () => triggerPull(10) : undefined
+          }
+          canPullTenMore={canPull10}
+          tenPullCostLabel={
+            devMode ? "FREE (DEV ∞)" : `◆ ${TEN_PULL_COST.toLocaleString()} GEMS`
+          }
+        />
+      )}
+
+      {/* Banner Per-Character Drop % Detail Modal */}
+      {showRatesModal && (
+        <BannerRatesModal
+          bannerId={bannerId}
+          onClose={() => setShowRatesModal(false)}
+          onPreviewCard={(card) => setPreviewCard(card)}
         />
       )}
 

@@ -1,4 +1,5 @@
 import type { RivalStage } from "./stages.ts";
+import { withBasePath } from "../lib/assetPath.ts";
 
 export interface StoryDialogue {
   speaker: string;
@@ -34,7 +35,7 @@ export const STORY_ARCS: Array<{
   { id: "world_cup", label: "U-20 WORLD CUP // NEW GEN XI", mangaRange: "CH. 295 – LATEST", accentColor: "#FF3B7F" },
 ];
 
-export const STORY_CHAPTERS: StoryChapter[] = [
+const RAW_STORY_CHAPTERS: StoryChapter[] = [
   // =========================================================================
   // ARC 1: FIRST SELECTION (CH. 1 – 38)
   // =========================================================================
@@ -850,6 +851,11 @@ export const STORY_CHAPTERS: StoryChapter[] = [
     },
   },
 ];
+
+export const STORY_CHAPTERS: StoryChapter[] = RAW_STORY_CHAPTERS.map((ch) => ({
+  ...ch,
+  bannerPanel: withBasePath(ch.bannerPanel),
+}));
 
 export const STORY_CHAPTER_BY_ID: Record<string, StoryChapter> = Object.fromEntries(
   STORY_CHAPTERS.map((ch) => [ch.id, ch])

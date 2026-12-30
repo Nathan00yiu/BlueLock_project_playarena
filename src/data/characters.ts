@@ -1,4 +1,5 @@
 import { EXPANSION_BLUEPRINTS } from "./charactersExpansion.ts";
+import { withBasePath } from "../lib/assetPath.ts";
 import {
   buildCardUlts,
   type CharacterUlt,
@@ -385,8 +386,8 @@ export function pickRandomUltPanel(
 ): string {
   if (card.isStarterFacility) return "";
   const dir = card.ultPanelDir ?? card.characterKey;
-  const candidates = [1, 2, 3, 4, 5].map(
-    (num) => `/panels/optimized/edited/${dir}/${dir}-${num}.webp`
+  const candidates = [1, 2, 3, 4, 5].map((num) =>
+    withBasePath(`/panels/optimized/edited/${dir}/${dir}-${num}.webp`)
   );
   const pool =
     avoidUrl && candidates.length > 1
@@ -472,7 +473,7 @@ export function getCharacterUltPanel(
       ? set.defenseSave
       : set.conceded;
 
-  return `/panels/optimized/edited/${dir}/${dir}-${num}.webp`;
+  return withBasePath(`/panels/optimized/edited/${dir}/${dir}-${num}.webp`);
 }
 
 export interface CharacterCard {
@@ -2276,9 +2277,9 @@ export const COLLECTIBLE_CARDS: CharacterCard[] = ALL_BLUEPRINTS.flatMap((bp) =>
       ),
       attackUlt: v.attackUlt,
       defenseUlt: v.defenseUlt,
-      panelImage: `/panels/optimized/edited/${ultDir}/${ultDir}-${v.panelNum}.webp`,
-      thumbImage: `/panels/optimized/thumbs/${ultDir}/${ultDir}-${v.panelNum}.webp`,
-      cutoutImage: `/panels/optimized/cards/${bp.key}_${rarity.toLowerCase()}.webp`,
+      panelImage: withBasePath(`/panels/optimized/edited/${ultDir}/${ultDir}-${v.panelNum}.webp`),
+      thumbImage: withBasePath(`/panels/optimized/thumbs/${ultDir}/${ultDir}-${v.panelNum}.webp`),
+      cutoutImage: withBasePath(`/panels/optimized/cards/${bp.key}_${rarity.toLowerCase()}.webp`),
       ultPanelDir: v.ultPanelDir,
       shader: bp.shader,
     };

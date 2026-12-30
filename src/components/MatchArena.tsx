@@ -17,6 +17,7 @@ import {
   evaluateDribbleThreat,
   evaluateSelection,
   formatMatchMinute,
+  chooseSmartAutoPassTarget,
   getAllPassTargets,
   getAttackTimeCost,
   getAvailableUltsForActor,
@@ -248,16 +249,28 @@ export default function MatchArena({
       const isSuperGoal = res.shotTier === "SUPER_GOAL";
       const isSteal = res.shotTier === "STEAL";
       const isGoal = res.outcome === "HOME_GOAL" || res.outcome === "AWAY_GOAL";
-      const isPassOrDribble =
+      const isPassAction =
         res.actionType === "PASS" ||
-        res.actionType === "DRIBBLE" ||
         res.actionType === "PASS_ULT" ||
+        res.outcome === "RIVAL_PASS";
+      const isDribbleAction =
+        res.actionType === "DRIBBLE" ||
         res.actionType === "DRIBBLE_ULT" ||
-        res.outcome === "RIVAL_PASS" ||
         res.outcome === "RIVAL_DRIBBLE";
+      const isPassOrDribble = isPassAction || isDribbleAction;
 
       arenaAudio.ensureUnlocked();
-      arenaAudio.playKick();
+      if (isPassAction) {
+        arenaAudio.playBootPass();
+      } else if (isDribbleAction) {
+        arenaAudio.playDribbleTouch();
+      } else {
+        arenaAudio.playKick(
+          isSuperGoal || Boolean(res.ultVsClash) || res.usedFlow || res.shouldShowCutIn
+            ? "ult"
+            : "power"
+        );
+      }
 
       const startX = res.ballStartX ?? prevMatch.ballX;
       const startY = res.ballStartY ?? prevMatch.ballY;
@@ -332,12 +345,14 @@ export default function MatchArena({
           arenaAudio.playGoalRoar(isSuperGoal, false);
         } else if (res.outcome === "AWAY_GOAL") {
           arenaAudio.playGoalRoar(false, true);
+        } else if (res.outcome === "HOME_CLOSE_MISS") {
+          arenaAudio.playPostClang();
+          arenaAudio.playCrowdGasp();
         } else if (
           res.outcome === "HOME_DEFENSE_SAVE" ||
           res.outcome === "PASS_FAIL" ||
           res.outcome === "DRIBBLE_FAIL" ||
-          res.outcome === "HOME_SAVED" ||
-          res.outcome === "HOME_CLOSE_MISS"
+          res.outcome === "HOME_SAVED"
         ) {
           arenaAudio.playBlockClang();
         }
@@ -592,6 +607,16 @@ export default function MatchArena({
         return;
       }
       if (match.phase === "ATTACK") {
+        // Mandatory Kickoff Pass: ONLY clicking an own Midfielder (100% kickoff target) is allowed!
+        if (match.isKickoffPass) {
+          const validKickoff = getAllPassTargets(match).some(
+            (pt) => pt.targetSlot === slotIndex && pt.isKickoffTarget
+          );
+          if (validKickoff) {
+            executePass(slotIndex, null);
+          }
+          return;
+        }
         // Clicking any teammate on pitch while in Pass Mode (or directly clicking a teammate during Attack) passes to them!
         if (slotIndex !== match.ballCarrierSlot) {
           if (passMode || armedPassUltId) {
@@ -601,6 +626,10 @@ export default function MatchArena({
             executePass(slotIndex, null);
           }
         }
+        return;
+      }
+      // On Rival's mandatory 100% kickoff pass: no defender selection needed!
+      if (match.incomingThreat?.isKickoffPass) {
         return;
       }
       // On DEFENSE: toggle 1–3 available (non-exhausted) defenders
@@ -804,6 +833,15 @@ export default function MatchArena({
       const dribbleUlts = getAvailableUltsForActor(match, carrier, ["DRIBBLE"]);
       const chainLen = match.activeChain?.steps.length ?? 0;
 
+      // 0. Opening Kickoff Pass: MUST tap back to your own Midfielder first (100% guaranteed like real football!)
+      if (match.isKickoffPass) {
+        const kickoffTarget = chooseSmartAutoPassTarget(match, false);
+        if (kickoffTarget) {
+          executePass(kickoffTarget.targetSlot, null);
+          return;
+        }
+      }
+
       // 1. Inside/near PA -> Shoot Ult (or Normal Shot)
       if (paInfo.isNearPa) {
         if (shootUlts.length > 0 && chainLen < MAX_CHAIN_ULTS) {
@@ -823,23 +861,32 @@ export default function MatchArena({
         return;
       }
 
-      // 2. Far from PA -> Dribble Ult to surge into PA, or Pass Ult to an open teammate near PA!
-      if (dribbleUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+      // 2. Far from PA -> Backline (GK / DF) plays high-percentage passes into Midfield first;
+      //    Midfielders / Forwards use Dribble Ult or safe progressive passes toward PA!
+      const isBacklineCarrier = carrier.role === "GK" || carrier.role === "DF";
+      const canChainPassUlt = passUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1;
+
+      if (!isBacklineCarrier && dribbleUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
         executeDribble(dribbleUlts[0].id);
         return;
       }
-      const targets = getAllPassTargets(match).sort((a, b) => {
-        const scoreA = (a.paInfo.isNearPa ? 40 : 0) + a.normalSuccessPct + a.targetActor.pitchX * 0.5;
-        const scoreB = (b.paInfo.isNearPa ? 40 : 0) + b.normalSuccessPct + b.targetActor.pitchX * 0.5;
-        return scoreB - scoreA;
-      });
-      const bestTarget = targets[0];
-      if (bestTarget && passUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+
+      const bestTarget = chooseSmartAutoPassTarget(match, canChainPassUlt);
+      if (bestTarget && canChainPassUlt && bestTarget.ultSuccessPct >= 58) {
         executePass(bestTarget.targetSlot, passUlts[0].id);
         return;
       }
-      if (bestTarget && bestTarget.targetActor.pitchX > carrier.pitchX + 4) {
+      if (
+        bestTarget &&
+        (carrier.role === "GK" ||
+          bestTarget.normalSuccessPct >= 52 ||
+          (isBacklineCarrier && bestTarget.normalSuccessPct >= 44))
+      ) {
         executePass(bestTarget.targetSlot, null);
+        return;
+      }
+      if (dribbleUlts.length > 0 && chainLen < MAX_CHAIN_ULTS - 1) {
+        executeDribble(dribbleUlts[0].id);
         return;
       }
       executeDribble(null);
@@ -1024,7 +1071,6 @@ export default function MatchArena({
                       ◆ {cleared ? stage.repeatGems : stage.firstClearGems}{" "}
                       {cleared ? "GEMS" : "FIRST CLEAR"}
                     </span>
-                    <span className="text-amber-300">⚡{stage.trainingReward}</span>
                   </div>
 
                   <button
@@ -1493,59 +1539,66 @@ export default function MatchArena({
                 </div>
               </div>
 
-              {/* Normal Football Actions */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isInputLocked}
-                  onClick={() => {
-                    setArmedPassUltId(null);
-                    setPassMode((v) => !v);
-                  }}
-                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
-                    passMode && !armedPassUltId
-                      ? "bg-emerald-400 text-pitch border-emerald-300"
-                      : "border-emerald-400/70 text-emerald-300 hover:bg-emerald-400/15"
-                  }`}
-                >
-                  {passMode && !armedPassUltId
-                    ? "CANCEL PASS"
-                    : `NORMAL PASS (${PASS_DRIBBLE_MINUTES}')`}
-                </button>
+              {/* Normal Football Actions (locked during mandatory 100% Kickoff Pass!) */}
+              {match.isKickoffPass ? (
+                <div className="px-3.5 py-2 border border-emerald-400/75 bg-emerald-400/15 font-mono text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                  KICKOFF RESTART // MUST PASS TO OWN MIDFIELDER (100% GUARANTEED)
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => {
+                      setArmedPassUltId(null);
+                      setPassMode((v) => !v);
+                    }}
+                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                      passMode && !armedPassUltId
+                        ? "bg-emerald-400 text-pitch border-emerald-300"
+                        : "border-emerald-400/70 text-emerald-300 hover:bg-emerald-400/15"
+                    }`}
+                  >
+                    {passMode && !armedPassUltId
+                      ? "CANCEL PASS"
+                      : `NORMAL PASS (${PASS_DRIBBLE_MINUTES}')`}
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={isInputLocked}
-                  onClick={() => executeDribble(null)}
-                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
-                    dribbleEval?.threatLevel === "HEAVY"
-                      ? "border-rose-400/80 text-rose-300 hover:bg-rose-500/15"
-                      : dribbleEval?.threatLevel === "GUARDED"
-                      ? "border-amber-400/75 text-amber-300 hover:bg-amber-400/15"
-                      : "border-sky-400/70 text-sky-300 hover:bg-sky-400/15"
-                  }`}
-                >
-                  DRIBBLE ({PASS_DRIBBLE_MINUTES}&apos;)
-                  {dribbleEval ? ` · ${dribbleEval.normalSuccessPct}%` : ""}
-                  {dribbleEval?.ultDefenseSkill ? " ⚠️ DEF ULT" : ""}
-                </button>
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => executeDribble(null)}
+                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                      dribbleEval?.threatLevel === "HEAVY"
+                        ? "border-rose-400/80 text-rose-300 hover:bg-rose-500/15"
+                        : dribbleEval?.threatLevel === "GUARDED"
+                        ? "border-amber-400/75 text-amber-300 hover:bg-amber-400/15"
+                        : "border-sky-400/70 text-sky-300 hover:bg-sky-400/15"
+                    }`}
+                  >
+                    DRIBBLE ({PASS_DRIBBLE_MINUTES}&apos;)
+                    {dribbleEval ? ` · ${dribbleEval.normalSuccessPct}%` : ""}
+                    {dribbleEval?.ultDefenseSkill ? " ⚠️ DEF ULT" : ""}
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={isInputLocked}
-                  onClick={() => executeShoot(null)}
-                  className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
-                    carrierPaInfo?.isNearPa
-                      ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
-                      : "border-manga-white/25 text-manga-white/65 hover:border-rose-400 hover:text-rose-300"
-                  }`}
-                >
-                  NORMAL SHOT ({Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%)
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => executeShoot(null)}
+                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                      carrierPaInfo?.isNearPa
+                        ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
+                        : "border-manga-white/25 text-manga-white/65 hover:border-rose-400 hover:text-rose-300"
+                    }`}
+                  >
+                    NORMAL SHOT ({Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%)
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Ball Carrier's Signature Ults (1 for N/R/SR, 2 for SSR/UR — each usable ONCE per half!) */}
+            {/* Ball Carrier's Signature Ults (disabled/hidden during mandatory 100% Kickoff Pass!) */}
+            {!match.isKickoffPass && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {carrierActor.card.ults.map((ult) => {
                 const unused = isUltAvailableThisHalf(
@@ -1670,31 +1723,42 @@ export default function MatchArena({
                 );
               })}
             </div>
+            )}
 
-            {/* Pass Target Selector Strip (shown in Pass Mode OR always handy as quick pass buttons!) */}
+            {/* Pass Target Selector Strip (during mandatory Kickoff, ONLY own Midfielders are selectable!) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em]">
                 <span
                   className={
-                    armedPassUltId
+                    match.isKickoffPass
+                      ? "text-emerald-300 font-bold"
+                      : armedPassUltId
                       ? "text-amber-300 font-bold"
                       : passMode
                       ? "text-emerald-300 font-bold"
                       : "text-manga-white/60"
                   }
                 >
-                  {armedPassUltId
+                  {match.isKickoffPass
+                    ? "⚽ MANDATORY KICKOFF PASS — PICK YOUR OWN MIDFIELDER TO START PLAY (100% SAFE)"
+                    : armedPassUltId
                     ? "⚡ SELECT PASS ULT RECEIVER (CLICK TEAMMATE TO CHAIN ULT!)"
                     : "PASS TO TEAMMATE (HIGHER % = FEWER HIGH-DEF DEFENDERS AROUND)"}
                 </span>
                 <span className="text-manga-white/45">
-                  ★PA = INSIDE/NEAR PENALTY AREA
+                  {match.isKickoffPass
+                    ? "OTHER ACTIONS LOCKED UNTIL KICKOFF PASS"
+                    : "★PA = INSIDE/NEAR PENALTY AREA"}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {[...passTargets]
+                  .filter((pt) => !match.isKickoffPass || Boolean(pt.isKickoffTarget))
                   .sort((a, b) => {
+                    if (Boolean(a.isKickoffTarget) !== Boolean(b.isKickoffTarget)) {
+                      return a.isKickoffTarget ? -1 : 1;
+                    }
                     const scoreA =
                       (a.paInfo.isNearPa ? 35 : 0) +
                       (armedPassUltId ? a.ultSuccessPct : a.normalSuccessPct);
@@ -1781,6 +1845,33 @@ export default function MatchArena({
                   })}
               </div>
             </div>
+          </div>
+        ) : match.incomingThreat?.isKickoffPass ? (
+          /* ================= MANDATORY RIVAL KICKOFF PASS (100% SAFE — ZERO ULT SPENT) ================= */
+          <div className="border border-emerald-400/50 bg-pitch/95 p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="font-mono space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
+                KICKOFF RESTART // RIVAL BALL (100% SAFE OPENING PASS)
+              </div>
+              <div className="text-xs text-manga-white/80">
+                <strong className="text-manga-white">
+                  {match.incomingThreat.card.shortName}
+                </strong>{" "}
+                taps kickoff back to{" "}
+                <strong className="text-rose-300">
+                  {match.incomingThreat.targetShortName}
+                </strong>{" "}
+                to start play — no Defense Ult or defender stamina is spent.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={isInputLocked}
+              onClick={() => executeDefense([0], null, false)}
+              className="manga-cut-badge px-6 py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-black uppercase tracking-[0.18em] hover:bg-manga-white shadow-[0_0_20px_rgba(0,209,255,0.45)]"
+            >
+              PLAY KICKOFF &rarr;
+            </button>
           </div>
         ) : (
           /* ================= DEFENSE COMMAND CONSOLE (1–3 DEFENDERS + ONCE-PER-HALF DEFENSE ULTS) ================= */
@@ -2103,9 +2194,6 @@ export default function MatchArena({
                   </span>
                 )}
               </div>
-              <div className="px-4 py-2 border border-amber-400/45 bg-amber-400/10 text-amber-300 font-bold">
-                +⚡ {claimedReward.trainingData.toLocaleString()} TRAINING DATA
-              </div>
             </div>
           )}
 
@@ -2276,7 +2364,7 @@ export default function MatchArena({
                           : prev
                       );
                       setHtBenchIdx(null);
-                      arenaAudio.playKick();
+                      arenaAudio.playKick("normal");
                     }}
                     className={`border p-2 flex flex-col items-center gap-0.5 transition-all ${
                       htBenchIdx !== null
@@ -2442,10 +2530,10 @@ export default function MatchArena({
                   MATCH REWARDS ACQUIRED
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono">
-                  <div className="border border-ego-cyan/55 bg-ego-cyan/10 p-3.5 flex items-center justify-between">
+                  <div className="border border-ego-cyan/55 bg-ego-cyan/10 p-3.5 flex items-center justify-between sm:col-span-2">
                     <div>
                       <div className="text-[10px] text-ego-cyan uppercase tracking-widest">
-                        EGO GEMS
+                        EGO GEMS (FOR SCOUT &amp; LIMIT BREAK DUPES)
                       </div>
                       <div className="font-impact text-3xl text-manga-white leading-none mt-1">
                         +◆ {claimedReward.gems.toLocaleString()}
@@ -2456,20 +2544,6 @@ export default function MatchArena({
                         1ST CLEAR BONUS!
                       </span>
                     )}
-                  </div>
-
-                  <div className="border border-amber-400/55 bg-amber-400/10 p-3.5 flex items-center justify-between">
-                    <div>
-                      <div className="text-[10px] text-amber-300 uppercase tracking-widest">
-                        TRAINING DATA
-                      </div>
-                      <div className="font-impact text-3xl text-manga-white leading-none mt-1">
-                        +⚡ {claimedReward.trainingData.toLocaleString()}
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-amber-200/80 uppercase tracking-wider">
-                      LEVEL UP FUEL
-                    </span>
                   </div>
                 </div>
               </div>
@@ -2613,7 +2687,10 @@ export default function MatchArena({
             </div>
 
             <p className="font-mono text-xs text-manga-white/75 leading-relaxed">
-              <strong className="text-amber-300">+{addedTimePopup.minutes} minutes</strong> of{" "}
+              <strong className="text-amber-300">
+                +{addedTimePopup.minutes}{" "}
+                {addedTimePopup.minutes === 1 ? "minute" : "minutes"}
+              </strong> of{" "}
               {addedTimePopup.half === 1 ? "first-half stoppage time" : "extra / added time"}!{" "}
               Once the +{addedTimePopup.minutes}&apos; runs out, the{" "}
               {addedTimePopup.half === 1 ? "halftime" : "final"} whistle blows!

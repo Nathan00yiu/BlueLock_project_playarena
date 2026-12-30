@@ -82,16 +82,16 @@ export function computeCardStats(
   owned?: Pick<OwnedCardState, "level" | "stars">,
   assignedRole?: Position
 ): ComputedCardStats {
-  const level = owned?.level ?? 1;
-  const stars = owned?.stars ?? 0;
+  // No character leveling — power grows exclusively by pulling duplicate copies (Limit Break ★0 -> ★5)!
+  const stars = Math.max(0, Math.min(5, owned?.stars ?? 0));
 
-  // Tighter progression curve tuned for the 110 stat cap:
-  // Lv.1 ★0 SSRs start at ~83–90 OVR (peaks 90–94); only Max Lv.50 ★5 signature stats hit 110.
-  const levelBonus = (level - 1) * 0.2;
+  // Pure Limit Break progression curve tuned for the 110 stat cap:
+  // ★0 URs start at ~92–95 OVR; each duplicate pull grants +2.4 base & +1.8% scaling so ★5 URs peak at 110.
+  const starFlatBonus = stars * 2.4;
   const starMul = 1 + stars * 0.018;
 
   const scaleStat = (base: number) =>
-    Math.min(STAT_CAP, Math.round((base + levelBonus) * starMul));
+    Math.min(STAT_CAP, Math.round((base + starFlatBonus) * starMul));
 
   const stats: FifaBaseStats = {
     pac: scaleStat(card.baseStats.pac),
@@ -140,9 +140,9 @@ export function computeCardStats(
   const affinity = getPositionAffinity(card, assignedRole);
   const affinityMultiplier = getAffinityMultiplier(card, assignedRole);
 
-  // Uncapped internal combat ratings scaled proportionally to the 110 cap
+  // Uncapped internal combat ratings scaled purely by Limit Break stars (★0..★5)
   const uncappedScale = (base: number) =>
-    (base + (level - 1) * 0.68) * (1 + stars * 0.045);
+    (base + stars * 6.8) * (1 + stars * 0.045);
   const uPac = uncappedScale(card.baseStats.pac);
   const uSho = uncappedScale(card.baseStats.sho);
   const uPas = uncappedScale(card.baseStats.pas);

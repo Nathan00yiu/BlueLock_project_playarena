@@ -24,12 +24,17 @@ import {
   type OwnedCardState,
 } from "../stats.ts";
 import {
+  getBannerDropRates,
   rarityToShotOutcome,
   rollScout,
+  SCOUT_BANNERS,
   SSR_PITY_THRESHOLD,
+  type BannerId,
 } from "../gacha.ts";
 import {
   applyHalftimeSubstitution,
+  chooseSmartAutoPassTarget,
+  computeSoftClashWinChance,
   createMatchState,
   evaluateDribbleThreat,
   evaluateHomeDefenderProximity,
@@ -43,6 +48,7 @@ import {
   getSelectablePlayers,
   getStrikerPaShotMult,
   getUltsRemaining,
+  pickAwayThreat,
   HALF_TIME_MINUTE,
   isUltAvailableThisHalf,
   MATCH_MINUTES,
@@ -67,6 +73,7 @@ import {
   triggerShotFx,
 } from "../pitchMotion.ts";
 import { FORMATIONS } from "../../data/formations.ts";
+import { withBasePath } from "../../lib/assetPath.ts";
 
 describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
   it("contains exact requested rarity tiers for all 41 Blue Lock characters (87 collectible cards)", () => {
@@ -236,9 +243,18 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
 
     // Non-SSR/UR cards should never hit the 110 stat cap even when fully maxed
     const isagiSr = CARD_BY_ID["isagi_sr"];
-    const maxIsagiSr = computeCardStats(isagiSr, { level: 40, stars: 5 }, "FW");
+    const maxIsagiSr = computeCardStats(isagiSr, { level: 1, stars: 5 }, "FW");
     assert.ok(Math.max(...Object.values(maxIsagiSr.stats)) < 110);
     assert.ok(maxIsagiSr.ovr < maxKaiser.ovr);
+
+    // No level-up progression: changing `level` alone has zero effect; only Limit Break `stars` (duplicate pulls) raises power!
+    const kaiserLvl1 = computeCardStats(kaiser, { level: 1, stars: 2 }, "FW");
+    const kaiserLvl60 = computeCardStats(kaiser, { level: 60, stars: 2 }, "FW");
+    assert.deepEqual(kaiserLvl1.stats, kaiserLvl60.stats);
+    assert.equal(kaiserLvl1.attackUltPower, kaiserLvl60.attackUltPower);
+
+    const kaiserStar3 = computeCardStats(kaiser, { level: 1, stars: 3 }, "FW");
+    assert.ok(kaiserStar3.attackUltPower > kaiserLvl1.attackUltPower);
   });
 
   it("assigns unique per-card colored portrait cutouts to all 87 collectible cards and avoids duplicate named rivals in stages", () => {
@@ -296,6 +312,34 @@ describe("Blue Lock Man Shoot-to-Pull Gacha Engine", () => {
     assert.ok(res.cards[0].rarity === "SSR" || res.cards[0].rarity === "UR");
     assert.equal(res.shotOutcome, "super_goal");
     assert.equal(res.newPityCount, 0);
+  });
+
+  it("computes exact per-character banner drop percentages summing to 100% with featured rate-up boost", () => {
+    for (const bannerId of Object.keys(SCOUT_BANNERS) as BannerId[]) {
+      const groups = getBannerDropRates(bannerId);
+      const stdTotal = groups.reduce(
+        (s, g) => s + g.entries.reduce((es, e) => es + e.standardPct, 0),
+        0
+      );
+      const srPlusTotal = groups.reduce(
+        (s, g) => s + g.entries.reduce((es, e) => es + e.srPlusPct, 0),
+        0
+      );
+      const pityTotal = groups.reduce(
+        (s, g) => s + g.entries.reduce((es, e) => es + e.pityPct, 0),
+        0
+      );
+      assert.ok(Math.abs(stdTotal - 100) < 1e-6);
+      assert.ok(Math.abs(srPlusTotal - 100) < 1e-6);
+      assert.ok(Math.abs(pityTotal - 100) < 1e-6);
+    }
+
+    // Verify Single Pick-Up Isagi (UR) strictly outranks non-featured URs on isagi_gamble_up
+    const isagiBanner = getBannerDropRates("isagi_gamble_up");
+    const urEntries = isagiBanner.find((g) => g.rarity === "UR")!.entries;
+    assert.equal(urEntries[0].card.id, "isagi_ur");
+    assert.equal(urEntries[0].isFeatured, true);
+    assert.ok(urEntries[0].standardPct > urEntries[1].standardPct * 5);
   });
 });
 
@@ -430,6 +474,7 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     // 2. Shooting from own half is nearly impossible even for a strong striker
     const farState: typeof state = {
       ...state,
+      isKickoffPass: false,
       ballCarrierSlot: 9,
       homeActors: state.homeActors.map((a) =>
         a.slotIndex === 9 ? { ...a, pitchX: 20, pitchY: 50 } : a
@@ -437,6 +482,9 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     };
     const farShot = resolveTacticalShoot(farState, null, false, () => 0.5);
     assert.notEqual(farShot.lastResolution?.outcome, "HOME_GOAL");
+
+    // Disable mandatory kickoff flag for mid-match passing & 3-Ult chain assertions below
+    state = { ...state, isKickoffPass: false };
 
     // 3. Distance-decay & high-DEF receiver marking passing evaluation:
     // - Longer pass distance lowers completion %
@@ -539,6 +587,8 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     let state = createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.1);
     const initialRemaining = getUltsRemaining(state);
     assert.ok(initialRemaining >= 8);
+    // Clear kickoff pass flag to test mid-match Dribble Ults & Defense clashes
+    state = { ...state, isKickoffPass: false };
 
     // 1. Realistic Dribble Ult distance:
     // - From own defensive third (x=20), Dribble Ult advances to midfield (x=52) — does NOT teleport straight to PA!
@@ -685,6 +735,7 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
       incomingThreat: {
         ...state.incomingThreat!,
         intent: "SHOOT",
+        isKickoffPass: false,
         targetSlot: null,
         targetShortName: null,
         targetX: 4,
@@ -729,6 +780,7 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
       incomingThreat: {
         ...state.incomingThreat!,
         intent: "PASS",
+        isKickoffPass: false,
         threatAttackPower: 9999, // guarantee rival pass succeeds
       },
     };
@@ -911,5 +963,300 @@ describe("Story Mode (Blue Lock Ch. 1 to Latest — 11v11 Saga)", () => {
       );
       prevOvr = ch.stage.recommendedOvr;
     });
+  });
+
+  it("prefixes public asset paths with NEXT_PUBLIC_BASE_PATH without double-prefixing", () => {
+    assert.equal(withBasePath("/panels/optimized/cards/isagi_ur.webp", ""), "/panels/optimized/cards/isagi_ur.webp");
+    assert.equal(
+      withBasePath("/panels/optimized/cards/isagi_ur.webp", "/BlueLock_project_playarena"),
+      "/BlueLock_project_playarena/panels/optimized/cards/isagi_ur.webp"
+    );
+    assert.equal(
+      withBasePath("/BlueLock_project_playarena/panels/optimized/cards/isagi_ur.webp", "/BlueLock_project_playarena/"),
+      "/BlueLock_project_playarena/panels/optimized/cards/isagi_ur.webp"
+    );
+    assert.equal(
+      withBasePath("https://example.com/img.webp", "/BlueLock_project_playarena"),
+      "https://example.com/img.webp"
+    );
+    assert.equal(withBasePath("", "/BlueLock_project_playarena"), "");
+  });
+});
+
+describe("Backline GK / DF Smart Progressive Passing (Home AUTO & Rival AI)", () => {
+  it("Home AUTO chooses a high-success Midfielder pass when GK or DF holds the ball instead of bombing to ST", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 10, stars: 1, copies: 2, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[0],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.1 // Home ATTACK kickoff
+    );
+
+    // Test GK (slot 0) holding ball at own box -> safe DF or MF outlet (never risky ST bomb)
+    const gkState = { ...base, phase: "ATTACK" as const, ballCarrierSlot: 0 };
+    const gkChoice = chooseSmartAutoPassTarget(gkState, false);
+    const stFromGk = evaluatePassTarget(gkState, 9)!;
+    assert.ok(gkChoice);
+    assert.ok(
+      gkChoice.targetActor.role === "MF" || gkChoice.targetActor.role === "DF"
+    );
+    assert.ok(gkChoice.normalSuccessPct > stFromGk.normalSuccessPct);
+
+    // Test CB (slot 2) holding ball at backline -> progresses forward into MF (not sideways DF or risky ST)
+    const dfState = { ...base, phase: "ATTACK" as const, ballCarrierSlot: 2 };
+    const dfChoice = chooseSmartAutoPassTarget(dfState, false);
+    const stFromDf = evaluatePassTarget(dfState, 9)!;
+    assert.ok(dfChoice);
+    assert.equal(dfChoice.targetActor.role, "MF");
+    assert.ok(dfChoice.normalSuccessPct > stFromDf.normalSuccessPct);
+  });
+
+  it("Rival AI chooses a high-success Midfielder pass when Rival GK or DF holds the ball instead of bombing to ST", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 10, stars: 1, copies: 2, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[1],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9 // Rival DEFENSE kickoff
+    );
+
+    // Rival GK (slot 0) holding ball in own box -> safe DF or MF outlet (never risky ST bomb)
+    const gkThreat = pickAwayThreat(
+      base.awayActors,
+      base.homeActors,
+      0,
+      0,
+      [],
+      1,
+      () => 0.5
+    );
+    assert.equal(gkThreat.intent, "PASS");
+    assert.ok(gkThreat.targetSlot !== null);
+    const gkTargetRole = base.awayActors[gkThreat.targetSlot!].role;
+    assert.ok(gkTargetRole === "MF" || gkTargetRole === "DF");
+
+    // Rival CB (slot 2) holding ball in own half -> progresses directly into MF
+    const dfThreat = pickAwayThreat(
+      base.awayActors,
+      base.homeActors,
+      2,
+      0,
+      [],
+      1,
+      () => 0.5
+    );
+    assert.equal(dfThreat.intent, "PASS");
+    assert.ok(dfThreat.targetSlot !== null);
+    assert.equal(base.awayActors[dfThreat.targetSlot!].role, "MF");
+  });
+});
+
+describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & Guaranteed Kickoff Pass", () => {
+  it("keeps midfield passing success rate at least 50% even against vastly stronger high-DEF markers", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[RIVAL_STAGES.length - 1], // World XI Apex boss!
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.1
+    );
+
+    // Disable kickoff pass flag to test regular mid-match passing under heavy stat disparity
+    const midMatchState = {
+      ...base,
+      isKickoffPass: false,
+      ballCarrierSlot: 2, // Weak N-rarity CB
+      awayActors: base.awayActors.map((a, idx) =>
+        idx === 1 || idx === 2
+          ? {
+              ...a,
+              pitchX: base.homeActors[5].pitchX + 1,
+              pitchY: base.homeActors[5].pitchY,
+              computed: {
+                ...a.computed,
+                baseDefensePower: 220,
+                stats: { ...a.computed.stats, def: 110, phy: 110 },
+              },
+            }
+          : a
+      ),
+    };
+
+    const mfEval = evaluatePassTarget(midMatchState, 5)!;
+    assert.ok(mfEval);
+    assert.ok(
+      mfEval.normalSuccessPct >= 50,
+      `Midfield normal pass rate must stay >= 50%, got ${mfEval.normalSuccessPct}%`
+    );
+    assert.ok(
+      mfEval.ultSuccessPct >= 72,
+      `Midfield Ult pass rate must stay >= 72%, got ${mfEval.ultSuccessPct}%`
+    );
+  });
+
+  it("compresses large stat gaps so weaker players aren't 100% crushed by steals or blocks", () => {
+    // Even with a 2.5x stat deficit, offense still retains a non-zero fighting chance (>= 20%)
+    const underdogChance = computeSoftClashWinChance(100, 250, 1.12, 0.2, 0.9);
+    assert.ok(underdogChance >= 0.2 && underdogChance < 0.45);
+    // Favorite still clearly favored, capped below 100% auto-crush
+    const favoriteChance = computeSoftClashWinChance(250, 100, 1.12, 0.2, 0.9);
+    assert.ok(favoriteChance > 0.6 && favoriteChance <= 0.9);
+  });
+
+  it("guarantees the opening kickoff pass to own Midfield succeeds (100%) for both Home and Rival", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+
+    // 1. Home Kickoff -> MUST pass to own Midfielder (100% guaranteed); dribble/shoot/non-MF pass are strictly blocked!
+    const homeKickoff = createMatchState(
+      RIVAL_STAGES[RIVAL_STAGES.length - 1],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.1
+    );
+    assert.equal(homeKickoff.isKickoffPass, true);
+    // Cannot dribble, shoot, or pass to ST (slot 9) during mandatory kickoff!
+    assert.equal(resolveTacticalDribble(homeKickoff, null, false, () => 0.5), homeKickoff);
+    assert.equal(resolveTacticalShoot(homeKickoff, null, false, () => 0.5), homeKickoff);
+    assert.equal(resolveTacticalPass(homeKickoff, 9, null, false, () => 0.5), homeKickoff);
+
+    const autoTarget = chooseSmartAutoPassTarget(homeKickoff, false)!;
+    assert.ok(autoTarget);
+    assert.equal(autoTarget.targetActor.role, "MF");
+    assert.equal(autoTarget.normalSuccessPct, 100);
+    assert.equal(autoTarget.isKickoffTarget, true);
+
+    const afterHomeKickoff = resolveTacticalPass(
+      homeKickoff,
+      autoTarget.targetSlot,
+      null,
+      false,
+      () => 0.999
+    );
+    assert.equal(afterHomeKickoff.phase, "ATTACK");
+    assert.equal(afterHomeKickoff.ballCarrierSlot, autoTarget.targetSlot);
+    assert.equal(afterHomeKickoff.isKickoffPass, false);
+
+    // 2. Rival Kickoff -> Rival passes back to own Midfielder (100% safe, zero Home Ult spent or defender exhausted!)
+    const rivalKickoff = createMatchState(
+      RIVAL_STAGES[0],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+    assert.equal(rivalKickoff.isKickoffPass, true);
+    assert.equal(rivalKickoff.incomingThreat?.intent, "PASS");
+    assert.equal(rivalKickoff.incomingThreat?.isKickoffPass, true);
+    assert.equal(
+      rivalKickoff.awayActors[rivalKickoff.incomingThreat!.targetSlot!].role,
+      "MF"
+    );
+
+    const afterRivalKickoff = resolveTacticalDefense(
+      rivalKickoff,
+      [5, 6, 7],
+      null,
+      false,
+      () => 0.999
+    );
+    assert.equal(afterRivalKickoff.lastResolution?.outcome, "RIVAL_PASS");
+    assert.equal(afterRivalKickoff.isKickoffPass, false);
+    assert.equal(afterRivalKickoff.ultsUsedThisHalf, 0);
+    assert.equal(afterRivalKickoff.exhaustedDefendersThisPossession.length, 0);
+
+    // 3. 2nd-Half Start -> ALSO sets mandatory 100% kickoff pass!
+    const halftimeState = { ...afterHomeKickoff, isHalftime: true, minute: HALF_TIME_MINUTE };
+    const secondHalfStart = resumeSecondHalf(halftimeState, () => 0.5);
+    assert.equal(secondHalfStart.isKickoffPass, true);
+    assert.equal(secondHalfStart.incomingThreat?.isKickoffPass, true);
+  });
+
+  it("triggers a 100% safe kickoff pass to own Midfield after EVERY goal (both Home goal and Rival goal)", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of [...STARTER_CARD_IDS, "kaiser_ur"]) {
+      owned[id] = { cardId: id, level: 1, stars: 5, copies: 6, obtainedAt: 0 };
+    }
+    const lineup = [...DEFAULT_STARTER_LINEUP];
+    lineup[9] = "kaiser_ur";
+
+    // 1. After HOME scores -> Rival restarts at center with 100% guaranteed kickoff pass to Rival MF!
+    const homeShootReady = createMatchState(
+      RIVAL_STAGES[0],
+      lineup,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.1
+    );
+    const insidePaHome = {
+      ...homeShootReady,
+      isKickoffPass: false,
+      ballCarrierSlot: 9,
+      homeActors: homeShootReady.homeActors.map((a) =>
+        a.slotIndex === 9 ? { ...a, pitchX: 88, pitchY: 50 } : a
+      ),
+    };
+    const afterHomeGoal = resolveTacticalShoot(insidePaHome, null, false, () => 0.05);
+    assert.equal(afterHomeGoal.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(afterHomeGoal.isKickoffPass, true);
+    assert.equal(afterHomeGoal.incomingThreat?.intent, "PASS");
+    assert.equal(afterHomeGoal.incomingThreat?.isKickoffPass, true);
+    assert.equal(
+      afterHomeGoal.awayActors[afterHomeGoal.incomingThreat!.targetSlot!].role,
+      "MF"
+    );
+
+    // 2. After RIVAL scores -> Home restarts at center with 100% guaranteed kickoff pass to Home MF!
+    const rivalShotReady = createMatchState(
+      RIVAL_STAGES[RIVAL_STAGES.length - 1],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+    const awayShooter = rivalShotReady.awayActors[9];
+    const threatShotState = {
+      ...rivalShotReady,
+      isKickoffPass: false,
+      incomingThreat: {
+        ...rivalShotReady.incomingThreat!,
+        awayActorSlot: 9,
+        card: awayShooter.card,
+        intent: "SHOOT" as const,
+        isKickoffPass: false,
+        threatAttackPower: 500,
+      },
+    };
+    const afterAwayGoal = resolveTacticalDefense(threatShotState, [0], null, false, () => 0.05);
+    assert.equal(afterAwayGoal.lastResolution?.outcome, "AWAY_GOAL");
+    assert.equal(afterAwayGoal.phase, "ATTACK");
+    assert.equal(afterAwayGoal.isKickoffPass, true);
+    const homePostGoalTarget = chooseSmartAutoPassTarget(afterAwayGoal, false)!;
+    assert.equal(homePostGoalTarget.targetActor.role, "MF");
+    assert.equal(homePostGoalTarget.normalSuccessPct, 100);
+    assert.equal(homePostGoalTarget.isKickoffTarget, true);
   });
 });

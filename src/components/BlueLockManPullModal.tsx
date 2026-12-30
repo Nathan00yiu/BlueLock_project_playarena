@@ -12,6 +12,9 @@ interface BlueLockManPullModalProps {
   entries: PullHistoryEntry[];
   onClose: () => void;
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
+  onPullTenMore?: () => void;
+  canPullTenMore?: boolean;
+  tenPullCostLabel?: string;
 }
 
 type PullStage = "AIM" | "STRIKE" | "FAKEOUT" | "OUTCOME" | "REVEAL";
@@ -234,6 +237,9 @@ export default function BlueLockManPullModal({
   entries,
   onClose,
   onAuraOverride,
+  onPullTenMore,
+  canPullTenMore = false,
+  tenPullCostLabel = "◆ 2,700 GEMS",
 }: BlueLockManPullModalProps) {
   const [stage, setStage] = useState<PullStage>("AIM");
   const timersRef = useRef<number[]>([]);
@@ -285,7 +291,10 @@ export default function BlueLockManPullModal({
   const handleStrike = () => {
     if (stage !== "AIM") return;
     clearTimers();
-    arenaAudio.playKick();
+    arenaAudio.ensureUnlocked();
+    const isHighRarity =
+      pullResult.highestRarity === "UR" || pullResult.highestRarity === "SSR";
+    arenaAudio.playKick(isHighRarity ? "ult" : "power");
     setStage("STRIKE");
 
     if (pullResult.isFakeoutBreakthrough) {
@@ -560,8 +569,8 @@ export default function BlueLockManPullModal({
           </div>
         </div>
       ) : (
-        /* STAGE 4: PULLED FIFA CARDS REVEAL */
-        <div className="relative z-10 w-full max-w-6xl border border-manga-white/20 bg-pitch/95 p-5 md:p-8">
+        /* STAGE 4: PULLED FIFA CARDS REVEAL (1x centered OR 10x strict 5-top / 5-bottom grid) */
+        <div className="relative z-10 w-full max-w-5xl border border-manga-white/20 bg-pitch/95 p-5 md:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-manga-white/15">
             <div>
               <div
@@ -585,9 +594,11 @@ export default function BlueLockManPullModal({
           </div>
 
           <div
-            className={`mt-6 flex flex-wrap justify-center gap-4 md:gap-5 ${
-              entries.length === 1 ? "py-6" : ""
-            }`}
+            className={
+              entries.length === 1
+                ? "mt-6 flex justify-center py-6"
+                : "mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 justify-items-center gap-4 md:gap-5 max-w-[820px] mx-auto"
+            }
           >
             {entries.map((entry, idx) => (
               <div
@@ -610,7 +621,7 @@ export default function BlueLockManPullModal({
                       ? "NEW!"
                       : entry.newStars > 0
                       ? `LIMIT BREAK ★${entry.newStars}`
-                      : "DUPE +XP"
+                      : "MAX ★5 (+GEMS)"
                   }
                 />
               </div>
@@ -619,15 +630,31 @@ export default function BlueLockManPullModal({
 
           <div className="mt-6 pt-4 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] text-manga-white/60">
             <span>
-              Duplicates automatically grant Limit Break stars (up to ★5) + Ego Training Data.
+              Pulling duplicate copies automatically increases Limit Break stars (up to ★5) — max ★5 dupes refund bonus Ego Gems!
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.18em]"
-            >
-              DONE
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              {entries.length === 10 && onPullTenMore && (
+                <button
+                  type="button"
+                  disabled={!canPullTenMore}
+                  onClick={onPullTenMore}
+                  className={`manga-cut-badge px-6 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.16em] transition-all ${
+                    canPullTenMore
+                      ? "bg-amber-400 text-pitch hover:bg-amber-300 shadow-[0_0_22px_rgba(245,196,81,0.45)]"
+                      : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
+                  }`}
+                >
+                  10 MORE PULLS ({tenPullCostLabel})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2.5 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.18em]"
+              >
+                DONE
+              </button>
+            </div>
           </div>
         </div>
       )}

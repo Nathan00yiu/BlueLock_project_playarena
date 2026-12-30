@@ -191,6 +191,7 @@ type Action =
   | { type: "UNLOCK_CARD"; cardId: string }
   | { type: "UNLOCK_ALL_CARDS" }
   | { type: "MAX_CARD"; cardId: string }
+  | { type: "ADJUST_CARD_STARS"; cardId: string; delta: number }
   | { type: "RESET_SAVE" };
 
 const LEGACY_CARD_ID_MIGRATION: Record<string, string> = {
@@ -349,28 +350,33 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
 
     case "APPLY_SCOUT": {
       const nextOwned = { ...state.ownedCards };
-      let bonusTraining = 0;
+      let gemRefund = 0;
       const now = Date.now();
 
       for (const card of action.result.cards) {
         const existing = nextOwned[card.id];
         if (existing) {
+          const alreadyMaxed = existing.stars >= 5;
           const nextStars = Math.min(5, existing.stars + 1);
           nextOwned[card.id] = {
             ...existing,
+            level: 1,
             stars: nextStars,
             copies: existing.copies + 1,
           };
-          bonusTraining +=
-            card.rarity === "UR"
-              ? 1200
-              : card.rarity === "SSR"
-              ? 600
-              : card.rarity === "SR"
-              ? 250
-              : card.rarity === "R"
-              ? 120
-              : 60;
+          // Duplicates of an already ★5 maxed card refund bonus Ego Gems!
+          if (alreadyMaxed) {
+            gemRefund +=
+              card.rarity === "UR"
+                ? 300
+                : card.rarity === "SSR"
+                ? 150
+                : card.rarity === "SR"
+                ? 75
+                : card.rarity === "R"
+                ? 40
+                : 20;
+          }
         } else {
           nextOwned[card.id] = {
             cardId: card.id,
@@ -384,45 +390,18 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
 
       return {
         ...state,
-        gems: state.devMode ? state.gems : Math.max(0, state.gems - action.cost),
-        trainingData: state.trainingData + bonusTraining,
+        gems: state.devMode
+          ? state.gems
+          : Math.max(0, state.gems - action.cost) + gemRefund,
         pityCount: action.result.newPityCount,
         ownedCards: nextOwned,
         totalPulls: state.totalPulls + action.result.cards.length,
       };
     }
 
-    case "LEVEL_UP_CARD": {
-      const owned = state.ownedCards[action.cardId];
-      const card = CARD_BY_ID[action.cardId];
-      if (!owned || !card) return state;
-
-      const maxLvl = getMaxLevel(card);
-      const count = action.levels ?? 1;
-      let curLvl = owned.level;
-      let curTraining = state.trainingData;
-
-      for (let i = 0; i < count; i++) {
-        if (curLvl >= maxLvl) break;
-        if (!state.devMode) {
-          const cost = getUpgradeCost(curLvl);
-          if (curTraining < cost) break;
-          curTraining -= cost;
-        }
-        curLvl += 1;
-      }
-
-      if (curLvl === owned.level) return state;
-
-      return {
-        ...state,
-        trainingData: curTraining,
-        ownedCards: {
-          ...state.ownedCards,
-          [action.cardId]: { ...owned, level: curLvl },
-        },
-      };
-    }
+    case "LEVEL_UP_CARD":
+      // Leveling removed — character power increases exclusively via duplicate Scout Limit Breaks (★0..★5).
+      return state;
 
     case "SELECT_TEAM": {
       if (action.teamIndex < 0 || action.teamIndex >= state.teams.length) {
@@ -652,10 +631,30 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
           ...state.ownedCards,
           [action.cardId]: {
             cardId: action.cardId,
-            level: getMaxLevel(card),
+            level: 1,
             stars: 5,
             copies: Math.max(6, existing?.copies ?? 6),
             obtainedAt: existing?.obtainedAt ?? Date.now(),
+          },
+        },
+      };
+    }
+
+    case "ADJUST_CARD_STARS": {
+      const card = CARD_BY_ID[action.cardId];
+      const existing = state.ownedCards[action.cardId];
+      if (!card || !existing) return state;
+      const nextStars = Math.max(0, Math.min(5, existing.stars + action.delta));
+      if (nextStars === existing.stars) return state;
+      return {
+        ...state,
+        ownedCards: {
+          ...state.ownedCards,
+          [action.cardId]: {
+            ...existing,
+            level: 1,
+            stars: nextStars,
+            copies: Math.max(1, nextStars + 1),
           },
         },
       };
@@ -696,6 +695,7 @@ interface GameContextValue {
   unlockCard: (cardId: string) => void;
   unlockAllCards: () => void;
   maxCard: (cardId: string) => void;
+  adjustCardStars: (cardId: string, delta: number) => void;
   resetSave: () => void;
 }
 
@@ -795,6 +795,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     unlockCard: (cardId) => dispatch({ type: "UNLOCK_CARD", cardId }),
     unlockAllCards: () => dispatch({ type: "UNLOCK_ALL_CARDS" }),
     maxCard: (cardId) => dispatch({ type: "MAX_CARD", cardId }),
+    adjustCardStars: (cardId, delta) =>
+      dispatch({ type: "ADJUST_CARD_STARS", cardId, delta }),
     resetSave: () => {
       try {
         window.localStorage.removeItem(STORAGE_KEY);

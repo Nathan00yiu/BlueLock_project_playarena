@@ -11,9 +11,7 @@ import { FORMATION_LIST, FORMATIONS } from "@/data/formations";
 import {
   computeCardStats,
   computeTeamSummary,
-  getMaxLevel,
   getPositionAffinity,
-  getUpgradeCost,
 } from "@/engine/stats";
 import { arenaAudio } from "@/lib/audio";
 import {
@@ -47,7 +45,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
     removeBench,
     swapSlots,
     autoBestXI,
-    levelUpCard,
+    adjustCardStars,
   } = useGameStore();
 
   const [selectedSlot, setSelectedSlot] = useState<number>(9); // Default ST slot
@@ -861,25 +859,38 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {activeOwned.level < getMaxLevel(activeCard) && (
-                    <button
-                      type="button"
-                      disabled={
-                        !state.devMode &&
-                        state.trainingData < getUpgradeCost(activeOwned.level)
-                      }
-                      onClick={() => levelUpCard(activeCard.id, 1)}
-                      className={`manga-cut-badge px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase ${
-                        state.devMode ||
-                        state.trainingData >= getUpgradeCost(activeOwned.level)
-                          ? "bg-amber-400 text-pitch hover:bg-amber-300"
-                          : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
-                      }`}
-                    >
-                      {state.devMode
-                        ? "TRAIN +1 LV (FREE)"
-                        : `TRAIN +1 LV (⚡${getUpgradeCost(activeOwned.level)})`}
-                    </button>
+                  <span className="px-2.5 py-1 border border-amber-400/40 bg-amber-400/10 font-mono text-[10px] text-amber-300 font-bold uppercase">
+                    LIMIT BREAK {"★".repeat(activeOwned.stars)}
+                    {"☆".repeat(5 - activeOwned.stars)} (★{activeOwned.stars}/5)
+                  </span>
+
+                  {state.devMode && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={activeOwned.stars <= 0}
+                        onClick={() => adjustCardStars(activeCard.id, -1)}
+                        className={`px-2 py-1 border font-mono text-[10px] font-bold uppercase ${
+                          activeOwned.stars > 0
+                            ? "border-rose-400/70 text-rose-300 hover:bg-rose-500/20"
+                            : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
+                        }`}
+                      >
+                        -1 ★
+                      </button>
+                      <button
+                        type="button"
+                        disabled={activeOwned.stars >= 5}
+                        onClick={() => adjustCardStars(activeCard.id, 1)}
+                        className={`px-2 py-1 border font-mono text-[10px] font-bold uppercase ${
+                          activeOwned.stars < 5
+                            ? "border-emerald-400/80 text-emerald-300 hover:bg-emerald-400/20"
+                            : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
+                        }`}
+                      >
+                        +1 ★
+                      </button>
+                    </>
                   )}
 
                   <button

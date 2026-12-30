@@ -7,8 +7,6 @@ import {
 } from "@/data/characters";
 import {
   computeCardStats,
-  getMaxLevel,
-  getUpgradeCost,
   type OwnedCardState,
 } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
@@ -25,11 +23,10 @@ export default function CardPreviewModal({
   onClose,
   onGoToScout,
 }: CardPreviewModalProps) {
-  const { state, levelUpCard, unlockCard, maxCard } = useGameStore();
+  const { state, unlockCard, maxCard, adjustCardStars } = useGameStore();
   const devMode = Boolean(state.devMode);
   const owned = state.ownedCards[card.id];
   const isLocked = !owned;
-  const maxLvl = getMaxLevel(card);
 
   const [previewMax, setPreviewMax] = useState(false);
   const [hideLockOverlay, setHideLockOverlay] = useState(false);
@@ -45,7 +42,7 @@ export default function CardPreviewModal({
   const effectiveStatState: OwnedCardState | undefined = previewMax
     ? {
         cardId: card.id,
-        level: maxLvl,
+        level: 1,
         stars: 5,
         copies: 6,
         obtainedAt: 0,
@@ -83,14 +80,16 @@ export default function CardPreviewModal({
               size="lg"
               badgeText={
                 previewMax
-                  ? `MAX LV.${maxLvl} ★5`
+                  ? "MAX ★5"
                   : owned
-                  ? "OWNED"
+                  ? owned.stars > 0
+                    ? `★${owned.stars} LB`
+                    : "OWNED"
                   : undefined
               }
             />
 
-            {/* Interactive Preview Controls (Base vs Max Awakening + Lock Overlay Toggle) */}
+            {/* Interactive Preview Controls (Base/Current vs Max ★5 Limit Break + Lock Overlay Toggle) */}
             <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono text-[10px]">
               <button
                 type="button"
@@ -101,7 +100,7 @@ export default function CardPreviewModal({
                     : "border-manga-white/20 text-manga-white/65 hover:border-ego-cyan"
                 }`}
               >
-                {owned ? `CURRENT (LV.${owned.level})` : "LV.1 BASE"}
+                {owned ? `CURRENT (★${owned.stars})` : "BASE ★0"}
               </button>
 
               <button
@@ -113,7 +112,7 @@ export default function CardPreviewModal({
                     : "border-manga-white/20 text-manga-white/65 hover:border-amber-400"
                 }`}
               >
-                MAX LV.{maxLvl} ★5
+                MAX ★5
               </button>
 
               {isLocked && !previewMax && (
@@ -267,74 +266,79 @@ export default function CardPreviewModal({
               })}
             </div>
 
-            {/* Footer: Level Up (if owned) OR Scout to Unlock (if locked) */}
+            {/* Footer: Limit Break Progress (power grows solely by pulling duplicates in Scout!) */}
             {owned ? (
               <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">
-                <div className="font-mono text-xs">
-                  <span className="text-manga-white/60">LEVEL: </span>
-                  <span className="font-bold text-manga-white">
-                    {owned.level} / {maxLvl}
-                  </span>
-                  <span className="text-amber-300 ml-3">
-                    {"★".repeat(owned.stars)}
-                    {"☆".repeat(5 - owned.stars)}
-                  </span>
+                <div className="font-mono text-xs space-y-0.5">
+                  <div>
+                    <span className="text-manga-white/60">LIMIT BREAK: </span>
+                    <span className="text-amber-300 font-bold tracking-wider">
+                      {"★".repeat(owned.stars)}
+                      {"☆".repeat(5 - owned.stars)}
+                    </span>
+                    <span className="text-manga-white/55 ml-2">
+                      (★{owned.stars} / ★5 · {owned.copies}{" "}
+                      {owned.copies === 1 ? "COPY" : "COPIES"})
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-manga-white/55">
+                    {owned.stars >= 5
+                      ? "MAX LIMIT BREAK ★5 REACHED!"
+                      : "Pull duplicate copies in SCOUT to increase Limit Break stars & stats."}
+                  </div>
                 </div>
 
-                {owned.level < maxLvl ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!devMode && state.trainingData < getUpgradeCost(owned.level)}
-                      onClick={() => levelUpCard(card.id, 1)}
-                      className={`manga-cut-badge px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap ${
-                        devMode || state.trainingData >= getUpgradeCost(owned.level)
-                          ? "bg-amber-400 text-pitch hover:bg-amber-300"
-                          : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
-                      }`}
-                    >
-                      {devMode
-                        ? "LEVEL UP +1 (FREE)"
-                        : `LEVEL UP +1 (⚡${getUpgradeCost(owned.level)})`}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!devMode && state.trainingData < getUpgradeCost(owned.level)}
-                      onClick={() => levelUpCard(card.id, 5)}
-                      className={`px-3 py-2 border font-mono text-xs font-bold uppercase whitespace-nowrap ${
-                        devMode || state.trainingData >= getUpgradeCost(owned.level)
-                          ? "border-amber-400/60 text-amber-300 hover:bg-amber-400/15"
-                          : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
-                      }`}
-                    >
-                      +5 LV
-                    </button>
-                    {devMode && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {devMode && (
+                    <>
                       <button
                         type="button"
-                        onClick={() => maxCard(card.id)}
-                        className="px-3 py-2 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase whitespace-nowrap hover:bg-emerald-300"
+                        disabled={owned.stars <= 0}
+                        onClick={() => adjustCardStars(card.id, -1)}
+                        className={`px-3 py-2 border font-mono text-xs font-bold uppercase whitespace-nowrap transition-colors ${
+                          owned.stars > 0
+                            ? "border-rose-400/70 text-rose-300 hover:bg-rose-500/20"
+                            : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
+                        }`}
                       >
-                        MAX ★5
+                        -1 ★
                       </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs text-emerald-300 font-bold">
-                      MAX LEVEL REACHED
-                    </span>
-                    {devMode && owned.stars < 5 && (
                       <button
                         type="button"
-                        onClick={() => maxCard(card.id)}
-                        className="px-2.5 py-1 bg-emerald-400 text-pitch font-mono text-[10px] font-bold uppercase hover:bg-emerald-300"
+                        disabled={owned.stars >= 5}
+                        onClick={() => adjustCardStars(card.id, 1)}
+                        className={`px-3 py-2 border font-mono text-xs font-bold uppercase whitespace-nowrap transition-colors ${
+                          owned.stars < 5
+                            ? "border-emerald-400/80 text-emerald-300 hover:bg-emerald-400/20"
+                            : "border-manga-white/15 text-manga-white/30 cursor-not-allowed"
+                        }`}
                       >
-                        SET ★5
+                        +1 ★
                       </button>
-                    )}
-                  </div>
-                )}
+                    </>
+                  )}
+                  {owned.stars < 5 && onGoToScout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onGoToScout();
+                      }}
+                      className="manga-cut-badge px-4 py-2 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-manga-white"
+                    >
+                      SCOUT DUPES &rarr;
+                    </button>
+                  )}
+                  {devMode && owned.stars < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => maxCard(card.id)}
+                      className="px-3 py-2 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase whitespace-nowrap hover:bg-emerald-300"
+                    >
+                      SET ★5
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">

@@ -106,20 +106,6 @@ export default function NavigationHud({
             </span>
           </div>
 
-          <div
-            title={devMode ? "Infinite Training Data (Dev Mode)" : "Training Data (Level Up FIFA Cards)"}
-            className={`flex items-center gap-1.5 px-2.5 py-1 border font-mono text-[11px] ${
-              devMode
-                ? "border-emerald-400/70 bg-emerald-400/15"
-                : "border-amber-400/35 bg-amber-400/10"
-            }`}
-          >
-            <span className={devMode ? "text-emerald-300 font-bold" : "text-amber-300 font-bold"}>⚡</span>
-            <span className="font-bold text-manga-white">
-              {devMode ? "∞" : state.trainingData.toLocaleString()}
-            </span>
-          </div>
-
           <button
             type="button"
             onClick={toggleDevMode}

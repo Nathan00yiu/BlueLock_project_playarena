@@ -74,6 +74,97 @@ export const SINGLE_PULL_COST = 300;
 export const TEN_PULL_COST = 2700;
 export const SSR_PITY_THRESHOLD = 50;
 
+export const STANDARD_RARITY_RATES: Record<Rarity, number> = {
+  UR: 1.5,
+  SSR: 4.5,
+  SR: 20.0,
+  R: 34.0,
+  N: 40.0,
+};
+
+export const SR_PLUS_RARITY_RATES: Record<Rarity, number> = {
+  UR: 4.0,
+  SSR: 16.0,
+  SR: 80.0,
+  R: 0,
+  N: 0,
+};
+
+export const PITY_RARITY_RATES: Record<Rarity, number> = {
+  UR: 25.0,
+  SSR: 75.0,
+  SR: 0,
+  R: 0,
+  N: 0,
+};
+
+export interface CardDropRateEntry {
+  card: CharacterCard;
+  isFeatured: boolean;
+  weight: number;
+  standardPct: number;
+  srPlusPct: number;
+  pityPct: number;
+}
+
+export interface RarityDropRateGroup {
+  rarity: Rarity;
+  standardPoolPct: number;
+  srPlusPoolPct: number;
+  pityPoolPct: number;
+  entries: CardDropRateEntry[];
+}
+
+const RATE_GROUP_ORDER: Rarity[] = ["UR", "SSR", "SR", "R", "N"];
+
+/**
+ * Computes exact per-character drop percentages for a Scout banner,
+ * matching `rollScout` weights 1:1 across Standard, 10th-slot SR+, and 50-pull Pity pools.
+ */
+export function getBannerDropRates(bannerId: BannerId): RarityDropRateGroup[] {
+  const banner = SCOUT_BANNERS[bannerId];
+  const featuredSet = new Set(banner.featuredCardIds);
+
+  return RATE_GROUP_ORDER.map((rarity) => {
+    const pool = COLLECTIBLE_CARDS.filter((c) => c.rarity === rarity);
+    const weights = pool.map((card) =>
+      featuredSet.has(card.id) ? banner.featuredBoost : 1.0
+    );
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+    const standardPoolPct = STANDARD_RARITY_RATES[rarity];
+    const srPlusPoolPct = SR_PLUS_RARITY_RATES[rarity];
+    const pityPoolPct = PITY_RARITY_RATES[rarity];
+
+    const entries: CardDropRateEntry[] = pool
+      .map((card, i) => {
+        const w = weights[i];
+        const share = totalWeight > 0 ? w / totalWeight : 0;
+        return {
+          card,
+          isFeatured: featuredSet.has(card.id),
+          weight: w,
+          standardPct: standardPoolPct * share,
+          srPlusPct: srPlusPoolPct * share,
+          pityPct: pityPoolPct * share,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+        if (b.standardPct !== a.standardPct) return b.standardPct - a.standardPct;
+        return a.card.name.localeCompare(b.card.name);
+      });
+
+    return {
+      rarity,
+      standardPoolPct,
+      srPlusPoolPct,
+      pityPoolPct,
+      entries,
+    };
+  });
+}
+
 /**
  * Blue Lock Man Shoot-to-Pull Gacha Visual Outcome:
  * - SSR -> "super_goal" (Jackpot hologram shatter!)
