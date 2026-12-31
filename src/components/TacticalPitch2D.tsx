@@ -472,7 +472,7 @@ export default function TacticalPitch2D({
         </div>
       )}
 
-      <div className="absolute top-1.5 sm:top-2 left-2 sm:left-3 right-2 sm:right-3 z-10 flex items-center justify-between gap-1 font-mono text-[7.5px] sm:text-[9px] tracking-[0.12em] sm:tracking-[0.2em] uppercase pointer-events-none">
+      <div className="pitch-header-strip absolute top-1.5 sm:top-2 left-2 sm:left-3 right-2 sm:right-3 z-10 flex items-center justify-between gap-1 font-mono text-[7.5px] sm:text-[9px] tracking-[0.12em] sm:tracking-[0.2em] uppercase pointer-events-none">
         <span className="inline-flex items-center gap-1 sm:gap-1.5 text-manga-white font-bold bg-sky-600/90 px-1.5 sm:px-2.5 py-0.5 border border-cyan-300 shadow-[0_0_12px_rgba(0,209,255,0.4)] shrink-0">
           <span
             aria-hidden="true"
@@ -483,7 +483,7 @@ export default function TacticalPitch2D({
         </span>
         <span
           className={`px-1.5 sm:px-2.5 py-0.5 font-bold border truncate max-w-[48%] sm:max-w-none ${
-            match.extraTimeLastShot
+            match.extraTimeFinalAttack
               ? "bg-amber-400/30 border-amber-300 text-amber-200 animate-pulse"
               : passMode
               ? passUltActive
@@ -496,8 +496,8 @@ export default function TacticalPitch2D({
               : "bg-rose-500/20 border-rose-500 text-rose-300"
           }`}
         >
-          {match.extraTimeLastShot
-            ? "🔥 EXTRA TIME LAST SHOT!!"
+          {match.extraTimeFinalAttack
+            ? "🔥 EXTRA TIME FINAL ATTACK!!"
             : passMode
             ? passUltActive
               ? "PASS ULT // SELECT TARGET"
@@ -539,7 +539,6 @@ export default function TacticalPitch2D({
         const canToggle =
           !lockedInput &&
           !match.isFinished &&
-          !(isAttack && match.extraTimeLastShot) &&
           !(passMode && isBallCarrier) &&
           !isExhaustedDef;
         const isTopPick =
@@ -594,7 +593,7 @@ export default function TacticalPitch2D({
             {/* Numbered Combo Selection Badge on Defense */}
             {!passMode && !isAttack && isSelected && (
               <span
-                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[8px] font-black uppercase bg-amber-300 text-pitch border border-pitch shadow-[0_0_12px_rgba(255,216,77,0.9)] whitespace-nowrap"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[8px] font-black uppercase bg-amber-300 text-pitch border border-pitch shadow-[0_0_12px_rgba(255,216,77,0.9)] whitespace-nowrap"
               >
                 #{selectionOrder + 1}{isNearBallDef ? " ⚡" : ""}
               </span>
@@ -603,7 +602,7 @@ export default function TacticalPitch2D({
             {/* Nearby Home Defender Press Indicator on Defense */}
             {!passMode && !isAttack && !isSelected && isNearBallDef && (
               <span
-                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
               >
                 ⚡ NEAR
               </span>
@@ -612,7 +611,7 @@ export default function TacticalPitch2D({
             {/* Exhausted Non-Ult Defender Lock Badge (cannot defend again until block/goal!) */}
             {!passMode && !isAttack && isExhaustedDef && (
               <span
-                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
               >
                 BEAT
               </span>
@@ -621,7 +620,7 @@ export default function TacticalPitch2D({
             {/* Ball Carrier indicator on Attack */}
             {isBallCarrier && (
               <span
-                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
               >
                 ● BALL
               </span>
@@ -630,7 +629,7 @@ export default function TacticalPitch2D({
             {/* Pass Target Live Open/Guarded/Heavy % badge in Pass Mode */}
             {isPassTarget && (
               <span
-                className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7.5px] font-black uppercase text-pitch border border-pitch whitespace-nowrap shadow"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7.5px] font-black uppercase text-pitch border border-pitch whitespace-nowrap shadow"
                 style={{ backgroundColor: passColor }}
               >
                 {passUltActive ? "ULT" : passEval?.threatLevel ?? "PASS"} {passPct}%
@@ -659,7 +658,7 @@ export default function TacticalPitch2D({
 
             {/* HOME TOKEN: Glowing CYAN-BLUE Circle (distinct silhouette & color from red Rival shields!) */}
             <div
-              className={`relative w-8 h-8 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-full border-2 sm:border-[3px] ring-1 sm:ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
+              className={`pitch-token-home relative w-8 h-8 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-full border-2 sm:border-[3px] ring-1 sm:ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
                 isPassTarget
                   ? "shadow-[0_0_20px_rgba(52,211,153,0.95)]"
                   : isSelected
@@ -702,15 +701,15 @@ export default function TacticalPitch2D({
             </div>
 
             {/* Solid CYAN-BLUE Home Nameplate */}
-            <div className="mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
+            <div className="pitch-nameplate mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
               <span
                 aria-hidden="true"
-                className="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
+                className="pitch-nameplate-extra hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
               />
               <span className="font-black text-manga-white drop-shadow-sm">
                 {actor.card.shortName}
               </span>
-              <span className="hidden sm:inline px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
+              <span className="pitch-nameplate-extra hidden sm:inline px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
                 {opt?.projectedPower}
               </span>
             </div>
@@ -769,7 +768,7 @@ export default function TacticalPitch2D({
 
             {/* RIVAL TOKEN: Crimson-Red Octagonal Shield (distinct angular shape vs Home circles!) */}
             <div
-              className="relative w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 flex items-center justify-center"
+              className="pitch-token-away relative w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 flex items-center justify-center"
               style={{
                 filter: isIncomingThreat
                   ? "drop-shadow(0 0 12px rgba(255,30,86,0.95))"
@@ -809,7 +808,7 @@ export default function TacticalPitch2D({
 
             {/* Solid CRIMSON-RED Rival Nameplate */}
             <div
-              className={`mt-0.5 px-1 sm:px-1.5 py-[1px] font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(255,30,86,0.45)] ${
+              className={`pitch-nameplate mt-0.5 px-1 sm:px-1.5 py-[1px] font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(255,30,86,0.45)] ${
                 isIncomingThreat
                   ? "bg-rose-600 border border-rose-200 text-manga-white font-black"
                   : isRivalPassTarget
@@ -819,11 +818,11 @@ export default function TacticalPitch2D({
             >
               <span
                 aria-hidden="true"
-                className="hidden sm:inline-block w-1.5 h-1.5 rotate-45 bg-rose-200 shrink-0"
+                className="pitch-nameplate-extra hidden sm:inline-block w-1.5 h-1.5 rotate-45 bg-rose-200 shrink-0"
               />
               <span>{actor.card.shortName}</span>
               {isIncomingThreat && (
-                <span className="px-1 rounded-[2px] bg-pitch/80 text-rose-200 font-bold">
+                <span className="pitch-nameplate-extra px-1 rounded-[2px] bg-pitch/80 text-rose-200 font-bold">
                   {match.incomingThreat?.threatAttackPower}
                 </span>
               )}
@@ -847,7 +846,7 @@ export default function TacticalPitch2D({
             transform: "translate(-50%, -50%)",
             transitionDuration: `${ballMoveMs}ms`,
           }}
-          className="absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all pointer-events-none"
+          className="pitch-ball-dot absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all pointer-events-none"
         >
           <span className="w-2 h-2 rounded-full bg-pitch" />
         </div>

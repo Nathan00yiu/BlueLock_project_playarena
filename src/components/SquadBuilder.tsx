@@ -411,15 +411,13 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
         {/* Interactive 2D Formation Pitch */}
         <div className="xl:col-span-7 border border-manga-white/20 bg-pitch/90 p-3 md:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65 mb-3">
-            <span>
-              {draggedCard ? (
-                <strong className="text-ego-cyan">
-                  DRAGGING {draggedCard.shortName} ({draggedCard.bestPosition}) — DROP ON ANY PITCH SLOT!
-                </strong>
-              ) : (
-                "CLICK ANY PLAYER TO INSPECT CARD // DRAG PLAYERS TO MOVE OR SWAP"
-              )}
-            </span>
+            {draggedCard ? (
+              <strong className="text-ego-cyan">
+                DRAGGING {draggedCard.shortName} ({draggedCard.bestPosition}) — DROP ON ANY PITCH SLOT!
+              </strong>
+            ) : (
+              <span />
+            )}
             <span className="text-emerald-300">
               BEST = +20% (GK +150%) // FIT = +5% // OUT = -15% (GK -50%)
             </span>
@@ -666,11 +664,11 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               <span className="text-amber-300 font-bold">
                 BACKUP BENCH ({state.bench.length}/{MAX_BENCH_SIZE}) // HALFTIME SUBSTITUTES
               </span>
-              <span className="text-manga-white/65 text-[10px]">
-                {selectedBenchIndex !== null
-                  ? `PICK A PLAYER ON RIGHT TO FILL SUB #${selectedBenchIndex + 1}`
-                  : "CLICK SUB TO INSPECT // DRAG OWNED CARDS HERE FOR HALFTIME SUBS"}
-              </span>
+              {selectedBenchIndex !== null && (
+                <span className="text-manga-white/65 text-[10px]">
+                  PICK A PLAYER ON RIGHT TO FILL SUB #{selectedBenchIndex + 1}
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -923,12 +921,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 <div className="font-mono text-[11px] font-bold uppercase tracking-[0.15em] text-manga-white/85">
                   {selectedBenchIndex !== null
                     ? `ASSIGN TO BACKUP BENCH SUB #${selectedBenchIndex + 1}`
-                    : `DRAG OR CLICK TO ASSIGN → ${activeSlotDef.label} (${activeSlotDef.role})`}
-                </div>
-                <div className="font-mono text-[9px] text-manga-white/50 mt-0.5">
-                  {selectedBenchIndex !== null
-                    ? "Pick any owned player not in Starting XI to save as a Halftime substitute."
-                    : "Drag owned cards onto any pitch slot or backup sub slot; click INSPECT to preview."}
+                    : `ASSIGN → ${activeSlotDef.label} (${activeSlotDef.role})`}
                 </div>
               </div>
 

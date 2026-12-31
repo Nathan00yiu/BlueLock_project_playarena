@@ -12,7 +12,7 @@ import {
   STARTER_CARD_IDS,
 } from "../../data/characters.ts";
 import { DEFAULT_STARTER_LINEUP } from "../../data/formations.ts";
-import { RIVAL_STAGES } from "../../data/stages.ts";
+import { RIVAL_STAGES, STAGE_CATEGORIES } from "../../data/stages.ts";
 import { STORY_CHAPTERS } from "../../data/story.ts";
 import {
   buildAutoBestLineup,
@@ -296,6 +296,53 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
         `Stage ${stage.id} should not field duplicate named Blue Lock players`
       );
     }
+  });
+
+  it("provides at least 12 categorized 11v11 Arena stages across EASY, MEDIUM, and HARD tiers", () => {
+    assert.ok(
+      RIVAL_STAGES.length >= 12,
+      `Expected at least 12 11v11 rival stages, got ${RIVAL_STAGES.length}`
+    );
+    assert.deepEqual(
+      STAGE_CATEGORIES.map((c) => c.id),
+      ["EASY", "MEDIUM", "HARD"]
+    );
+
+    const ids = new Set<string>();
+    const counts: Record<string, number> = { EASY: 0, MEDIUM: 0, HARD: 0 };
+    let prevOvr = 0;
+
+    RIVAL_STAGES.forEach((stage, index) => {
+      assert.equal(stage.order, index + 1);
+      assert.ok(!ids.has(stage.id), `Duplicate stage id ${stage.id}`);
+      ids.add(stage.id);
+      assert.ok(
+        stage.category === "EASY" ||
+          stage.category === "MEDIUM" ||
+          stage.category === "HARD",
+        `Stage ${stage.id} must have an EASY/MEDIUM/HARD category`
+      );
+      assert.equal(stage.difficulty, stage.category);
+      counts[stage.category] += 1;
+
+      assert.equal(stage.opponentLineup.length, 11);
+      for (const id of stage.opponentLineup) {
+        assert.ok(CARD_BY_ID[id], `Unknown card ${id} in stage ${stage.id}`);
+      }
+      assert.ok(
+        CARD_BY_ID[stage.featuredCardId],
+        `Unknown featuredCardId ${stage.featuredCardId} in stage ${stage.id}`
+      );
+      assert.ok(
+        stage.recommendedOvr >= prevOvr,
+        `Stage ${stage.id} OVR (${stage.recommendedOvr}) dropped below previous (${prevOvr})`
+      );
+      prevOvr = stage.recommendedOvr;
+    });
+
+    assert.equal(counts.EASY, 4);
+    assert.equal(counts.MEDIUM, 4);
+    assert.equal(counts.HARD, 4);
   });
 });
 
@@ -681,8 +728,9 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     );
     assert.equal(state.activeChain?.steps.length, 1);
 
-    // Added Time ends strictly once extra time runs out:
-    // +6' added time: Pass at 90+0' -> 90+3' (still playing!), next action -> 90+6' (match ends cleanly!)
+    // Added Time Final Attack Chance:
+    // +6' added time: Pass at 90+0' -> 90+3' (still playing!), Pass to LW in PA at 90+6' -> Final Attack stays alive,
+    // and match ends cleanly once a dribble/pass/shoot fails (or play leaves PA)!
     const addedTimeState: typeof state = {
       ...state,
       half: 2,
@@ -696,9 +744,12 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     const afterFirstStoppagePlay = resolveTacticalPass(addedTimeState, 9, null, false, () => 0.01);
     assert.equal(afterFirstStoppagePlay.addedTimeElapsed, 3);
     assert.equal(afterFirstStoppagePlay.isFinished, false, "Match continues while added time remains!");
-    const afterAddedTimeEnds = resolveTacticalPass(afterFirstStoppagePlay, 8, null, false, () => 0.01);
-    assert.equal(afterAddedTimeEnds.addedTimeElapsed, 6);
-    assert.equal(afterAddedTimeEnds.isFinished, true, "Match ends cleanly once added time finishes!");
+    const afterFinalAttackPass = resolveTacticalPass(afterFirstStoppagePlay, 8, null, false, () => 0.01);
+    assert.equal(afterFinalAttackPass.addedTimeElapsed, 6);
+    assert.equal(afterFinalAttackPass.extraTimeFinalAttack, true, "Attacker in PA gets a final attack chance!");
+    assert.equal(afterFinalAttackPass.isFinished, false, "Game does not end while PA final attack succeeds!");
+    const afterAddedTimeEnds = resolveTacticalPass(afterFinalAttackPass, 9, null, false, () => 0.999);
+    assert.equal(afterAddedTimeEnds.isFinished, true, "Match ends cleanly once a pass/dribble/shoot fails!");
 
     // Rin's Dribble Ult is now used once this half, while Rin's 2nd Ult (SHOOT) is STILL available!
     assert.equal(isUltAvailableThisHalf(state, "HOME", 9, rinDribbleUlt.id), false);
@@ -1780,22 +1831,25 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
     assert.ok(dribLooseAwayHits > 0, "Blocked dribble with similar stats should also sometimes bounce loose to an Away player!");
   });
 
-  it("allows an ST at PA receiving a Pass Ult in extra time to take a final Shoot Ult even when time is up, ending the half/match on shoot success or fail", () => {
+  it("grants a final attack chance in extra time whenever any attacker is in PA, continuing until a dribble, pass, or shoot fails (or a goal is scored)", () => {
     const owned: Record<string, OwnedCardState> = {};
-    for (const id of [...STARTER_CARD_IDS, "sae_ur", "kaiser_ur"]) {
+    for (const id of [...STARTER_CARD_IDS, "sae_ur", "kaiser_ur", "rin_ssr"]) {
       owned[id] = { cardId: id, level: 30, stars: 3, copies: 4, obtainedAt: 0 };
     }
     const lineup = [...DEFAULT_STARTER_LINEUP];
     lineup[5] = "sae_ur";     // MF with PASS Ult
+    lineup[8] = "rin_ssr";    // LW with DRIBBLE + SHOOT Ult
     lineup[9] = "kaiser_ur";  // ST with SHOOT Ult
 
     const base = createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.1);
     const saePassUlt = getAvailableUltsForActor(base, base.homeActors[5], ["PASS"])[0];
+    const rinDribbleUlt = getAvailableUltsForActor(base, base.homeActors[8], ["DRIBBLE"])[0];
     const kaiserShootUlt = getAvailableUltsForActor(base, base.homeActors[9], ["SHOOT"])[0];
     assert.ok(saePassUlt);
+    assert.ok(rinDribbleUlt);
     assert.ok(kaiserShootUlt);
 
-    // 2nd half Extra Time (90+3' of +4'): a 3' Pass Ult pushes addedTimeElapsed to 4/4 (time's up!)
+    // 2nd half Extra Time (90+3' of +4'): time runs out on the next 3' action!
     const extraTimeState = {
       ...base,
       half: 2 as const,
@@ -1807,103 +1861,156 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
       ballCarrierSlot: 5,
       homeActors: base.homeActors.map((a) =>
         a.slotIndex === 5
-          ? { ...a, pitchX: 66, pitchY: 46 }
+          ? { ...a, pitchX: 64, pitchY: 46 }
+          : a.slotIndex === 6
+          ? { ...a, pitchX: 54, pitchY: 60 } // MF outside PA
+          : a.slotIndex === 8
+          ? { ...a, pitchX: 80, pitchY: 26 } // LW at PA (non-ST attacker!)
           : a.slotIndex === 9
           ? { ...a, pitchX: 84, pitchY: 50 } // ST inside PA
-          : a.slotIndex === 8
-          ? { ...a, pitchX: 84, pitchY: 22 } // LW inside PA (non-ST)
           : a
       ),
     };
 
-    // 1. Pass Ult to ST at PA when time's up -> DOES NOT end match; grants extraTimeLastShot + keeps Ult chain!
-    const afterPassUltToSt = resolveTacticalPass(
-      extraTimeState,
-      9,
-      saePassUlt.id,
-      false,
-      () => 0.01
-    );
-    assert.equal(afterPassUltToSt.isFinished, false);
-    assert.equal(afterPassUltToSt.isHalftime, false);
-    assert.equal(afterPassUltToSt.extraTimeLastShot, true);
-    assert.equal(afterPassUltToSt.ballCarrierSlot, 9);
-    assert.ok(afterPassUltToSt.activeChain, "Pass Ult chain must stay alive for the ST's final Shoot Ult!");
-
-    // Passing or dribbling again is blocked during extraTimeLastShot (must shoot!)
-    const blockedExtraPass = resolveTacticalPass(afterPassUltToSt, 8, null, false, () => 0.01);
-    assert.equal(blockedExtraPass, afterPassUltToSt);
-    const blockedExtraDribble = resolveTacticalDribble(afterPassUltToSt, null, false, () => 0.01);
-    assert.equal(blockedExtraDribble, afterPassUltToSt);
-
-    // 2. ST fires Shoot Ult & SUCCEEDS (GOAL) -> goal counts and match ends immediately!
-    const afterLastShotGoal = resolveTacticalShoot(
-      afterPassUltToSt,
-      kaiserShootUlt.id,
-      false,
-      () => 0.01
-    );
-    assert.equal(afterLastShotGoal.lastResolution?.outcome, "HOME_GOAL");
-    assert.equal(afterLastShotGoal.homeScore, extraTimeState.homeScore + 1);
-    assert.equal(afterLastShotGoal.isFinished, true);
-    assert.equal(afterLastShotGoal.extraTimeLastShot, false);
-
-    // 3. ST fires Shoot Ult & FAILS (saved/blocked/deflected) -> match ALSO ends immediately (even on rebound)!
-    const afterLastShotFail = resolveTacticalShoot(
-      afterPassUltToSt,
-      kaiserShootUlt.id,
-      false,
-      () => 0.999
-    );
-    assert.notEqual(afterLastShotFail.lastResolution?.outcome, "HOME_GOAL");
-    assert.equal(afterLastShotFail.isFinished, true);
-    assert.equal(afterLastShotFail.extraTimeLastShot, false);
-    assert.equal(afterLastShotFail.incomingThreat, null);
-
-    // 4. Even when extra time still had remaining minutes (90+0' of +8'), Pass Ult to ST at PA counts as LAST SHOT -> ends match on fail too!
-    const earlyExtraTimePass = resolveTacticalPass(
-      { ...extraTimeState, addedTimeMinutes: 8, addedTimeElapsed: 0 },
-      9,
-      saePassUlt.id,
-      false,
-      () => 0.01
-    );
-    assert.equal(earlyExtraTimePass.extraTimeLastShot, true);
-    assert.equal(earlyExtraTimePass.isFinished, false);
-    const earlyExtraNormalFail = resolveTacticalShoot(earlyExtraTimePass, null, false, () => 0.999);
-    assert.notEqual(earlyExtraNormalFail.lastResolution?.outcome, "HOME_GOAL");
-    assert.equal(earlyExtraNormalFail.isFinished, true);
-    assert.equal(earlyExtraNormalFail.extraTimeLastShot, false);
-
-    // 5. 1st half Extra Time (45+3' of +4'): Pass Ult to ST at PA -> does NOT trigger Halftime until after shot (success or fail)!
-    const h1ExtraPass = resolveTacticalPass(
-      { ...extraTimeState, half: 1 as const, minute: HALF_TIME_MINUTE },
-      9,
-      saePassUlt.id,
-      false,
-      () => 0.01
-    );
-    assert.equal(h1ExtraPass.isHalftime, false);
-    assert.equal(h1ExtraPass.extraTimeLastShot, true);
-    const h1LastShotFail = resolveTacticalShoot(h1ExtraPass, kaiserShootUlt.id, false, () => 0.999);
-    assert.equal(h1LastShotFail.isHalftime, true);
-    assert.equal(h1LastShotFail.isFinished, false);
-    assert.equal(h1LastShotFail.extraTimeLastShot, false);
-
-    // 6. Normal (non-Ult) pass to ST at PA when time's up still ends the match normally!
-    const normalPassTimesUp = resolveTacticalPass(extraTimeState, 9, null, false, () => 0.01);
-    assert.equal(normalPassTimesUp.isFinished, true);
-    assert.equal(normalPassTimesUp.extraTimeLastShot, false);
-
-    // 7. Pass Ult to non-ST (LW slot 8) at PA when time's up still ends the match normally!
-    const ultPassToLwTimesUp = resolveTacticalPass(
+    // 1. Pass (normal OR Ult) to ANY attacker in PA (LW slot 8!) when time's up -> DOES NOT end match; grants final attack!
+    const afterPassToLw = resolveTacticalPass(
       extraTimeState,
       8,
       saePassUlt.id,
       false,
       () => 0.01
     );
-    assert.equal(ultPassToLwTimesUp.isFinished, true);
-    assert.equal(ultPassToLwTimesUp.extraTimeLastShot, false);
+    assert.equal(afterPassToLw.isFinished, false);
+    assert.equal(afterPassToLw.isHalftime, false);
+    assert.equal(afterPassToLw.extraTimeFinalAttack, true);
+    assert.equal(afterPassToLw.ballCarrierSlot, 8);
+    assert.ok(afterPassToLw.activeChain, "Pass Ult chain must stay alive during final attack!");
+
+    // 2. From PA during final attack, LW dribbles (Dribble Ult) and SUCCEEDS -> STILL alive!
+    const afterDribbleInPa = resolveTacticalDribble(
+      afterPassToLw,
+      rinDribbleUlt.id,
+      false,
+      () => 0.01
+    );
+    assert.equal(afterDribbleInPa.isFinished, false);
+    assert.equal(afterDribbleInPa.extraTimeFinalAttack, true);
+
+    // 3. LW passes to ST in PA and SUCCEEDS -> STILL alive!
+    const afterPassToSt = resolveTacticalPass(
+      afterDribbleInPa,
+      9,
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(afterPassToSt.isFinished, false);
+    assert.equal(afterPassToSt.extraTimeFinalAttack, true);
+    assert.equal(afterPassToSt.ballCarrierSlot, 9);
+
+    // 4. If a DRIBBLE fails during final attack -> match ends immediately!
+    const afterDribbleFail = resolveTacticalDribble(
+      afterPassToLw,
+      null,
+      false,
+      () => 0.999
+    );
+    assert.equal(afterDribbleFail.lastResolution?.outcome, "DRIBBLE_FAIL");
+    assert.equal(afterDribbleFail.isFinished, true);
+    assert.equal(afterDribbleFail.extraTimeFinalAttack, false);
+
+    // 5. If a PASS fails during final attack -> match ends immediately!
+    const afterPassFail = resolveTacticalPass(
+      afterPassToLw,
+      9,
+      null,
+      false,
+      () => 0.999
+    );
+    assert.equal(afterPassFail.lastResolution?.outcome, "PASS_FAIL");
+    assert.equal(afterPassFail.isFinished, true);
+    assert.equal(afterPassFail.extraTimeFinalAttack, false);
+
+    // 6. If a SHOOT succeeds (GOAL) -> goal counts & match ends immediately!
+    const afterShootGoal = resolveTacticalShoot(
+      afterPassToSt,
+      kaiserShootUlt.id,
+      false,
+      () => 0.01
+    );
+    assert.equal(afterShootGoal.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(afterShootGoal.homeScore, extraTimeState.homeScore + 1);
+    assert.equal(afterShootGoal.isFinished, true);
+    assert.equal(afterShootGoal.extraTimeFinalAttack, false);
+
+    // 7. If a SHOOT fails (saved/blocked/deflected) -> match ends immediately!
+    const afterShootFail = resolveTacticalShoot(
+      afterPassToSt,
+      kaiserShootUlt.id,
+      false,
+      () => 0.999
+    );
+    assert.notEqual(afterShootFail.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(afterShootFail.isFinished, true);
+    assert.equal(afterShootFail.extraTimeFinalAttack, false);
+    assert.equal(afterShootFail.incomingThreat, null);
+
+    // 8. Normal pass to an attacker in PA when time's up also grants final attack; normal pass to MF outside PA ends match!
+    const normalPassToPa = resolveTacticalPass(extraTimeState, 9, null, false, () => 0.01);
+    assert.equal(normalPassToPa.isFinished, false);
+    assert.equal(normalPassToPa.extraTimeFinalAttack, true);
+
+    const passOutsidePa = resolveTacticalPass(extraTimeState, 6, null, false, () => 0.01);
+    assert.equal(passOutsidePa.isFinished, true);
+    assert.equal(passOutsidePa.extraTimeFinalAttack, false);
+
+    // 9. 1st half Extra Time (45+3' of +4'): final attack holds Halftime until a play fails!
+    const h1Pass = resolveTacticalPass(
+      { ...extraTimeState, half: 1 as const, minute: HALF_TIME_MINUTE },
+      8,
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(h1Pass.isHalftime, false);
+    assert.equal(h1Pass.extraTimeFinalAttack, true);
+    const h1Fail = resolveTacticalShoot(h1Pass, null, false, () => 0.999);
+    assert.equal(h1Fail.isHalftime, true);
+    assert.equal(h1Fail.isFinished, false);
+    assert.equal(h1Fail.extraTimeFinalAttack, false);
+
+    // 10. Rival attacker in Home PA during extra time also gets final attack until Home stops pass/dribble/shot!
+    const baseDef = createMatchState(RIVAL_STAGES[RIVAL_STAGES.length - 1], lineup, owned, "3-4-3", [], () => 0.9);
+    const awayCarrier = baseDef.awayActors[9];
+    const rivalExtraTimeDribble = {
+      ...baseDef,
+      half: 2 as const,
+      minute: MATCH_MINUTES,
+      inAddedTime: true,
+      addedTimeMinutes: 4,
+      addedTimeElapsed: 3,
+      isKickoffPass: false,
+      awayBallCarrierSlot: 9,
+      awayActors: baseDef.awayActors.map((a) =>
+        a.slotIndex === 9 ? { ...a, pitchX: 24, pitchY: 50 } : a
+      ),
+      incomingThreat: {
+        ...baseDef.incomingThreat!,
+        awayActorSlot: 9,
+        card: awayCarrier.card,
+        intent: "DRIBBLE" as const,
+        isKickoffPass: false,
+        targetSlot: null,
+        targetX: 16, // Inside Home PA!
+        targetY: 50,
+        timeCost: 3,
+        threatAttackPower: 600,
+      },
+    };
+    const afterRivalDribbleInPa = resolveTacticalDefense(rivalExtraTimeDribble, [8], null, false, () => 0.01);
+    assert.equal(afterRivalDribbleInPa.lastResolution?.outcome, "RIVAL_DRIBBLE");
+    assert.equal(afterRivalDribbleInPa.isFinished, false);
+    assert.equal(afterRivalDribbleInPa.extraTimeFinalAttack, true);
+    assert.ok(afterRivalDribbleInPa.incomingThreat, "Rival should get their follow-up action in Home PA!");
   });
 });

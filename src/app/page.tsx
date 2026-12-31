@@ -110,11 +110,15 @@ function EgoArenaShell() {
   const navigateToTab = useCallback(
     (tab: ActiveTab) => {
       if (tab === activeTab && !inLiveMatch) return;
-      runImpactTransition(() => {
-        setAuraOverride(null);
-        setInLiveMatch(false);
-        setActiveTab(tab);
-      });
+      runImpactTransition(
+        () => {
+          setAuraOverride(null);
+          setInLiveMatch(false);
+          setActiveTab(tab);
+        },
+        undefined,
+        tab === "MATCH" ? { force: true } : undefined
+      );
     },
     [activeTab, inLiveMatch, runImpactTransition]
   );
@@ -249,7 +253,7 @@ function EgoArenaShell() {
 
       {/* Inner Scrollable Main Content Pane (only this pane scrolls; body stays locked on iOS!) */}
       <div className={`app-scroll-pane relative flex-1 min-h-0 flex flex-col safe-x ${inLiveMatch ? "safe-top" : ""}`}>
-        <main className="relative flex-1 pb-8">
+        <main className={`relative flex-1 ${inLiveMatch ? "pb-0" : "pb-8"}`}>
           {activeTab === "MATCH" && (
             <MatchArena
               onAuraOverride={setAuraOverride}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { RARITY_META, type AuraShaderPreset } from "@/data/characters";
 import type { ScoutPullResult } from "@/engine/gacha";
 import type { PullHistoryEntry } from "@/store/gameStore";
@@ -45,7 +46,7 @@ function BlueLockManSvg({
   return (
     <svg
       viewBox="0 0 220 220"
-      className={`w-48 h-48 md:w-60 md:h-60 ${poseClass}`}
+      className={`blm-keeper-svg w-48 h-48 md:w-60 md:h-60 ${poseClass}`}
       style={{ filter: `drop-shadow(0 0 18px ${glowColor}88)` }}
       aria-label="Blue Lock Man Holographic AI Goalkeeper"
     >
@@ -408,8 +409,8 @@ export default function BlueLockManPullModal({
       ? "DEFLECTED BY BLUE LOCK MAN // R"
       : "BLOCKED BY BLUE LOCK MAN // N";
 
-  return (
-    <div className="fixed inset-0 z-50 bg-pitch/95 backdrop-blur-md flex flex-col items-center justify-center p-4 overflow-y-auto">
+  const modalBody = (
+    <div className="blm-modal-backdrop fixed inset-0 z-[80] bg-pitch/95 backdrop-blur-md flex flex-col items-center justify-start sm:justify-center p-2 sm:p-4 overflow-y-auto safe-top safe-bottom safe-x">
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 halftone-overlay opacity-20"
@@ -422,7 +423,7 @@ export default function BlueLockManPullModal({
       {/* STAGE 1-3: PENALTY-BOX SHOWDOWN VS BLUE LOCK MAN */}
       {stage !== "REVEAL" ? (
         <div
-          className={`relative z-10 w-full max-w-3xl border border-manga-white/20 bg-pitch/90 overflow-hidden ${
+          className={`blm-stage-shell relative z-10 my-auto w-full max-w-3xl border border-manga-white/20 bg-pitch/90 overflow-hidden ${
             stage === "OUTCOME" && outcome === "super_goal"
               ? "animate-impact-shake border-amber-400 shadow-[0_0_60px_rgba(245,196,81,0.45)]"
               : stage === "OUTCOME" && outcome === "goal"
@@ -431,12 +432,12 @@ export default function BlueLockManPullModal({
           }`}
         >
           {/* Top Telemetry Strip + Always-Visible SKIP Button */}
-          <div className="flex items-center justify-between gap-2 px-5 py-3 border-b border-manga-white/15 font-mono text-[10px] tracking-[0.22em] uppercase">
-            <span className="text-ego-cyan">
+          <div className="blm-topbar flex items-center justify-between gap-2 px-3 sm:px-5 py-2 sm:py-3 border-b border-manga-white/15 font-mono text-[10px] tracking-[0.18em] sm:tracking-[0.22em] uppercase">
+            <span className="text-ego-cyan truncate">
               BLUE LOCK MAN // 195CM HOLOGRAM AI GK
             </span>
-            <div className="flex items-center gap-3">
-              <span className="hidden sm:inline text-manga-white/60">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <span className="hidden sm:inline landscape-hide-short text-manga-white/60">
                 SCOUT x{entries.length} // SHOOT TO REVEAL
               </span>
               <button
@@ -450,9 +451,9 @@ export default function BlueLockManPullModal({
           </div>
 
           {/* Penalty Box Canvas */}
-          <div className="relative h-[430px] md:h-[480px] flex flex-col items-center justify-between py-6 overflow-hidden">
+          <div className="blm-stage-canvas relative h-[430px] md:h-[480px] flex flex-col items-center justify-between py-6 overflow-hidden">
             {/* Perspective Goalpost & Net */}
-            <div className="relative w-[84%] max-w-[540px] h-[230px] border-t-[6px] border-x-[6px] border-manga-white/85 bg-gradient-to-b from-ego-cyan/10 to-transparent flex items-end justify-center overflow-visible">
+            <div className="blm-goal-box relative w-[84%] max-w-[540px] h-[230px] border-t-[6px] border-x-[6px] border-manga-white/85 bg-gradient-to-b from-ego-cyan/10 to-transparent flex items-end justify-center overflow-visible">
               {/* Net Mesh */}
               <div
                 aria-hidden="true"
@@ -513,9 +514,9 @@ export default function BlueLockManPullModal({
             />
 
             {/* Penalty Spot Ball */}
-            <div className="absolute bottom-24 z-20 flex flex-col items-center">
+            <div className="blm-ball-wrap absolute bottom-24 z-20 flex flex-col items-center">
               <div
-                className={`w-14 h-14 rounded-full border-2 flex items-center justify-center font-impact text-xs font-black tracking-widest ${ballAnimClass}`}
+                className={`blm-ball w-14 h-14 rounded-full border-2 flex items-center justify-center font-impact text-xs font-black tracking-widest ${ballAnimClass}`}
                 style={{
                   background:
                     stage === "STRIKE" || stage === "OUTCOME"
@@ -536,12 +537,12 @@ export default function BlueLockManPullModal({
             </div>
 
             {/* Interactive Strike Button / Status Footer */}
-            <div className="absolute bottom-5 z-30 flex flex-col items-center gap-2">
+            <div className="blm-strike-wrap absolute bottom-5 z-30 flex flex-col items-center gap-2">
               {stage === "AIM" ? (
                 <button
                   type="button"
                   onClick={handleStrike}
-                  className="manga-cut-badge px-10 py-3 bg-ego-cyan text-pitch font-impact text-3xl font-black uppercase tracking-wider hover:bg-manga-white transition-all shadow-[0_0_32px_rgba(0,209,255,0.65)] animate-pulse"
+                  className="blm-strike-btn manga-cut-badge px-10 py-3 bg-ego-cyan text-pitch font-impact text-3xl font-black uppercase tracking-wider hover:bg-manga-white transition-all shadow-[0_0_32px_rgba(0,209,255,0.65)] animate-pulse"
                 >
                   STRIKE BALL!!
                 </button>
@@ -558,7 +559,7 @@ export default function BlueLockManPullModal({
           </div>
 
           {/* Legend */}
-          <div className="px-5 py-2.5 border-t border-manga-white/15 bg-pitch/95 flex flex-wrap items-center justify-center gap-4 font-mono text-[10px] tracking-[0.16em] uppercase text-manga-white/60">
+          <div className="landscape-hide-short px-5 py-2.5 border-t border-manga-white/15 bg-pitch/95 flex flex-wrap items-center justify-center gap-4 font-mono text-[10px] tracking-[0.16em] uppercase text-manga-white/60">
             <span className="text-rose-400 font-bold">ULTRA GOAL = UR</span>
             <span>//</span>
             <span className="text-amber-300 font-bold">SUPER GOAL = SSR</span>
@@ -570,40 +571,57 @@ export default function BlueLockManPullModal({
         </div>
       ) : (
         /* STAGE 4: PULLED FIFA CARDS REVEAL (1x centered OR 10x strict 5-top / 5-bottom grid) */
-        <div className="relative z-10 w-full max-w-5xl border border-manga-white/20 bg-pitch/95 p-5 md:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-manga-white/15">
+        <div className="blm-reveal-shell relative z-10 my-auto w-full max-w-5xl border border-manga-white/20 bg-pitch/95 p-4 md:p-8">
+          <div className="blm-reveal-header flex flex-wrap items-center justify-between gap-2 sm:gap-4 pb-3 sm:pb-5 border-b border-manga-white/15">
             <div>
               <div
-                className="font-mono text-[11px] tracking-[0.24em] uppercase font-bold"
+                className="font-mono text-[10px] sm:text-[11px] tracking-[0.2em] sm:tracking-[0.24em] uppercase font-bold"
                 style={{ color: highestMeta.color }}
               >
                 {outcomeTitle}
               </div>
-              <h2 className="font-impact text-4xl md:text-5xl font-black uppercase tracking-wide mt-1">
+              <h2 className="blm-reveal-title font-impact text-3xl sm:text-4xl md:text-5xl font-black uppercase tracking-wide mt-0.5 sm:mt-1">
                 SCOUT ACQUISITION REPORT
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="manga-cut-badge px-7 py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold tracking-[0.2em] uppercase hover:bg-manga-white transition-colors"
-            >
-              COLLECT TO BAG &rarr;
-            </button>
+            <div className="flex items-center gap-2">
+              {entries.length === 10 && onPullTenMore && (
+                <button
+                  type="button"
+                  disabled={!canPullTenMore}
+                  onClick={onPullTenMore}
+                  className={`blm-header-pull10 hidden manga-cut-badge px-4 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.14em] transition-all ${
+                    canPullTenMore
+                      ? "bg-amber-400 text-pitch hover:bg-amber-300"
+                      : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
+                  }`}
+                >
+                  10 MORE ({tenPullCostLabel})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="manga-cut-badge px-5 sm:px-7 py-2 sm:py-2.5 bg-ego-cyan text-pitch font-mono text-[11px] sm:text-xs font-bold tracking-[0.16em] sm:tracking-[0.2em] uppercase hover:bg-manga-white transition-colors"
+              >
+                COLLECT TO BAG &rarr;
+              </button>
+            </div>
           </div>
 
+          <div className="blm-reveal-scroll">
           <div
             className={
               entries.length === 1
-                ? "mt-6 flex justify-center py-6"
-                : "mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 justify-items-center gap-4 md:gap-5 max-w-[820px] mx-auto"
+                ? "blm-reveal-single mt-4 sm:mt-6 flex justify-center py-4 sm:py-6"
+                : "blm-reveal-grid mt-4 sm:mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 justify-items-center gap-3 md:gap-5 max-w-[820px] mx-auto"
             }
           >
             {entries.map((entry, idx) => (
               <div
                 key={`${entry.card.id}-${idx}`}
-                className="animate-cutin-slide"
+                className="blm-reveal-card animate-cutin-slide"
                 style={{ animationDelay: `${idx * 55}ms` }}
               >
                 <FifaCard
@@ -627,9 +645,10 @@ export default function BlueLockManPullModal({
               </div>
             ))}
           </div>
+          </div>
 
-          <div className="mt-6 pt-4 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] text-manga-white/60">
-            <span>
+          <div className="blm-reveal-footer mt-5 sm:mt-6 pt-3 sm:pt-4 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3 font-mono text-[11px] text-manga-white/60">
+            <span className="landscape-hide-short">
               Pulling duplicate copies automatically increases Limit Break stars (up to ★5) — max ★5 dupes refund bonus Ego Gems!
             </span>
             <div className="flex flex-wrap items-center gap-3">
@@ -660,4 +679,7 @@ export default function BlueLockManPullModal({
       )}
     </div>
   );
+
+  if (typeof document === "undefined") return modalBody;
+  return createPortal(modalBody, document.body);
 }

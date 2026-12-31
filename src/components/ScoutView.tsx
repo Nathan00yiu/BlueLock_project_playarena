@@ -133,9 +133,6 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
               <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
                 {banner.name}
               </h1>
-              <p className="mt-3 font-mono text-xs leading-relaxed text-manga-white/70">
-                {banner.subtitle}
-              </p>
             </div>
 
             {/* Shot Outcome Rules Box */}

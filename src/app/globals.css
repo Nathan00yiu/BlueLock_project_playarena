@@ -32,7 +32,6 @@ body {
 .app-scroll-pane {
   overflow-y: auto;
   overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
 }
@@ -101,11 +100,266 @@ select {
     display: none !important;
   }
 
+  /* Live 11v11 Match: single-row top bar + side-by-side Pitch (left) & Command Console (right) */
+  .match-live-shell {
+    height: var(--app-vvh, 100dvh);
+    max-height: var(--app-vvh, 100dvh);
+    display: flex;
+    flex-direction: column;
+    padding: 4px 8px !important;
+    gap: 4px !important;
+    overflow: hidden;
+  }
+
+  .match-live-shell > * + * {
+    margin-top: 0 !important;
+  }
+
+  .match-topbar {
+    flex-shrink: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    padding: 3px 8px !important;
+    gap: 6px !important;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .match-topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .match-scoreboard {
+    gap: 6px !important;
+  }
+
+  .match-score-digit {
+    font-size: 1.35rem !important;
+  }
+
+  .match-clock-box {
+    min-width: 78px !important;
+    padding: 2px 6px !important;
+  }
+
+  .match-clock-minute {
+    font-size: 1rem !important;
+  }
+
+  .match-controls-row {
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+
+  .match-controls-row button,
+  .match-controls-row > div,
+  .match-exit-btn {
+    min-height: 28px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    font-size: 9px !important;
+  }
+
+  .match-main-split {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+    gap: 6px !important;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .match-main-split > * + * {
+    margin-top: 0 !important;
+  }
+
+  .match-pitch-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 4px !important;
+    overflow: hidden;
+  }
+
+  .match-pitch-col > * + * {
+    margin-top: 0 !important;
+  }
+
   .landscape-pitch {
+    flex: 1 1 0%;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
     aspect-ratio: auto !important;
-    height: calc(var(--app-vvh, 100dvh) - 114px);
-    min-height: 210px !important;
-    max-height: 295px;
+  }
+
+  .match-inline-toast {
+    flex-shrink: 0;
+    padding: 3px 8px !important;
+    font-size: 9.5px !important;
+    line-height: 1.2;
+  }
+
+  .match-console-col {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+  }
+
+  .match-console-col > div {
+    padding: 8px !important;
+  }
+
+  .match-console-grid-1 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 6px !important;
+  }
+
+  .match-console-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  /* Crisp, non-overlapping 2D pitch tokens on compact mobile landscape */
+  .pitch-header-strip {
+    top: 3px !important;
+    left: 4px !important;
+    right: 4px !important;
+    font-size: 7px !important;
+    letter-spacing: 0.08em !important;
+  }
+
+  .pitch-token-home {
+    width: 24px !important;
+    height: 24px !important;
+    border-width: 1.5px !important;
+  }
+
+  .pitch-token-away {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
+  .pitch-nameplate {
+    margin-top: 1px !important;
+    padding: 0 3px !important;
+    font-size: 6px !important;
+    line-height: 1.15 !important;
+  }
+
+  .pitch-nameplate-extra {
+    display: none !important;
+  }
+
+  .pitch-badge-top {
+    top: -11px !important;
+    font-size: 6px !important;
+    padding: 0 3px !important;
+  }
+
+  .pitch-ball-dot {
+    width: 14px !important;
+    height: 14px !important;
+  }
+
+  /* Blue Lock Man Scout Pull Modal: single-screen zero-scroll showdown & compact reveal */
+  .blm-modal-backdrop {
+    justify-content: flex-start !important;
+    padding: 6px !important;
+    overflow: hidden !important;
+  }
+
+  .blm-topbar {
+    padding: 4px 10px !important;
+    font-size: 9px !important;
+  }
+
+  .blm-stage-canvas {
+    height: calc(var(--app-vvh, 100dvh) - 48px) !important;
+    max-height: 340px;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+
+  .blm-goal-box {
+    height: 155px !important;
+    max-width: 420px !important;
+    border-top-width: 4px !important;
+    border-left-width: 4px !important;
+    border-right-width: 4px !important;
+  }
+
+  .blm-keeper-svg {
+    width: 132px !important;
+    height: 132px !important;
+  }
+
+  .blm-ball-wrap {
+    bottom: 58px !important;
+  }
+
+  .blm-ball {
+    width: 42px !important;
+    height: 42px !important;
+  }
+
+  .blm-strike-wrap {
+    bottom: 8px !important;
+  }
+
+  .blm-strike-btn {
+    padding: 6px 26px !important;
+    font-size: 1.45rem !important;
+  }
+
+  .blm-reveal-shell {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    height: calc(var(--app-vvh, 100dvh) - 12px);
+    max-height: calc(var(--app-vvh, 100dvh) - 12px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 8px 12px !important;
+  }
+
+  .blm-reveal-header {
+    flex-shrink: 0;
+    padding-bottom: 6px !important;
+    gap: 8px !important;
+  }
+
+  .blm-reveal-title {
+    font-size: 1.45rem !important;
+    margin-top: 0 !important;
+  }
+
+  .blm-header-pull10 {
+    display: inline-flex !important;
+  }
+
+  .blm-reveal-scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .blm-reveal-grid {
+    margin-top: 0 !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .blm-reveal-card {
+    transform-origin: top center;
+  }
+
+  .blm-reveal-footer {
+    display: none !important;
   }
 }
 

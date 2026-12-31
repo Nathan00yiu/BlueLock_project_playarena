@@ -176,6 +176,17 @@ export default function PreMatchScoutingModal({
               >
                 {storyTag ?? stage.arcTag}
               </span>
+              <span
+                className={`px-2 py-0.5 font-bold border ${
+                  stage.difficulty === "EASY"
+                    ? "border-emerald-400/70 text-emerald-300 bg-emerald-400/10"
+                    : stage.difficulty === "MEDIUM" || stage.difficulty === "NORMAL"
+                    ? "border-amber-400/70 text-amber-300 bg-amber-400/10"
+                    : "border-rose-500/70 text-rose-300 bg-rose-500/10"
+                }`}
+              >
+                {stage.difficulty}
+              </span>
               <span className="landscape-hide-short px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
                 PRE-MATCH SCOUTING
               </span>
@@ -538,7 +549,6 @@ export default function PreMatchScoutingModal({
         {/* Footer Action Bar */}
         <div className="shrink-0 border-t border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-3.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-manga-white/60 uppercase">
-            <span className="landscape-hide-short">90&apos; MATCH · EACH ULT 1×/HALF · 3-ULT CHAINS · HALFTIME SUBS</span>
             {onEditSquad && (
               <button
                 type="button"

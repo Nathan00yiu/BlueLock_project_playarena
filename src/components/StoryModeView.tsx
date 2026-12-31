@@ -20,7 +20,8 @@ interface StoryModeViewProps {
   onGoToScout: () => void;
   onRunImpactTransition?: (
     onUnderCover?: () => void,
-    onComplete?: () => void
+    onComplete?: () => void,
+    options?: { force?: boolean }
   ) => void;
 }
 
@@ -110,13 +111,6 @@ export default function StoryModeView({
           <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
             STORY MODE
           </h1>
-          <p className="mt-2 font-mono text-xs leading-relaxed text-manga-white/70">
-            Relive every iconic Blue Lock saga from{" "}
-            <strong className="text-ego-cyan">Building 5 (Ch. 1)</strong> through the{" "}
-            <strong className="text-emerald-300">U-20 Japan Match</strong>,{" "}
-            <strong className="text-orange-300">Neo Egoist League</strong>, and the{" "}
-            <strong className="text-amber-300">Newest World Stage</strong>. Clear each 90-minute 11v11 battle to unlock the next chapter!
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -407,10 +401,7 @@ export default function StoryModeView({
                 )}
               </div>
 
-              <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-[10px] text-manga-white/50 uppercase">
-                  90&apos; FULL 11v11 MATCH · 5 ULTS PER HALF · HALFTIME SUBS
-                </span>
+              <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => {

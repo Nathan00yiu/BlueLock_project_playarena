@@ -287,12 +287,11 @@ export interface MatchState {
   /** Active sequential Ult chain (1..2 Ults completed, ready for immediate 2nd/3rd chained Ult!) */
   activeChain: AttackChainState | null;
   /**
-   * True when a Pass Ult in Extra/Added Time connects to an ST at the Penalty Area:
-   * - Play is NOT stopped even if added time is already up!
-   * - Counts as the LAST SHOT of the half/match (ST can unleash a Shoot Ult or Normal Shot).
-   * - Immediately ends the half (1st half) or match (2nd half) right after the shot succeeds OR fails!
+   * True when extra/added time has run out while an attacker is in the Penalty Area:
+   * - Grants a final attack chance so the half/match does NOT end while passes/dribbles keep succeeding in the PA!
+   * - Ends the half (1st half) or match (2nd half) immediately once a dribble, pass, or shot fails (or a goal is scored)!
    */
-  extraTimeLastShot?: boolean;
+  extraTimeFinalAttack?: boolean;
   isHalftime: boolean;
   kickoffSide: "HOME" | "AWAY";
   /** True on the very first turn of kickoff (1st pass to own Midfield is 100% guaranteed!) */
@@ -2344,7 +2343,7 @@ export function createMatchState(
     usedUltKeysThisHalf: [],
     ultsUsedThisHalf: 0,
     activeChain: null,
-    extraTimeLastShot: false,
+    extraTimeFinalAttack: false,
     isHalftime: false,
     kickoffSide,
     isKickoffPass: true,
@@ -2380,12 +2379,7 @@ export function resolveTacticalPass(
   flowArmed = false,
   rng: () => number = Math.random
 ): MatchState {
-  if (
-    state.isFinished ||
-    state.isHalftime ||
-    state.phase !== "ATTACK" ||
-    state.extraTimeLastShot
-  ) {
+  if (state.isFinished || state.isHalftime || state.phase !== "ATTACK") {
     return state;
   }
   const carrier = state.homeActors[state.ballCarrierSlot];
@@ -2548,26 +2542,27 @@ export function resolveTacticalPass(
       : a
   );
 
-  // If the pass succeeded, this attack is still alive -> check Extra-Time Ult Pass to ST at PA!
-  const clock = advanceClock(state, minutesElapsed, success, rng);
+  // Advance match clock; if time is up in Extra Time while a successful pass puts an attacker in the PA,
+  // hold the whistle and grant a Final Attack Chance until a dribble, pass, or shot fails (or a goal is scored)!
+  const clock = advanceClock(
+    state,
+    minutesElapsed,
+    success,
+    rng,
+    !success && Boolean(state.extraTimeFinalAttack)
+  );
 
-  // Extra-Time Ult Pass to ST at PA:
-  // Allow the ST to take the FINAL SHOT (with Shoot Ult if available, or Normal Shot)
-  // even when extra time runs out — play won't stop until after the shot succeeds or fails!
-  const targetAtPa =
-    passEval.paInfo.isNearPa ||
-    getPaShotInfo(nextTargetX, nextTargetY).zone === "INSIDE_PA";
-  const grantsExtraTimeLastShot =
-    Boolean(chosenUlt) &&
+  const receiverInPa = getPaShotInfo(nextTargetX, nextTargetY).isNearPa;
+  const grantsExtraTimeFinalAttack =
     success &&
     state.inAddedTime &&
-    isCenterStrikerSlot(target.slotLabel) &&
-    targetAtPa;
+    (clock.enterHalftime || clock.isFinished) &&
+    receiverInPa;
 
-  const effectiveEnterHalftime = grantsExtraTimeLastShot
+  const effectiveEnterHalftime = grantsExtraTimeFinalAttack
     ? false
     : clock.enterHalftime;
-  const effectiveIsFinished = grantsExtraTimeLastShot
+  const effectiveIsFinished = grantsExtraTimeFinalAttack
     ? false
     : clock.isFinished;
 
@@ -2584,7 +2579,7 @@ export function resolveTacticalPass(
         power: homePower,
       },
     ];
-    if (newSteps.length < MAX_CHAIN_ULTS || grantsExtraTimeLastShot) {
+    if (newSteps.length < MAX_CHAIN_ULTS || grantsExtraTimeFinalAttack) {
       nextActiveChain = {
         steps: newSteps,
         chainBonusPct: newSteps.length === 1 ? 0.26 : 0.56,
@@ -2665,8 +2660,8 @@ export function resolveTacticalPass(
     ? `KICKOFF PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
     : chosenUlt
     ? success
-      ? grantsExtraTimeLastShot
-        ? `EXTRA TIME LAST SHOT!! ${carrier.card.shortName} → ${target.card.shortName} (${
+      ? grantsExtraTimeFinalAttack
+        ? `FINAL ATTACK!! ${carrier.card.shortName} → ${target.card.shortName} (${
             existingSteps.length + 1
           }× CHAIN READY!)`
         : `PASS ULT!! ${carrier.card.shortName} → ${target.card.shortName} (${
@@ -2676,7 +2671,9 @@ export function resolveTacticalPass(
       ? `PASS ULT DEFLECTED!! LOOSE BALL → ${passLooseRecipient.actor.card.shortName}`
       : `PASS ULT INTERCEPTED BY ${interceptor.card.shortName}!!`
     : success
-    ? isGood
+    ? grantsExtraTimeFinalAttack
+      ? `FINAL ATTACK!! ${carrier.card.shortName} → ${target.card.shortName}`
+      : isGood
       ? `GOOD PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
       : `PASS → ${target.card.shortName}`
     : passLooseRecipient
@@ -2685,8 +2682,8 @@ export function resolveTacticalPass(
 
   const subline = chosenUlt
     ? success
-      ? grantsExtraTimeLastShot
-        ? `${chosenUlt.name} finds ${target.card.shortName} at the PA in Extra Time! Unleash the LAST SHOT before the final whistle!`
+      ? grantsExtraTimeFinalAttack
+        ? `${chosenUlt.name} finds ${target.card.shortName} in the PA! Extra-time final attack continues until a play fails or you score!`
         : `${chosenUlt.name} threads straight to ${target.card.shortName}! Chain another Pass/Dribble/Shoot Ult immediately!`
       : passLooseRecipient
       ? `${interceptor.card.shortName} deflected ${chosenUlt.name} (${homePower} vs ${awayPower}) — loose ball bounces to ${passLooseRecipient.actor.card.shortName} (${
@@ -2843,7 +2840,7 @@ export function resolveTacticalPass(
     usedUltKeysThisHalf: nextUsedUltKeys,
     ultsUsedThisHalf: nextUltsUsedCount,
     activeChain: nextActiveChain,
-    extraTimeLastShot: grantsExtraTimeLastShot,
+    extraTimeFinalAttack: grantsExtraTimeFinalAttack,
     isHalftime: effectiveEnterHalftime,
     phase: nextPhase,
     flowGauge: nextFlow,
@@ -2873,13 +2870,12 @@ export function resolveTacticalDribble(
   flowArmed = false,
   rng: () => number = Math.random
 ): MatchState {
-  // Mandatory Kickoff Pass / Extra-Time Last Shot rule: cannot dribble during kickoff pass or forced last shot!
+  // Mandatory Kickoff Pass rule: cannot dribble until the 100% kickoff pass to own Midfield is played!
   if (
     state.isFinished ||
     state.isHalftime ||
     state.phase !== "ATTACK" ||
-    state.isKickoffPass ||
-    state.extraTimeLastShot
+    state.isKickoffPass
   ) {
     return state;
   }
@@ -3097,11 +3093,32 @@ export function resolveTacticalDribble(
     a.slotIndex === carrier.slotIndex ? { ...a, pitchX: nextX, pitchY: nextY } : a
   );
 
-  // If dribble succeeded, this attack is still alive -> let the last attack play out in Added Time!
-  const clock = advanceClock(state, minutesElapsed, success, rng);
+  // Advance match clock; if time is up in Extra Time while a successful dribble keeps/brings an attacker in the PA,
+  // hold the whistle and grant a Final Attack Chance until a dribble, pass, or shot fails (or a goal is scored)!
+  const clock = advanceClock(
+    state,
+    minutesElapsed,
+    success,
+    rng,
+    !success && Boolean(state.extraTimeFinalAttack)
+  );
+
+  const dribblerInPa = getPaShotInfo(nextX, nextY).isNearPa;
+  const grantsExtraTimeFinalAttack =
+    success &&
+    state.inAddedTime &&
+    (clock.enterHalftime || clock.isFinished) &&
+    dribblerInPa;
+
+  const effectiveEnterHalftime = grantsExtraTimeFinalAttack
+    ? false
+    : clock.enterHalftime;
+  const effectiveIsFinished = grantsExtraTimeFinalAttack
+    ? false
+    : clock.isFinished;
 
   let nextActiveChain: AttackChainState | null = null;
-  if (chosenUlt && success && !clock.enterHalftime && !clock.isFinished) {
+  if (chosenUlt && success && !effectiveEnterHalftime && !effectiveIsFinished) {
     const newSteps: ChainStepRecord[] = [
       ...existingSteps,
       {
@@ -3112,7 +3129,7 @@ export function resolveTacticalDribble(
         power: homePower,
       },
     ];
-    if (newSteps.length < MAX_CHAIN_ULTS) {
+    if (newSteps.length < MAX_CHAIN_ULTS || grantsExtraTimeFinalAttack) {
       nextActiveChain = {
         steps: newSteps,
         chainBonusPct: newSteps.length === 1 ? 0.26 : 0.56,
@@ -3340,7 +3357,7 @@ export function resolveTacticalDribble(
   }
 
   const nextThreat =
-    !clock.isFinished && !clock.enterHalftime && nextPhase === "DEFENSE"
+    !effectiveIsFinished && !effectiveEnterHalftime && nextPhase === "DEFENSE"
       ? pickAwayThreat(
           nextAwayActors,
           nextHomeActors,
@@ -3367,8 +3384,8 @@ export function resolveTacticalDribble(
     usedUltKeysThisHalf: nextUsedUltKeys,
     ultsUsedThisHalf: nextUltsUsedCount,
     activeChain: nextActiveChain,
-    extraTimeLastShot: false,
-    isHalftime: clock.enterHalftime,
+    extraTimeFinalAttack: grantsExtraTimeFinalAttack,
+    isHalftime: effectiveEnterHalftime,
     phase: nextPhase,
     flowGauge: nextFlow,
     counterBonusPct: 0,
@@ -3383,7 +3400,7 @@ export function resolveTacticalDribble(
     ballY: nextBallY,
     lastResolution: resolution,
     history: [...state.history, resolution],
-    isFinished: clock.isFinished,
+    isFinished: effectiveIsFinished,
   };
 }
 
@@ -3413,7 +3430,7 @@ export function resolveTacticalShoot(
   let chosenUlt: CharacterUlt | null = null;
   if (
     ultId &&
-    (existingSteps.length < MAX_CHAIN_ULTS || Boolean(state.extraTimeLastShot))
+    (existingSteps.length < MAX_CHAIN_ULTS || Boolean(state.extraTimeFinalAttack))
   ) {
     const found = shooter.card.ults.find(
       (u) =>
@@ -3519,13 +3536,13 @@ export function resolveTacticalShoot(
     paInfo.zone === "OWN_HALF"
       ? homePower >= awayPower * 1.35
       : rng() < goalChance;
-  // On an Extra-Time Last Shot, the half/match ALWAYS ends right after this shot (whether it scores OR fails)!
+  // On an Extra-Time Final Attack (time already up), a shot (goal OR fail) ends the half/match immediately!
   const clock = advanceClock(
     state,
     minutesElapsed,
     false,
     rng,
-    scored || Boolean(state.extraTimeLastShot)
+    scored || Boolean(state.extraTimeFinalAttack)
   );
 
   const isSuperGoal =
@@ -3767,7 +3784,7 @@ export function resolveTacticalShoot(
       usedUltKeysThisHalf: nextUsedUltKeys,
       ultsUsedThisHalf: nextUltsUsedCount,
       activeChain: null,
-      extraTimeLastShot: false,
+      extraTimeFinalAttack: false,
       isHalftime: clock.enterHalftime,
       phase: nextPhaseAfterBlock,
       homeScore: nextHomeScore,
@@ -3834,7 +3851,7 @@ export function resolveTacticalShoot(
     usedUltKeysThisHalf: nextUsedUltKeys,
     ultsUsedThisHalf: nextUltsUsedCount,
     activeChain: null,
-    extraTimeLastShot: false,
+    extraTimeFinalAttack: false,
     isHalftime: clock.enterHalftime,
     phase: "DEFENSE",
     homeScore: nextHomeScore,
@@ -4040,7 +4057,13 @@ export function resolveTacticalDefense(
       ? false
       : rng() >= rivalSuccessChance;
     // If Rival completes their Pass/Dribble, their attack is still alive -> let the last attack play out!
-    const clock = advanceClock(state, minutesElapsed, !intercepted, rng);
+    const clock = advanceClock(
+      state,
+      minutesElapsed,
+      !intercepted,
+      rng,
+      intercepted && Boolean(state.extraTimeFinalAttack)
+    );
 
     let ultVsClash: UltVsClashData | null = null;
     if (ultParticipants.length > 0 && threat.ultId) {
@@ -4237,6 +4260,7 @@ export function resolveTacticalDefense(
         usedUltKeysThisHalf: nextUsedUltKeys,
         ultsUsedThisHalf: nextUltsUsedCount,
         activeChain: null,
+        extraTimeFinalAttack: false,
         isHalftime: clock.enterHalftime,
         phase: nextPhaseAfterBlock,
         flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 18, 0, 100),
@@ -4315,8 +4339,20 @@ export function resolveTacticalDefense(
     const nextExhaustedDefenders =
       combinedExhausted.length >= nextHomeSynced.length ? [] : combinedExhausted;
 
+    const newPaInfo = getAwayPaShotInfo(ballEndX, ballEndY);
+    const grantsRivalFinalAttack =
+      state.inAddedTime &&
+      (clock.enterHalftime || clock.isFinished) &&
+      newPaInfo.isNearPa;
+    const effectiveEnterHalftime = grantsRivalFinalAttack
+      ? false
+      : clock.enterHalftime;
+    const effectiveIsFinished = grantsRivalFinalAttack
+      ? false
+      : clock.isFinished;
+
     const nextThreat =
-      !clock.isFinished && !clock.enterHalftime
+      !effectiveIsFinished && !effectiveEnterHalftime
         ? pickAwayThreat(
             nextAwaySynced,
             nextHomeSynced,
@@ -4329,7 +4365,6 @@ export function resolveTacticalDefense(
           )
         : null;
 
-    const newPaInfo = getAwayPaShotInfo(ballEndX, ballEndY);
     const resolution: RoundResolution = {
       round: state.round,
       actionType: "DEFENSE",
@@ -4390,7 +4425,8 @@ export function resolveTacticalDefense(
       usedUltKeysThisHalf: nextUsedUltKeys,
       ultsUsedThisHalf: nextUltsUsedCount,
       activeChain: null,
-      isHalftime: clock.enterHalftime,
+      extraTimeFinalAttack: grantsRivalFinalAttack,
+      isHalftime: effectiveEnterHalftime,
       phase: "DEFENSE",
       flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 10, 0, 100),
       counterBonusPct: 0,
@@ -4404,7 +4440,7 @@ export function resolveTacticalDefense(
       ballY: ballEndY,
       lastResolution: resolution,
       history: [...state.history, resolution],
-      isFinished: clock.isFinished,
+      isFinished: effectiveIsFinished,
     };
   }
 
@@ -4427,7 +4463,13 @@ export function resolveTacticalDefense(
     isRivalInsidePaShootUlt
   );
   const saved = rng() >= rivalGoalChance;
-  const clock = advanceClock(state, minutesElapsed, false, rng, !saved);
+  const clock = advanceClock(
+    state,
+    minutesElapsed,
+    false,
+    rng,
+    !saved || Boolean(state.extraTimeFinalAttack)
+  );
 
   let ultVsClash: UltVsClashData | null = null;
   if (ultParticipants.length > 0 && threat.ultId) {
@@ -4718,6 +4760,7 @@ export function resolveTacticalDefense(
     usedUltKeysThisHalf: nextUsedUltKeys,
     ultsUsedThisHalf: nextUltsUsedCount,
     activeChain: null,
+    extraTimeFinalAttack: false,
     isHalftime: clock.enterHalftime,
     phase: nextPhase,
     awayScore: nextAwayScore,
@@ -5105,7 +5148,7 @@ export function resumeSecondHalf(
     usedUltKeysThisHalf: [], // Every Ult resets once-per-half at Halftime!
     ultsUsedThisHalf: 0,
     activeChain: null,
-    extraTimeLastShot: false,
+    extraTimeFinalAttack: false,
     isHalftime: false,
     isKickoffPass: true,
     phase: secondHalfPhase,

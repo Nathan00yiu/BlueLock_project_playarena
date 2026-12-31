@@ -135,9 +135,6 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             COLLECTED {collectionStats.owned}{" "}
             <span className="text-manga-white/40">/ {collectionStats.total}</span>
           </h1>
-          <p className="font-mono text-xs text-manga-white/60 mt-1">
-            Click any card — including locked players — to preview full colored portraits, Base vs Max stats, and their Signature Attack or Defense Ult.
-          </p>
         </div>
 
         {/* Per-Rarity Collection Counters + Dev Mode Unlock All */}

@@ -96,8 +96,9 @@ export default function SettingsModal({
                   Skip Impact Transition
                 </div>
                 <p className="font-mono text-[11px] leading-relaxed text-manga-white/60">
-                  Skip the 1.75s Blue Lock blade transition on startup, when switching
-                  between Match / Story / Squad / Scout / Bag, and before match kickoffs.
+                  Skip the 1.75s Blue Lock blade transition on startup and when opening
+                  Story / Squad / Scout / Bag. Match kickoffs and returning to the main
+                  screen always play the transition.
                 </p>
               </div>
 
@@ -120,7 +121,7 @@ export default function SettingsModal({
             <div className="pt-2 border-t border-manga-white/10 flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-wider text-manga-white/45">
                 {skipImpact
-                  ? "Status: Instant screen switches enabled"
+                  ? "Status: Skipped for startup & Story / Squad / Scout / Bag (kickoff & main screen always play)"
                   : "Status: Full cinematic blade transition active"}
               </span>
               <button
