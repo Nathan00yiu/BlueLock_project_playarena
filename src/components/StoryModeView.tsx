@@ -101,20 +101,20 @@ export default function StoryModeView({
   }
 
   return (
-    <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Saga Header */}
-      <div className="border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
+      <div className="mob-hero border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
         <div className="max-w-2xl">
           <div className="font-mono text-[10px] tracking-[0.26em] text-amber-300 uppercase">
             BLUE LOCK CHRONICLES // CHAPTER 1 TO LATEST (11 vs 11)
           </div>
-          <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
+          <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
             STORY MODE
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="px-4 py-3 border border-amber-400/45 bg-amber-400/10 font-mono text-xs min-w-[165px]">
+          <div className="mob-card-pad px-4 py-3 border border-amber-400/45 bg-amber-400/10 font-mono text-xs min-w-[165px]">
             <div className="text-[9px] text-amber-300 uppercase tracking-widest">
               SAGA PROGRESS
             </div>
@@ -132,7 +132,7 @@ export default function StoryModeView({
             </div>
           </div>
 
-          <div className="px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
+          <div className="mob-card-pad px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[9px] text-ego-cyan uppercase font-bold truncate max-w-[130px]">
                 {state.teams[state.activeTeamIndex]?.name ?? "YOUR XI"}
@@ -197,7 +197,7 @@ export default function StoryModeView({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="mob-grid-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {chapters.map((ch) => {
                   const unlocked = isChapterUnlocked(ch);
                   const cleared = clearedSet.has(ch.id);
@@ -209,7 +209,7 @@ export default function StoryModeView({
                       type="button"
                       disabled={!unlocked}
                       onClick={() => setSelectedChapter(ch)}
-                      className={`group relative text-left border overflow-hidden transition-all flex flex-col justify-between min-h-[210px] ${
+                      className={`group relative text-left border overflow-hidden transition-all flex flex-col justify-between min-h-[160px] md:min-h-[210px] ${
                         unlocked
                           ? "bg-pitch/90 hover:-translate-y-0.5 cursor-pointer"
                           : "bg-pitch/50 border-manga-white/10 opacity-55 cursor-not-allowed"
@@ -298,16 +298,16 @@ export default function StoryModeView({
       {/* Story Chapter Briefing Modal */}
       {selectedChapter && (
         <div
-          className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          className="ovl-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setSelectedChapter(null)}
         >
           <div
-            className="relative w-full max-w-3xl border-2 bg-pitch overflow-hidden shadow-2xl"
+            className="story-brief-dialog relative w-full max-w-3xl border-2 bg-pitch overflow-hidden shadow-2xl"
             style={{ borderColor: selectedChapter.stage.accentColor }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Top Manga Scene Header */}
-            <div className="relative h-44 md:h-52 overflow-hidden bg-pitch border-b border-manga-white/15">
+            <div className="story-brief-banner relative shrink-0 h-44 md:h-52 overflow-hidden bg-pitch border-b border-manga-white/15">
               <img
                 src={selectedChapter.bannerPanel}
                 alt={selectedChapter.title}
@@ -341,8 +341,8 @@ export default function StoryModeView({
               </div>
             </div>
 
-            <div className="p-5 md:p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            <div className="story-brief-body p-5 md:p-6 space-y-4">
+              <div className="story-brief-grid grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
                 <div className="md:col-span-8 space-y-3">
                   <p className="font-mono text-xs leading-relaxed text-manga-white/75">
                     {selectedChapter.synopsis}

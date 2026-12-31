@@ -86,11 +86,11 @@ export default function BannerRatesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-4"
+      className="ovl-backdrop fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-4xl max-h-[88vh] flex flex-col border bg-pitch overflow-hidden shadow-2xl"
+        className="ovl-dialog relative w-full max-w-4xl max-h-[88vh] flex flex-col border bg-pitch overflow-hidden shadow-2xl"
         style={{ borderColor: `${banner.accentColor}88` }}
         onClick={(e) => e.stopPropagation()}
       >

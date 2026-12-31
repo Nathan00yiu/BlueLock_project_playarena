@@ -53,41 +53,45 @@ export default function CardPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+      className="cpm-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl border bg-pitch p-5 md:p-8 shadow-2xl"
+        className="cpm-dialog relative w-full max-w-3xl border bg-pitch p-5 md:p-8 shadow-2xl"
         style={{ borderColor: `${card.accentColor}88` }}
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-20 px-3 py-1 border border-manga-white/25 font-mono text-xs hover:border-ego-cyan hover:text-ego-cyan"
+          className="cpm-close-btn absolute top-4 right-4 z-20 px-3 py-1 border border-manga-white/25 font-mono text-xs hover:border-ego-cyan hover:text-ego-cyan"
         >
           CLOSE [X]
         </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+        <div className="cpm-grid grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           {/* Left Column: Large FIFA Card + Stat / Lock Preview Toggles */}
-          <div className="md:col-span-5 flex flex-col items-center gap-3">
-            <FifaCard
-              card={card}
-              owned={effectiveStatState}
-              locked={isLocked && !previewMax}
-              hideLockOverlay={hideLockOverlay}
-              size="lg"
-              badgeText={
-                previewMax
-                  ? "MAX ★5"
-                  : owned
-                  ? owned.stars > 0
-                    ? `★${owned.stars} LB`
-                    : "OWNED"
-                  : undefined
-              }
-            />
+          <div className="cpm-left md:col-span-5 flex flex-col items-center gap-3">
+            <div className="cpm-card-frame">
+              <div className="cpm-card-scaler">
+                <FifaCard
+                  card={card}
+                  owned={effectiveStatState}
+                  locked={isLocked && !previewMax}
+                  hideLockOverlay={hideLockOverlay}
+                  size="lg"
+                  badgeText={
+                    previewMax
+                      ? "MAX ★5"
+                      : owned
+                      ? owned.stars > 0
+                        ? `★${owned.stars} LB`
+                        : "OWNED"
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
 
             {/* Interactive Preview Controls (Base/Current vs Max ★5 Limit Break + Lock Overlay Toggle) */}
             <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono text-[10px]">
@@ -132,7 +136,7 @@ export default function CardPreviewModal({
           </div>
 
           {/* Right Column: Bio, Manga Scene, Full Attack/Defense Ults, Upgrade / Scout CTA */}
-          <div className="md:col-span-7 space-y-4">
+          <div className="cpm-right md:col-span-7 space-y-4">
             <div className="pr-16">
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase">
                 <span
@@ -168,7 +172,7 @@ export default function CardPreviewModal({
 
             {/* Manga Panel Scene Banner (always crisp & visible in preview!) */}
             {card.panelImage && (
-              <div className="relative h-28 overflow-hidden border border-manga-white/15 bg-pitch">
+              <div className="cpm-panel-banner relative h-28 overflow-hidden border border-manga-white/15 bg-pitch">
                 <img
                   src={card.panelImage}
                   alt={`${card.name} manga scene`}
@@ -183,7 +187,7 @@ export default function CardPreviewModal({
 
             {/* Signature Ults (1 Ult for N/R/SR; 2 Ults for SSR/UR — each usable once per half!) */}
             <div
-              className={`grid grid-cols-1 ${
+              className={`cpm-ult-grid grid grid-cols-1 ${
                 card.ults.length > 1 ? "sm:grid-cols-2" : ""
               } gap-3 font-mono text-xs`}
             >
@@ -233,7 +237,7 @@ export default function CardPreviewModal({
                 return (
                   <div
                     key={ult.id}
-                    className={`border p-3.5 flex flex-col justify-between ${catStyle.border}`}
+                    className={`cpm-ult-card border p-3.5 flex flex-col justify-between ${catStyle.border}`}
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-1.5">

@@ -344,20 +344,20 @@ function PadlockIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
 function AffinityPill({ affinity }: { affinity: PositionAffinity }) {
   if (affinity === "BEST") {
     return (
-      <span className="px-1.5 py-[1px] bg-emerald-400/20 border border-emerald-400/70 text-emerald-300 font-mono text-[8px] font-bold tracking-wider uppercase">
+      <span className="whitespace-nowrap px-1.5 py-[1px] bg-emerald-400/20 border border-emerald-400/70 text-emerald-300 font-mono text-[8px] font-bold tracking-wider uppercase">
         BEST +20%
       </span>
     );
   }
   if (affinity === "SECONDARY") {
     return (
-      <span className="px-1.5 py-[1px] bg-sky-400/20 border border-sky-400/60 text-sky-300 font-mono text-[8px] font-bold tracking-wider uppercase">
+      <span className="whitespace-nowrap px-1.5 py-[1px] bg-sky-400/20 border border-sky-400/60 text-sky-300 font-mono text-[8px] font-bold tracking-wider uppercase">
         FIT +5%
       </span>
     );
   }
   return (
-    <span className="px-1.5 py-[1px] bg-rose-500/25 border border-rose-400/70 text-rose-300 font-mono text-[8px] font-bold tracking-wider uppercase">
+    <span className="whitespace-nowrap px-1.5 py-[1px] bg-rose-500/25 border border-rose-400/70 text-rose-300 font-mono text-[8px] font-bold tracking-wider uppercase">
       OUT -15%
     </span>
   );
@@ -496,7 +496,11 @@ export default function FifaCard({
       {/* Optional Top Floating Status Badge (NEW!, ★+1, ACTIVE, etc.) */}
       {badgeText && (
         <span
-          className="absolute -top-2 right-1 z-30 manga-cut-badge px-2 py-0.5 text-[9px] font-mono font-bold tracking-[0.14em] uppercase text-pitch shadow-md"
+          className={`absolute -top-2 right-1 z-30 manga-cut-badge font-mono font-bold uppercase text-pitch shadow-md ${
+            size === "xs"
+              ? "px-1.5 py-[1px] text-[7.5px] tracking-[0.08em]"
+              : "px-2 py-0.5 text-[9px] tracking-[0.14em]"
+          }`}
           style={{
             backgroundColor:
               card.rarity === "UR"

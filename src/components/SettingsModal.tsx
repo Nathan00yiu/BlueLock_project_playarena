@@ -52,11 +52,11 @@ export default function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
-      className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="ovl-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-xl max-h-[90dvh] flex flex-col border-2 border-ego-cyan/70 bg-pitch shadow-[0_0_60px_rgba(0,209,255,0.22)] overflow-hidden"
+        className="ovl-dialog relative w-full max-w-xl max-h-[90dvh] flex flex-col border-2 border-ego-cyan/70 bg-pitch shadow-[0_0_60px_rgba(0,209,255,0.22)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

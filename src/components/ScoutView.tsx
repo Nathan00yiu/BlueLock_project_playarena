@@ -54,9 +54,9 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
   };
 
   return (
-    <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Banner Tabs + Pity Telemetry */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-manga-white/15 pb-4">
+      <div className="bag-filter-bar flex flex-wrap items-center justify-between gap-4 border-b border-manga-white/15 pb-4">
         <div className="flex flex-wrap gap-2">
           {(Object.keys(SCOUT_BANNERS) as BannerId[]).map((id) => {
             const b = SCOUT_BANNERS[id];
@@ -106,7 +106,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
 
       {/* Main Banner Showcase */}
       <div
-        className="relative border bg-pitch/85 p-6 md:p-8 overflow-hidden"
+        className="mob-hero relative border bg-pitch/85 p-6 md:p-8 overflow-hidden"
         style={{ borderColor: `${banner.accentColor}66` }}
       >
         <div
@@ -117,7 +117,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
           }}
         />
 
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="scout-banner-grid relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left Banner Copy + Pull Controls */}
           <div className="lg:col-span-5 space-y-5">
             <div>
@@ -130,13 +130,13 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
               >
                 BLUE LOCK MAN SHOOT-TO-PULL
               </span>
-              <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
+              <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
                 {banner.name}
               </h1>
             </div>
 
             {/* Shot Outcome Rules Box */}
-            <div className="border border-manga-white/15 bg-pitch/90 p-4 space-y-2 font-mono text-[11px]">
+            <div className="mob-card-pad border border-manga-white/15 bg-pitch/90 p-4 space-y-2 font-mono text-[11px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-manga-white/50 tracking-[0.18em] uppercase text-[10px]">
                   BLUE LOCK MAN GOAL TELEMETRY
@@ -168,12 +168,12 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
             </div>
 
             {/* Pull Buttons (Equal Height) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 items-stretch">
+            <div className="grid grid-cols-2 gap-3 pt-2 items-stretch">
               <button
                 type="button"
                 disabled={!canPull1}
                 onClick={() => triggerPull(1)}
-                className={`manga-cut-badge min-h-[70px] py-3 px-4 border font-mono text-xs font-bold tracking-[0.14em] uppercase transition-all flex flex-col items-center justify-center ${
+                className={`scout-pull-btn manga-cut-badge min-h-[70px] py-3 px-4 border font-mono text-xs font-bold tracking-[0.14em] uppercase transition-all flex flex-col items-center justify-center ${
                   canPull1
                     ? "border-manga-white/40 bg-pitch hover:border-ego-cyan hover:text-ego-cyan"
                     : "border-manga-white/15 text-manga-white/35 cursor-not-allowed"
@@ -189,7 +189,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 type="button"
                 disabled={!canPull10}
                 onClick={() => triggerPull(10)}
-                className={`manga-cut-badge min-h-[70px] py-3 px-4 font-mono text-xs font-bold tracking-[0.13em] uppercase transition-all flex flex-col items-center justify-center ${
+                className={`scout-pull-btn manga-cut-badge min-h-[70px] py-3 px-4 font-mono text-xs font-bold tracking-[0.13em] uppercase transition-all flex flex-col items-center justify-center ${
                   canPull10
                     ? "bg-amber-400 text-pitch hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.45)]"
                     : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
@@ -216,25 +216,42 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 ? "SINGLE PICK-UP RATE-UP SPOTLIGHT // CLICK CARD TO PREVIEW"
                 : "FEATURED RATE-UP POOL // CLICK ANY CARD TO PREVIEW"}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 pt-2">
               {featuredCards.map((card) => {
                 const owned = state.ownedCards[card.id];
+                const isSingle = featuredCards.length === 1;
                 return (
-                  <FifaCard
+                  <div
                     key={card.id}
-                    card={card}
-                    owned={owned}
-                    locked={!owned}
-                    size={featuredCards.length === 1 ? "lg" : "md"}
-                    badgeText={
-                      owned
-                        ? "OWNED"
-                        : featuredCards.length === 1
-                        ? "SINGLE UP!!"
-                        : "RATE UP"
+                    className={
+                      isSingle
+                        ? "scout-featured-wrap-lg inline-flex"
+                        : "scout-featured-wrap-md inline-flex"
                     }
-                    onClick={() => setPreviewCard(card)}
-                  />
+                  >
+                    <div
+                      className={
+                        isSingle
+                          ? "scout-featured-scaler-lg"
+                          : "scout-featured-scaler-md"
+                      }
+                    >
+                      <FifaCard
+                        card={card}
+                        owned={owned}
+                        locked={!owned}
+                        size={isSingle ? "lg" : "md"}
+                        badgeText={
+                          owned
+                            ? "OWNED"
+                            : isSingle
+                            ? "SINGLE UP!!"
+                            : "RATE UP"
+                        }
+                        onClick={() => setPreviewCard(card)}
+                      />
+                    </div>
+                  </div>
                 );
               })}
             </div>

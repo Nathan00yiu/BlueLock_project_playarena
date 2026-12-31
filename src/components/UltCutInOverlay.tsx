@@ -99,7 +99,7 @@ export default function UltCutInOverlay({
       <div
         role="dialog"
         aria-label="Ult Activation"
-        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer overflow-y-auto"
+        className="ovl-backdrop fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer overflow-y-auto"
         onClick={handleAdvance}
       >
         <div
@@ -108,7 +108,7 @@ export default function UltCutInOverlay({
         />
 
         <div
-          className="relative w-full max-w-4xl border-y-4 border-x-2 bg-pitch/95 overflow-hidden animate-ult-intro-reveal"
+          className="ovl-dialog relative w-full max-w-4xl border-y-4 border-x-2 bg-pitch/95 overflow-hidden flex flex-col animate-ult-intro-reveal"
           style={{
             borderColor: ultTypeMeta.color,
             boxShadow: `0 0 95px ${ultTypeMeta.color}66`,
@@ -124,7 +124,7 @@ export default function UltCutInOverlay({
           />
 
           {/* Top Metadata Strip */}
-          <div className="relative z-10 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+          <div className="ovl-header relative z-10 shrink-0 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className="px-2.5 py-0.5 font-black text-pitch"
@@ -147,10 +147,10 @@ export default function UltCutInOverlay({
           </div>
 
           {/* Main Activation Centerpiece: Big Player Portrait + Player Name / Ult Name / Ult Type */}
-          <div className="relative z-10 px-4 sm:px-8 lg:px-10 py-4 sm:py-5 lg:py-10 flex flex-row items-center justify-center gap-4 sm:gap-7 lg:gap-9">
+          <div className="ovl-intro-side relative z-10 px-4 sm:px-8 lg:px-10 py-4 sm:py-5 lg:py-10 flex flex-row items-center justify-center gap-4 sm:gap-7 lg:gap-9">
             {/* Large Recognizable Player Portrait Card */}
             <div
-              className="relative w-32 h-40 sm:w-40 sm:h-48 lg:w-52 lg:h-64 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-2xl"
+              className="ovl-intro-portrait relative w-32 h-40 sm:w-40 sm:h-48 lg:w-52 lg:h-64 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-2xl"
               style={{
                 borderColor: presentation.actorAccentColor,
                 boxShadow: `0 0 42px ${presentation.actorAccentColor}55`,
@@ -302,11 +302,11 @@ export default function UltCutInOverlay({
     <div
       role="dialog"
       aria-label="Ult Result"
-      className="fixed inset-0 z-50 bg-pitch/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer"
+      className="ovl-backdrop fixed inset-0 z-50 bg-pitch/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer"
       onClick={onDismiss}
     >
       <div
-        className={`relative w-full max-w-5xl max-h-[90dvh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
+        className={`ovl-dialog relative w-full max-w-5xl max-h-[90dvh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
           isGoal && verdict.succeeded ? "animate-impact-shake" : ""
         }`}
         style={{
@@ -316,10 +316,10 @@ export default function UltCutInOverlay({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Identity Bar: Player Portrait + Ult Type + Player Name + Ult Name + Verdict Pill */}
-        <div className="relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="ovl-header relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div
-              className="w-9 h-9 rounded-full border-2 overflow-hidden bg-pitch shrink-0 flex items-center justify-center"
+              className="ovl-clash-avatar w-9 h-9 rounded-full border-2 overflow-hidden bg-pitch shrink-0 flex items-center justify-center"
               style={{ borderColor: presentation.actorAccentColor }}
             >
               {presentation.playerImage ? (
@@ -385,7 +385,7 @@ export default function UltCutInOverlay({
                     key={presentation.panelImage}
                     src={presentation.panelImage}
                     alt={`${presentation.playerName} — ${presentation.ultName}`}
-                    className={`relative z-10 w-full max-h-[64vh] object-contain pointer-events-none ${
+                    className={`relative z-10 w-auto max-w-full max-h-full object-contain pointer-events-none ${
                       verdict.succeeded
                         ? "contrast-110"
                         : "opacity-80 grayscale-[28%]"
@@ -396,7 +396,7 @@ export default function UltCutInOverlay({
                 <img
                   src={presentation.fallbackPortrait}
                   alt={`${presentation.playerName} — ${presentation.ultName}`}
-                  className={`relative z-10 max-h-[54vh] object-contain pointer-events-none ${
+                  className={`relative z-10 max-h-full object-contain pointer-events-none ${
                     verdict.succeeded ? "" : "opacity-75 grayscale-[25%]"
                   }`}
                 />
@@ -494,9 +494,9 @@ export default function UltCutInOverlay({
           )}
 
           {/* PROMINENT SUCCESS / FAILED VERDICT STAMP OVER THE ULT IMAGE */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+          <div className="ovl-stamp-wrap pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
             <div
-              className="animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 sm:py-3 bg-pitch/90 border-2 backdrop-blur-sm text-center"
+              className="ovl-stamp-box animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 sm:py-3 bg-pitch/90 border-2 backdrop-blur-sm text-center"
               style={{
                 borderColor: verdict.accentColor,
                 boxShadow: `0 0 42px ${verdict.accentColor}77, 0 8px 28px rgba(0,0,0,0.92)`,
@@ -514,7 +514,7 @@ export default function UltCutInOverlay({
                 </span>
               </div>
               <div
-                className="font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
+                className="ovl-stamp-title font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
                 style={{
                   color: verdict.accentColor,
                   textShadow: `0 0 28px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
@@ -528,14 +528,14 @@ export default function UltCutInOverlay({
 
         {/* COMPACT BOTTOM BROADCAST BAR */}
         <div
-          className="relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3.5"
+          className="ovl-footer relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3.5"
           style={{ borderColor: verdict.accentColor }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="font-impact text-2xl md:text-3xl font-black uppercase tracking-wide leading-none"
+                  className="ovl-clash-verdict font-impact text-2xl md:text-3xl font-black uppercase tracking-wide leading-none"
                   style={{ color: verdict.accentColor }}
                 >
                   {resolution.headline}

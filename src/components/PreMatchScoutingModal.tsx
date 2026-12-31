@@ -158,16 +158,16 @@ export default function PreMatchScoutingModal({
 
   return (
     <div
-      className="!mt-0 fixed inset-0 z-50 bg-pitch/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-3 lg:p-6 safe-top safe-bottom safe-x"
+      className="pms-backdrop !mt-0 fixed inset-0 z-50 bg-pitch/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-3 lg:p-6 safe-top safe-bottom safe-x"
       onClick={onCancel}
     >
       <div
-        className="relative w-full max-w-7xl max-h-[94dvh] flex flex-col border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.25)] overflow-hidden"
+        className="pms-dialog relative w-full max-w-7xl max-h-[94dvh] flex flex-col border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.25)] overflow-hidden"
         style={{ borderColor: stage.accentColor }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Matchup Header */}
-        <div className="shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-4 flex items-center justify-between gap-3">
+        <div className="pms-header shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 font-mono text-[9.5px] lg:text-[10px] uppercase tracking-[0.18em]">
               <span
@@ -223,7 +223,7 @@ export default function PreMatchScoutingModal({
         </div>
 
         {/* 5-TEAM QUICK SWITCHER BEFORE KICKOFF */}
-        <div className="shrink-0 border-b border-manga-white/15 bg-pitch/90 px-4 lg:px-5 py-2 lg:py-3 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
+        <div className="pms-team-bar shrink-0 border-b border-manga-white/15 bg-pitch/90 px-4 lg:px-5 py-2 lg:py-3 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
           <div className="shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-ego-cyan font-bold">
             TEAM ({state.activeTeamIndex + 1}/{state.teams.length}):
           </div>
@@ -259,20 +259,20 @@ export default function PreMatchScoutingModal({
         </div>
 
         {/* Main Body: Left Comparison Stats, Right Opponent Formation & XI */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
+        <div className="pms-body flex-1 min-h-0 overflow-y-auto p-3.5 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
           {/* LEFT: Head-to-Head Team Stats Comparison */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className="lg:col-span-5 space-y-3 lg:space-y-4">
             {/* Big OVR / ATK / DEF Strip */}
             <div className="grid grid-cols-3 gap-2 font-mono text-center">
-              <div className="border border-ego-cyan/40 bg-ego-cyan/5 p-3">
+              <div className="pms-ovr-card border border-ego-cyan/40 bg-ego-cyan/5 p-3">
                 <div className="text-[9px] text-ego-cyan uppercase">YOUR XI ({playerFormation})</div>
-                <div className="font-impact text-4xl text-manga-white leading-none mt-1">
+                <div className="pms-ovr-digit font-impact text-4xl text-manga-white leading-none mt-1">
                   {homeSummary.avgOvr}
                 </div>
                 <div className="text-[9px] text-manga-white/55 mt-0.5">AVG OVR</div>
               </div>
 
-              <div className="border border-manga-white/15 bg-pitch/80 p-3 flex flex-col items-center justify-center">
+              <div className="pms-ovr-card border border-manga-white/15 bg-pitch/80 p-3 flex flex-col items-center justify-center">
                 <span className="font-impact text-2xl text-amber-300">VS</span>
                 <span className="text-[8px] text-manga-white/50 uppercase mt-0.5">
                   ★{stage.opponentStars} LIMIT BREAK
@@ -280,7 +280,7 @@ export default function PreMatchScoutingModal({
               </div>
 
               <div
-                className="border p-3"
+                className="pms-ovr-card border p-3"
                 style={{
                   borderColor: `${stage.accentColor}77`,
                   backgroundColor: `${stage.accentColor}12`,
@@ -292,7 +292,7 @@ export default function PreMatchScoutingModal({
                 >
                   RIVAL ({stage.formation})
                 </div>
-                <div className="font-impact text-4xl text-manga-white leading-none mt-1">
+                <div className="pms-ovr-digit font-impact text-4xl text-manga-white leading-none mt-1">
                   {awaySummary.avgOvr}
                 </div>
                 <div className="text-[9px] text-manga-white/55 mt-0.5">AVG OVR</div>
@@ -387,7 +387,7 @@ export default function PreMatchScoutingModal({
               </div>
 
               <div
-                className="relative w-full min-h-[340px] sm:min-h-[400px] border border-manga-white/25 overflow-hidden"
+                className="pms-pitch relative w-full min-h-[340px] sm:min-h-[400px] border border-manga-white/25 overflow-hidden"
                 style={{
                   background: "linear-gradient(180deg, #160912 0%, #07050a 50%, #160912 100%)",
                 }}
@@ -434,7 +434,7 @@ export default function PreMatchScoutingModal({
                       className="absolute flex flex-col items-center group hover:scale-110 hover:z-30 transition-transform cursor-pointer"
                     >
                       <div
-                        className="relative w-[58px] h-[76px] sm:w-[68px] sm:h-[88px] border-2 bg-pitch/95 overflow-hidden flex flex-col justify-between shadow-lg"
+                        className="pms-pitch-token relative w-[58px] h-[76px] sm:w-[68px] sm:h-[88px] border-2 bg-pitch/95 overflow-hidden flex flex-col justify-between shadow-lg"
                         style={{
                           borderColor: borderCol,
                           boxShadow:
@@ -547,7 +547,7 @@ export default function PreMatchScoutingModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="shrink-0 border-t border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-3.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
+        <div className="pms-footer shrink-0 border-t border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-3.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-manga-white/60 uppercase">
             {onEditSquad && (
               <button

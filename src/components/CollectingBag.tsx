@@ -124,14 +124,14 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   }, [filteredCards, sortMode, state.ownedCards]);
 
   return (
-    <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Header & Progress Bar */}
-      <div className="border border-manga-white/15 bg-pitch/90 p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="mob-hero border border-manga-white/15 bg-pitch/90 p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase">
             EGOIST VAULT // PLAYER COLLECTING BAG
           </div>
-          <h1 className="font-impact text-4xl md:text-5xl font-black uppercase tracking-wide mt-1">
+          <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-wide mt-1">
             COLLECTED {collectionStats.owned}{" "}
             <span className="text-manga-white/40">/ {collectionStats.total}</span>
           </h1>
@@ -143,7 +143,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             <button
               type="button"
               onClick={unlockAllCards}
-              className="manga-cut-badge px-4 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-emerald-300 transition-colors"
+              className="mob-btn manga-cut-badge px-4 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-emerald-300 transition-colors"
             >
               UNLOCK ALL ({collectionStats.missing})
             </button>
@@ -157,7 +157,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                 onClick={() =>
                   setRarityFilter((prev) => (prev === rarity ? "ALL" : rarity))
                 }
-                className={`px-3 py-2 border font-mono text-xs text-center min-w-[76px] transition-all cursor-pointer ${
+                className={`bag-rarity-chip px-3 py-2 border font-mono text-xs text-center min-w-[76px] transition-all cursor-pointer ${
                   isSelectedRarity
                     ? "bg-manga-white/15 scale-105"
                     : "bg-pitch/85 hover:bg-manga-white/10"
@@ -187,7 +187,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-4 font-mono text-[11px]">
+      <div className="bag-filter-bar flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-4 font-mono text-[11px]">
         {/* Search Input + Ownership Filter */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex items-center w-full sm:w-auto">
@@ -197,7 +197,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="SEARCH NAME OR RARITY..."
               aria-label="Search player name or rarity in bag"
-              className="w-full sm:w-72 min-h-[44px] sm:min-h-0 pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+              className="mob-input w-full sm:w-72 min-h-[44px] sm:min-h-0 pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
             />
             {searchQuery && (
               <button
@@ -407,18 +407,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-4 md:gap-5 pt-1">
+                <div className="flex flex-wrap gap-3 md:gap-5 pt-1">
                   {charCards.map((card) => {
                     const owned = state.ownedCards[card.id];
                     return (
-                      <FifaCard
-                        key={card.id}
-                        card={card}
-                        owned={owned}
-                        locked={!owned}
-                        size="md"
-                        onClick={() => setInspectedCard(card)}
-                      />
+                      <div key={card.id} className="bag-card-wrap inline-flex">
+                        <div className="bag-card-scaler">
+                          <FifaCard
+                            card={card}
+                            owned={owned}
+                            locked={!owned}
+                            size="md"
+                            onClick={() => setInspectedCard(card)}
+                          />
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -468,18 +471,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-4 md:gap-5 pt-1">
+                <div className="flex flex-wrap gap-3 md:gap-5 pt-1">
                   {rarityCards.map((card) => {
                     const owned = state.ownedCards[card.id];
                     return (
-                      <FifaCard
-                        key={card.id}
-                        card={card}
-                        owned={owned}
-                        locked={!owned}
-                        size="md"
-                        onClick={() => setInspectedCard(card)}
-                      />
+                      <div key={card.id} className="bag-card-wrap inline-flex">
+                        <div className="bag-card-scaler">
+                          <FifaCard
+                            card={card}
+                            owned={owned}
+                            locked={!owned}
+                            size="md"
+                            onClick={() => setInspectedCard(card)}
+                          />
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -488,18 +494,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
           })}
         </div>
       ) : (
-        <div className="flex flex-wrap gap-4 md:gap-5 pt-1 justify-center md:justify-start">
+        <div className="flex flex-wrap gap-3 md:gap-5 pt-1 justify-center md:justify-start">
           {filteredCards.map((card) => {
             const owned = state.ownedCards[card.id];
             return (
-              <FifaCard
-                key={card.id}
-                card={card}
-                owned={owned}
-                locked={!owned}
-                size="md"
-                onClick={() => setInspectedCard(card)}
-              />
+              <div key={card.id} className="bag-card-wrap inline-flex">
+                <div className="bag-card-scaler">
+                  <FifaCard
+                    card={card}
+                    owned={owned}
+                    locked={!owned}
+                    size="md"
+                    onClick={() => setInspectedCard(card)}
+                  />
+                </div>
+              </div>
             );
           })}
         </div>

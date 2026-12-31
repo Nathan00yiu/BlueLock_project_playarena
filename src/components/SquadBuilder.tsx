@@ -261,9 +261,9 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
   );
 
   return (
-    <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-5">
+    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-5">
       {/* 5-TEAM PRESET SWITCHER & RENAME BAR */}
-      <div className="border border-ego-cyan/35 bg-pitch/95 p-3.5 md:p-4 space-y-3">
+      <div className="squad-preset-bar border border-ego-cyan/35 bg-pitch/95 p-3.5 md:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase font-bold">
             <span>SAVED SQUAD PRESETS ({state.activeTeamIndex + 1} / {state.teams.length})</span>
@@ -318,7 +318,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="squad-preset-grid grid grid-cols-2 sm:grid-cols-5 gap-2">
           {state.teams.map((t, idx) => {
             const isActive = idx === state.activeTeamIndex;
             const sum = teamSummaries[idx];
@@ -366,7 +366,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       </div>
 
       {/* Top Squad Telemetry & Formation Bar */}
-      <div className="border border-manga-white/15 bg-pitch/90 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="mob-hero border border-manga-white/15 bg-pitch/90 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <div className="font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase">
@@ -433,7 +433,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
           </div>
 
           <div
-            className="relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border border-manga-white/25 select-none overflow-hidden"
+            className="squad-pitch-canvas relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border border-manga-white/25 select-none overflow-hidden"
             style={{
               background:
                 "linear-gradient(180deg, #06141b 0%, #050a0f 50%, #06141b 100%)",
@@ -543,7 +543,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                   {isSelected && !draggedCard && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-9 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+                      className="squad-pitch-arrow absolute -top-9 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
                     >
                       <SelectionArrow size="sm" />
                     </span>
@@ -573,7 +573,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                   )}
 
                   <div
-                    className={`relative w-[74px] h-[98px] sm:w-[88px] sm:h-[114px] md:w-[96px] md:h-[124px] flex flex-col items-center justify-between border-2 bg-pitch/95 transition-all overflow-hidden ${dropRingClass} ${
+                    className={`squad-pitch-card relative w-[74px] h-[98px] sm:w-[88px] sm:h-[114px] md:w-[96px] md:h-[124px] flex flex-col items-center justify-between border-2 bg-pitch/95 transition-all overflow-hidden ${dropRingClass} ${
                       card.rarity === "UR"
                         ? "border-rose-400 shadow-[0_0_22px_rgba(255,59,127,0.65)]"
                         : card.rarity === "SSR"
@@ -621,7 +621,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                     {/* Top OVR & Slot Header Overlay */}
                     <div className="relative z-10 w-full flex items-center justify-between leading-none px-1.5 pt-1 pb-2 bg-gradient-to-b from-pitch/95 via-pitch/70 to-transparent">
                       <span
-                        className={`font-impact font-black text-manga-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
+                        className={`squad-pitch-ovr font-impact font-black text-manga-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] ${
                           computed.ovr >= 100
                             ? "text-base sm:text-lg"
                             : "text-lg sm:text-xl"
@@ -629,14 +629,14 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                       >
                         {computed.ovr}
                       </span>
-                      <span className="font-mono text-[9px] sm:text-[10px] font-bold text-ego-cyan drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                      <span className="squad-pitch-slot font-mono text-[9px] sm:text-[10px] font-bold text-ego-cyan drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                         {slot.label}
                       </span>
                     </div>
 
                     {/* Bottom Nameplate Overlay */}
                     <div className="relative z-10 w-full text-center bg-gradient-to-t from-pitch via-pitch/90 to-transparent pt-2 pb-1.5 px-1">
-                      <span className="block font-mono text-[9px] sm:text-[10px] font-black uppercase truncate text-manga-white drop-shadow">
+                      <span className="squad-pitch-name block font-mono text-[9px] sm:text-[10px] font-black uppercase truncate text-manga-white drop-shadow">
                         {card.shortName}
                       </span>
                     </div>
@@ -644,7 +644,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
 
                   {/* Position Match Pill */}
                   <span
-                    className={`mt-0.5 px-1.5 py-[1px] font-mono text-[8.5px] font-bold uppercase shadow ${
+                    className={`squad-pitch-pill mt-0.5 px-1.5 py-[1px] font-mono text-[8.5px] font-bold uppercase shadow ${
                       computed.affinity === "BEST"
                         ? "bg-emerald-400 text-pitch"
                         : computed.affinity === "SECONDARY"
@@ -667,7 +667,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                   {isSelected && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-1/2 -bottom-1.5 w-24 h-3.5 rounded-[50%] border-2 border-amber-300 animate-selection-ring pointer-events-none"
+                      className="squad-pitch-ring absolute left-1/2 -bottom-1.5 w-24 h-3.5 rounded-[50%] border-2 border-amber-300 animate-selection-ring pointer-events-none"
                     />
                   )}
                 </button>
@@ -688,7 +688,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-8">
+            <div className="squad-bench-grid grid grid-cols-2 sm:grid-cols-5 gap-3 pt-8">
               {Array.from({ length: MAX_BENCH_SIZE }).map((_, idx) => {
                 const subId = state.bench[idx];
                 const subCard = subId ? CARD_BY_ID[subId] : null;
@@ -758,7 +758,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                     )}
 
                     <div
-                      className={`relative overflow-hidden border-2 min-h-[154px] sm:min-h-[176px] flex flex-col justify-between transition-all group ${
+                      className={`squad-bench-card relative overflow-hidden border-2 min-h-[154px] sm:min-h-[176px] flex flex-col justify-between transition-all group ${
                         isSubHover
                           ? "border-ego-cyan bg-ego-cyan/15 scale-105 ring-2 ring-ego-cyan/70"
                           : isSubSelected
@@ -858,14 +858,18 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
         <div className="xl:col-span-5 space-y-4">
           {/* Active Slot Card + Level Up + Preview */}
           {activeCard && activeOwned && activeComputed && (
-            <div className="border border-ego-cyan/45 bg-pitch/90 p-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
-              <FifaCard
-                card={activeCard}
-                owned={activeOwned}
-                assignedRole={inspectingSub ? undefined : activeSlotDef.role}
-                size="md"
-                onClick={() => setPreviewCard(activeCard)}
-              />
+            <div className="mob-card-pad border border-ego-cyan/45 bg-pitch/90 p-4 flex flex-wrap sm:flex-nowrap items-center gap-4">
+              <div className="squad-active-card-frame">
+                <div className="squad-active-card-scaler">
+                  <FifaCard
+                    card={activeCard}
+                    owned={activeOwned}
+                    assignedRole={inspectingSub ? undefined : activeSlotDef.role}
+                    size="md"
+                    onClick={() => setPreviewCard(activeCard)}
+                  />
+                </div>
+              </div>
               <div className="flex-1 space-y-2 font-mono text-xs">
                 <div className="text-[10px] text-ego-cyan tracking-[0.2em] uppercase">
                   {inspectingSub && selectedBenchIndex !== null
@@ -1018,7 +1022,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 onChange={(e) => setBenchSearchQuery(e.target.value)}
                 placeholder="SEARCH PLAYER NAME..."
                 aria-label="Search player name in squad roster"
-                className="w-full min-h-[44px] sm:min-h-0 pl-3 pr-9 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+                className="mob-input w-full min-h-[44px] sm:min-h-0 pl-3 pr-9 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
               />
               {benchSearchQuery && (
                 <button
@@ -1032,10 +1036,10 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               )}
             </div>
 
-            {/* Padding top pt-12 prevents flowing selection arrow (-top-9 + bob) and badges from clipping! */}
-            <div className="max-h-[580px] overflow-y-auto pt-12 pb-3 px-2 flex flex-wrap gap-4 justify-center sm:justify-start">
+            {/* Padding top pt-11 prevents flowing selection arrow (-top-9 + bob) and badges from clipping! */}
+            <div className="squad-bag-scroll max-h-[580px] overflow-y-auto pt-11 pb-3 px-1 grid grid-cols-3 min-[440px]:grid-cols-4 gap-x-1.5 2xl:gap-x-2 gap-y-5 justify-items-center">
               {benchCards.length === 0 && (
-                <div className="w-full py-10 text-center font-mono text-xs text-manga-white/55 space-y-2">
+                <div className="col-span-full w-full py-10 text-center font-mono text-xs text-manga-white/55 space-y-2">
                   <div>
                     {benchSearchQuery.trim()
                       ? `No owned players matching "${benchSearchQuery.trim()}".`
@@ -1064,13 +1068,17 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 const isBenchDropHover = dragOverBenchId === card.id && !isLocked;
 
                 return (
-                  <div key={card.id} className="relative group/card">
+                  <div
+                    key={card.id}
+                    className="relative group/card flex flex-col items-center"
+                  >
                     <FifaCard
                       card={card}
                       owned={owned}
                       locked={isLocked}
                       assignedRole={activeSlotDef.role}
-                      size="md"
+                      size="xs"
+                      className="md:w-[114px] md:h-[164px] xl:w-[100px] xl:h-[145px] 2xl:w-[112px] 2xl:h-[162px]"
                       selected={isCurrent || isBenchDropHover}
                       draggable={!isLocked}
                       onDragStart={
@@ -1123,7 +1131,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                           setPreviewCard(card);
                         }}
                         title={`Inspect ${card.name}`}
-                        className="absolute bottom-2 right-2 z-20 px-2 py-0.5 bg-pitch/95 border border-ego-cyan text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-mono text-[9.5px] font-bold uppercase shadow-md transition-colors"
+                        className="mt-1 px-2 py-[1px] bg-pitch/95 border border-ego-cyan/75 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-mono text-[8.5px] font-bold uppercase tracking-wider shadow-sm transition-colors"
                       >
                         INSPECT
                       </button>

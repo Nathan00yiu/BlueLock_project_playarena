@@ -96,8 +96,486 @@ select {
 
 /* Compact Mobile Landscape layout helpers (e.g., iPhone 844x390, 932x430, 667x375) */
 @media (orientation: landscape) and (max-height: 540px) {
+  /* Scale all rem-based typography, spacing & padding cleanly down for short phone viewports */
+  html {
+    font-size: 12px;
+  }
+
   .landscape-hide-short {
     display: none !important;
+  }
+
+  /* Slim single-row top navigation bar */
+  .landscape-nav-header > div {
+    padding-top: 3px !important;
+    padding-bottom: 3px !important;
+    gap: 6px !important;
+  }
+
+  .landscape-nav-header nav button,
+  .landscape-nav-header button {
+    min-height: 26px !important;
+    min-width: 26px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    font-size: 9px !important;
+  }
+
+  /* Shared compact page / hero / button utilities for mobile landscape */
+  .mob-page {
+    padding: 8px 10px !important;
+  }
+
+  .mob-page > * + * {
+    margin-top: 8px !important;
+  }
+
+  .mob-hero {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+
+  .mob-hero-title {
+    font-size: 24px !important;
+    line-height: 0.95 !important;
+    margin-top: 2px !important;
+  }
+
+  .mob-btn {
+    min-height: 28px !important;
+    padding: 4px 10px !important;
+    font-size: 9.5px !important;
+  }
+
+  .mob-input {
+    min-height: 28px !important;
+    height: 28px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  .mob-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .mob-card-pad {
+    padding: 10px !important;
+    gap: 6px !important;
+  }
+
+  /* Squad XI Builder: full 11-player pitch fits in one mobile landscape screen */
+  .squad-preset-bar {
+    padding: 6px 10px !important;
+  }
+
+  .squad-preset-bar > * + * {
+    margin-top: 6px !important;
+  }
+
+  .squad-preset-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+
+  .squad-preset-grid button {
+    padding: 4px 6px !important;
+  }
+
+  .squad-pitch-canvas {
+    min-height: 0 !important;
+    height: calc(var(--app-vvh, 100dvh) - 68px) !important;
+    max-height: 315px !important;
+    aspect-ratio: auto !important;
+  }
+
+  .squad-pitch-card {
+    width: 48px !important;
+    height: 60px !important;
+    border-width: 1.5px !important;
+  }
+
+  .squad-pitch-ovr {
+    font-size: 11px !important;
+  }
+
+  .squad-pitch-slot {
+    font-size: 6.5px !important;
+  }
+
+  .squad-pitch-name {
+    font-size: 6.5px !important;
+    line-height: 1.1 !important;
+  }
+
+  .squad-pitch-pill {
+    font-size: 6px !important;
+    padding: 0 3px !important;
+    margin-top: 1px !important;
+  }
+
+  .squad-pitch-arrow {
+    top: -22px !important;
+    transform: translateX(-50%) scale(0.68) !important;
+  }
+
+  .squad-pitch-ring {
+    width: 52px !important;
+    height: 9px !important;
+    bottom: -3px !important;
+  }
+
+  .squad-bench-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    padding-top: 10px !important;
+  }
+
+  .squad-bench-card {
+    min-height: 102px !important;
+  }
+
+  .squad-active-card-frame {
+    width: 116px !important;
+    height: 168px !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+
+  .squad-active-card-scaler {
+    transform: scale(0.635);
+    transform-origin: top center;
+  }
+
+  .squad-bag-scroll {
+    max-height: 290px !important;
+    padding-top: 30px !important;
+  }
+
+  /* Collecting Bag compact header, filters & cards */
+  .bag-rarity-chip {
+    min-width: 48px !important;
+    padding: 3px 6px !important;
+    font-size: 9px !important;
+  }
+
+  .bag-filter-bar {
+    padding-bottom: 6px !important;
+    gap: 6px !important;
+  }
+
+  .bag-filter-bar button {
+    padding: 2px 6px !important;
+    font-size: 9px !important;
+  }
+
+  .bag-card-wrap {
+    width: 122px !important;
+    height: 176px !important;
+    display: inline-flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+
+  .bag-card-scaler {
+    transform: scale(0.67);
+    transform-origin: top center;
+  }
+
+  /* Scout View side-by-side compact banner */
+  .scout-banner-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) !important;
+    gap: 12px !important;
+  }
+
+  .scout-pull-btn {
+    min-height: 44px !important;
+    padding: 6px 10px !important;
+    font-size: 10px !important;
+  }
+
+  .scout-featured-wrap-lg {
+    width: 152px !important;
+    height: 218px !important;
+    display: inline-flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+
+  .scout-featured-scaler-lg {
+    transform: scale(0.6);
+    transform-origin: top center;
+  }
+
+  .scout-featured-wrap-md {
+    width: 118px !important;
+    height: 170px !important;
+    display: inline-flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+
+  .scout-featured-scaler-md {
+    transform: scale(0.65);
+    transform-origin: top center;
+  }
+
+  /* Card Preview Modal: 2-column zero-clip fit on mobile landscape */
+  .cpm-backdrop {
+    padding: 6px !important;
+    overflow: hidden !important;
+  }
+
+  .cpm-dialog {
+    max-height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+    padding: 10px 12px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  .cpm-close-btn {
+    top: 6px !important;
+    right: 8px !important;
+    padding: 3px 8px !important;
+    font-size: 9px !important;
+  }
+
+  .cpm-grid {
+    display: grid !important;
+    grid-template-columns: 158px minmax(0, 1fr) !important;
+    gap: 12px !important;
+    align-items: start !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .cpm-left {
+    gap: 6px !important;
+  }
+
+  .cpm-card-frame {
+    width: 148px !important;
+    height: 212px !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+
+  .cpm-card-scaler {
+    transform: scale(0.585);
+    transform-origin: top center;
+  }
+
+  .cpm-right {
+    overflow-y: auto !important;
+    max-height: calc(var(--app-vvh, 100dvh) - 34px) !important;
+    padding-right: 4px !important;
+  }
+
+  .cpm-right > * + * {
+    margin-top: 6px !important;
+  }
+
+  .cpm-panel-banner {
+    height: 52px !important;
+  }
+
+  .cpm-ult-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .cpm-ult-card {
+    padding: 6px 8px !important;
+  }
+
+  /* Pre-Match Scouting Modal: side-by-side stats & rival formation */
+  .pms-backdrop {
+    padding: 6px !important;
+  }
+
+  .pms-dialog {
+    max-height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+  }
+
+  .pms-header {
+    padding: 5px 10px !important;
+  }
+
+  .pms-team-bar {
+    padding: 4px 10px !important;
+  }
+
+  .pms-body {
+    padding: 8px 10px !important;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) !important;
+    gap: 8px !important;
+  }
+
+  .pms-ovr-card {
+    padding: 6px 4px !important;
+  }
+
+  .pms-ovr-digit {
+    font-size: 22px !important;
+  }
+
+  .pms-pitch {
+    min-height: 190px !important;
+    height: 200px !important;
+  }
+
+  .pms-pitch-token {
+    width: 38px !important;
+    height: 48px !important;
+    border-width: 1.5px !important;
+  }
+
+  .pms-footer {
+    padding: 5px 10px !important;
+  }
+
+  .pms-footer button {
+    min-height: 28px !important;
+    padding: 4px 12px !important;
+    font-size: 10px !important;
+  }
+
+  /* Story Briefing Modal */
+  .story-brief-banner {
+    height: 82px !important;
+  }
+
+  .story-brief-dialog {
+    max-height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .story-brief-body {
+    overflow-y: auto !important;
+    padding: 10px 12px !important;
+  }
+
+  .story-brief-grid {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr) !important;
+    gap: 10px !important;
+  }
+
+  /* Combat Overlays: Ult Clash, Goal Celebration, Rival Ult, Ult Cut-In */
+  .ovl-backdrop {
+    padding: 6px !important;
+    overflow: hidden !important;
+  }
+
+  .ovl-dialog {
+    max-height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+  }
+
+  .ovl-header {
+    padding: 4px 10px !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+  }
+
+  .ovl-footer {
+    padding: 5px 10px !important;
+    gap: 6px !important;
+  }
+
+  .ovl-footer button {
+    padding: 4px 12px !important;
+    font-size: 10px !important;
+  }
+
+  .ovl-split-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .ovl-vs-badge {
+    display: flex !important;
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  .ovl-vs-badge span {
+    font-size: 15px !important;
+  }
+
+  .ovl-intro-side {
+    padding: 8px 10px !important;
+    flex-direction: row !important;
+    gap: 8px !important;
+  }
+
+  .ovl-intro-portrait {
+    width: 74px !important;
+    height: 96px !important;
+  }
+
+  .ovl-clash-side {
+    padding: 6px 8px !important;
+  }
+
+  .ovl-clash-avatar {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  .ovl-clash-ultname {
+    font-size: 15px !important;
+    line-height: 1.05 !important;
+  }
+
+  .ovl-clash-verdict {
+    font-size: 15px !important;
+  }
+
+  .ovl-goal-stage {
+    gap: 4px !important;
+  }
+
+  .ovl-goal-word-box {
+    padding: 3px 14px !important;
+  }
+
+  .ovl-goal-word {
+    font-size: 26px !important;
+  }
+
+  .ovl-goal-scorebox {
+    padding: 6px 18px !important;
+    gap: 16px !important;
+  }
+
+  .ovl-goal-digit {
+    font-size: 46px !important;
+  }
+
+  .ovl-goal-sep {
+    font-size: 32px !important;
+  }
+
+  .ovl-goal-plusone {
+    font-size: 16px !important;
+    top: -6px !important;
+    right: -14px !important;
+  }
+
+  .ovl-stamp-wrap {
+    bottom: 6px !important;
+  }
+
+  .ovl-stamp-box {
+    padding: 4px 12px !important;
+  }
+
+  .ovl-stamp-title {
+    font-size: 20px !important;
   }
 
   /* Live 11v11 Match: single-row top bar + side-by-side Pitch (left) & Command Console (right) */
@@ -134,7 +612,7 @@ select {
   }
 
   .match-score-digit {
-    font-size: 1.35rem !important;
+    font-size: 21px !important;
   }
 
   .match-clock-box {
@@ -143,7 +621,7 @@ select {
   }
 
   .match-clock-minute {
-    font-size: 1rem !important;
+    font-size: 15px !important;
   }
 
   .match-controls-row {
@@ -310,7 +788,7 @@ select {
 
   .blm-strike-btn {
     padding: 6px 26px !important;
-    font-size: 1.45rem !important;
+    font-size: 22px !important;
   }
 
   .blm-reveal-shell {
@@ -331,7 +809,7 @@ select {
   }
 
   .blm-reveal-title {
-    font-size: 1.45rem !important;
+    font-size: 22px !important;
     margin-top: 0 !important;
   }
 

@@ -1048,13 +1048,13 @@ export default function MatchArena({
         : STAGE_CATEGORIES.filter((cat) => cat.id === selectedCategory);
 
     return (
-      <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
-        <div className="border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
+      <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+        <div className="mob-hero border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-2xl">
             <div className="font-mono text-[10px] tracking-[0.26em] text-ego-cyan uppercase">
               90-MINUTE 11 vs 11 TACTICAL FOOTBALL ARENA // {RIVAL_STAGES.length} STAGES
             </div>
-            <h1 className="font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
+            <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
               SELECT YOUR RIVAL MATCH
             </h1>
             <div className="mt-2 font-mono text-[11px] text-manga-white/60 uppercase tracking-wider">
@@ -1067,7 +1067,7 @@ export default function MatchArena({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
+            <div className="mob-card-pad px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] text-ego-cyan uppercase font-bold truncate max-w-[140px]">
                   {state.teams[state.activeTeamIndex]?.name ?? "YOUR XI"}
@@ -1079,7 +1079,7 @@ export default function MatchArena({
                       type="button"
                       title={`Switch to ${t.name} (${t.formation})`}
                       onClick={() => selectTeam(idx)}
-                      className={`min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 px-2 lg:px-1.5 py-1 lg:py-[1px] text-[10px] lg:text-[9px] font-bold border transition-colors cursor-pointer ${
+                      className={`mob-btn min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 px-2 lg:px-1.5 py-1 lg:py-[1px] text-[10px] lg:text-[9px] font-bold border transition-colors cursor-pointer ${
                         idx === state.activeTeamIndex
                           ? "border-ego-cyan bg-ego-cyan text-pitch"
                           : "border-manga-white/20 text-manga-white/65 hover:border-ego-cyan hover:text-ego-cyan"
@@ -1100,14 +1100,14 @@ export default function MatchArena({
             <button
               type="button"
               onClick={onGoToSquad}
-              className="min-h-[44px] px-4 py-3 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider"
+              className="mob-btn min-h-[44px] px-4 py-3 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider"
             >
               EDIT SQUAD XI
             </button>
             <button
               type="button"
               onClick={onGoToScout}
-              className="manga-cut-badge min-h-[44px] px-5 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
+              className="mob-btn manga-cut-badge min-h-[44px] px-5 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
             >
               SCOUT CARDS &rarr;
             </button>
@@ -1119,7 +1119,7 @@ export default function MatchArena({
           <button
             type="button"
             onClick={() => setSelectedCategory("ALL")}
-            className={`min-h-[42px] px-4 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-colors cursor-pointer ${
+            className={`mob-btn min-h-[42px] px-4 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-colors cursor-pointer ${
               selectedCategory === "ALL"
                 ? "border-ego-cyan bg-ego-cyan text-pitch"
                 : "border-manga-white/20 bg-pitch/90 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
@@ -1140,7 +1140,7 @@ export default function MatchArena({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className="min-h-[42px] px-4 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer flex items-center gap-2"
+                className="mob-btn min-h-[42px] px-4 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer flex items-center gap-2"
                 style={{
                   borderColor: active ? cat.accentColor : `${cat.accentColor}55`,
                   backgroundColor: active ? cat.accentColor : "rgba(5, 8, 16, 0.9)",
@@ -1199,7 +1199,7 @@ export default function MatchArena({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="mob-grid-2 grid grid-cols-1 md:grid-cols-2 gap-5">
                   {catStages.map((stage) => {
                     const cleared = state.clearedStages.includes(stage.id);
                     const featured = CARD_BY_ID[stage.featuredCardId];
@@ -1209,7 +1209,7 @@ export default function MatchArena({
                     return (
                       <div
                         key={stage.id}
-                        className="relative border bg-pitch/90 p-5 flex flex-col justify-between gap-4 hover:border-ego-cyan/70 transition-colors"
+                        className="mob-card-pad relative border bg-pitch/90 p-5 flex flex-col justify-between gap-4 hover:border-ego-cyan/70 transition-colors"
                         style={{ borderColor: `${stage.accentColor}55` }}
                       >
                         <div className="flex items-start justify-between gap-3">
@@ -1277,7 +1277,7 @@ export default function MatchArena({
                           <button
                             type="button"
                             onClick={() => setPendingStage(stage)}
-                            className="w-full manga-cut-badge min-h-[44px] py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
+                            className="mob-btn w-full manga-cut-badge min-h-[44px] py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
                           >
                             KICK OFF 11v11 MATCH &rarr;
                           </button>
@@ -1598,7 +1598,7 @@ export default function MatchArena({
       {/* INCOMING THREAT ALERT ON DEFENSE ROUNDS */}
       {!match.isFinished && !match.isHalftime && !isAttack && match.incomingThreat && (
         <div
-          className={`border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 font-mono text-xs ${
+          className={`hidden md:flex landscape-hide-short border px-4 py-2.5 flex-wrap items-center justify-between gap-3 font-mono text-xs ${
             match.incomingThreat.intent === "SHOOT"
               ? "border-rose-500/85 bg-rose-500/20"
               : "border-amber-400/70 bg-amber-500/12"
@@ -2491,8 +2491,8 @@ export default function MatchArena({
 
       {/* HALFTIME SUBSTITUTION MODAL (waits until Goal Celebration finishes!) */}
       {match.isHalftime && !activeCutIn && !goalCelebration && !isShotAnimating && (
-        <div className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl border-2 border-amber-400 bg-pitch p-5 md:p-6 space-y-4 shadow-[0_0_60px_rgba(245,196,81,0.35)]">
+        <div className="ovl-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="ovl-dialog w-full max-w-4xl max-h-[94dvh] overflow-y-auto border-2 border-amber-400 bg-pitch p-5 md:p-6 space-y-4 shadow-[0_0_60px_rgba(245,196,81,0.35)]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-3">
               <div>
                 <div className="font-mono text-[10px] tracking-[0.22em] text-amber-300 uppercase">
@@ -2664,11 +2664,11 @@ export default function MatchArena({
         !isShotAnimating &&
         !endModalDismissed && (
         <div
-          className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          className="ovl-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setEndModalDismissed(true)}
         >
           <div
-            className={`relative w-full max-w-3xl border-2 bg-pitch p-6 md:p-8 space-y-6 my-auto shadow-[0_0_90px_rgba(0,209,255,0.35)] ${
+            className={`ovl-dialog relative w-full max-w-3xl max-h-[94dvh] overflow-y-auto border-2 bg-pitch p-6 md:p-8 space-y-6 my-auto shadow-[0_0_90px_rgba(0,209,255,0.35)] ${
               claimedReward?.result === "WIN"
                 ? "border-emerald-400 shadow-[0_0_90px_rgba(52,211,153,0.4)]"
                 : claimedReward?.result === "DRAW"
@@ -2895,10 +2895,10 @@ export default function MatchArena({
           role="dialog"
           aria-label="Added Time Announcement"
           onClick={() => setAddedTimePopup(null)}
-          className="fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="ovl-backdrop fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
         >
           <div
-            className="relative w-full max-w-lg border-2 border-emerald-400 bg-pitch p-6 sm:p-8 text-center space-y-5 animate-cutin-slam shadow-[0_0_85px_rgba(52,211,153,0.45)]"
+            className="ovl-dialog relative w-full max-w-lg max-h-[94dvh] overflow-y-auto border-2 border-emerald-400 bg-pitch p-6 sm:p-8 text-center space-y-5 animate-cutin-slam shadow-[0_0_85px_rgba(52,211,153,0.45)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="font-mono text-[10px] tracking-[0.28em] uppercase text-emerald-300 font-bold">
