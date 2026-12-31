@@ -62,12 +62,31 @@ export interface UltVerdict {
   succeeded: boolean;
   /** Big unmistakable verdict headline ("SUCCESS!!" | "FAILED!!") */
   statusLabel: "SUCCESS!!" | "FAILED!!";
+  /** Action-specific Ult verdict headline (e.g. "ULT PASS SUCCESS!!", "ULT SHOOTING FAILED!!") */
+  stampLabel: string;
   /** Concise short tag ("SUCCESS" | "FAILED") */
   shortStatus: "SUCCESS" | "FAILED";
   /** Football-specific outcome detail (e.g. "SUPER GOAL!!", "PASS COMPLETED", "INTERCEPTED") */
   detailLabel: string;
   /** Accent color for the verdict stamp & border */
   accentColor: string;
+}
+
+/**
+ * Formats the action-specific Ult verdict stamp wording:
+ * - Home: "ULT PASS SUCCESS!!", "ULT DRIBBLE SUCCESS!!", "ULT SHOOTING SUCCESS!!", "ULT DEFENSE SUCCESS!!" (or FAILED!!)
+ * - Rival: "RIVAL ULT PASS SUCCESS!!", etc.
+ */
+export function formatUltVerdictStamp(
+  category: UltCategory,
+  succeeded: boolean,
+  isRival = false
+): string {
+  const actionWord = ULT_TYPE_META[category].shortLabel;
+  const outcomeWord = succeeded ? "SUCCESS!!" : "FAILED!!";
+  return isRival
+    ? `RIVAL ULT ${actionWord} ${outcomeWord}`
+    : `ULT ${actionWord} ${outcomeWord}`;
 }
 
 export interface ActivatedUltPresentation {
@@ -159,6 +178,7 @@ export function evaluateHomeUltVerdict(
       ? {
           succeeded: true,
           statusLabel: "SUCCESS!!",
+          stampLabel: formatUltVerdictStamp("PASS", true),
           shortStatus: "SUCCESS",
           detailLabel: "PASS COMPLETED — CHAIN READY",
           accentColor: "#00FFA3",
@@ -166,6 +186,7 @@ export function evaluateHomeUltVerdict(
       : {
           succeeded: false,
           statusLabel: "FAILED!!",
+          stampLabel: formatUltVerdictStamp("PASS", false),
           shortStatus: "FAILED",
           detailLabel: ballRecovered ? "PASS DEFLECTED (LOOSE BALL)" : "PASS INTERCEPTED",
           accentColor: "#FF1E56",
@@ -178,6 +199,7 @@ export function evaluateHomeUltVerdict(
       ? {
           succeeded: true,
           statusLabel: "SUCCESS!!",
+          stampLabel: formatUltVerdictStamp("DRIBBLE", true),
           shortStatus: "SUCCESS",
           detailLabel: "DRIBBLE BREAKTHROUGH",
           accentColor: "#00FFA3",
@@ -185,6 +207,7 @@ export function evaluateHomeUltVerdict(
       : {
           succeeded: false,
           statusLabel: "FAILED!!",
+          stampLabel: formatUltVerdictStamp("DRIBBLE", false),
           shortStatus: "FAILED",
           detailLabel: ballRecovered ? "DRIBBLE DEFLECTED (LOOSE BALL)" : "DRIBBLE STOPPED",
           accentColor: "#FF1E56",
@@ -203,6 +226,7 @@ export function evaluateHomeUltVerdict(
       return {
         succeeded: true,
         statusLabel: "SUCCESS!!",
+        stampLabel: formatUltVerdictStamp("DEFENSE", true),
         shortStatus: "SUCCESS",
         detailLabel,
         accentColor: "#00FFA3",
@@ -219,6 +243,7 @@ export function evaluateHomeUltVerdict(
     return {
       succeeded: false,
       statusLabel: "FAILED!!",
+      stampLabel: formatUltVerdictStamp("DEFENSE", false),
       shortStatus: "FAILED",
       detailLabel,
       accentColor: "#FF1E56",
@@ -231,6 +256,7 @@ export function evaluateHomeUltVerdict(
     return {
       succeeded: true,
       statusLabel: "SUCCESS!!",
+      stampLabel: formatUltVerdictStamp("SHOOT", true),
       shortStatus: "SUCCESS",
       detailLabel: shotTier === "SUPER_GOAL" ? "SUPER GOAL!!" : "GOAL!!",
       accentColor: shotTier === "SUPER_GOAL" ? "#F5C451" : "#00FFA3",
@@ -240,6 +266,7 @@ export function evaluateHomeUltVerdict(
   return {
     succeeded: false,
     statusLabel: "FAILED!!",
+    stampLabel: formatUltVerdictStamp("SHOOT", false),
     shortStatus: "FAILED",
     detailLabel:
       outcome === "HOME_CLOSE_MISS"
@@ -265,6 +292,7 @@ export function evaluateRivalUltVerdict(
       ? {
           succeeded: true,
           statusLabel: "SUCCESS!!",
+          stampLabel: formatUltVerdictStamp("PASS", true, true),
           shortStatus: "SUCCESS",
           detailLabel: "RIVAL PASS COMPLETED",
           accentColor: "#FF1E56",
@@ -272,6 +300,7 @@ export function evaluateRivalUltVerdict(
       : {
           succeeded: false,
           statusLabel: "FAILED!!",
+          stampLabel: formatUltVerdictStamp("PASS", false, true),
           shortStatus: "FAILED",
           detailLabel: "INTERCEPTED BY BLUE LOCK",
           accentColor: "#00FFA3",
@@ -284,6 +313,7 @@ export function evaluateRivalUltVerdict(
       ? {
           succeeded: true,
           statusLabel: "SUCCESS!!",
+          stampLabel: formatUltVerdictStamp("DRIBBLE", true, true),
           shortStatus: "SUCCESS",
           detailLabel: "RIVAL BREAKTHROUGH",
           accentColor: "#FF1E56",
@@ -291,6 +321,7 @@ export function evaluateRivalUltVerdict(
       : {
           succeeded: false,
           statusLabel: "FAILED!!",
+          stampLabel: formatUltVerdictStamp("DRIBBLE", false, true),
           shortStatus: "FAILED",
           detailLabel: "STOPPED BY BLUE LOCK",
           accentColor: "#00FFA3",
@@ -307,6 +338,7 @@ export function evaluateRivalUltVerdict(
       ? {
           succeeded: true,
           statusLabel: "SUCCESS!!",
+          stampLabel: formatUltVerdictStamp("DEFENSE", true, true),
           shortStatus: "SUCCESS",
           detailLabel: "RIVAL STOPPED YOUR PLAY",
           accentColor: "#FF1E56",
@@ -314,6 +346,7 @@ export function evaluateRivalUltVerdict(
       : {
           succeeded: false,
           statusLabel: "FAILED!!",
+          stampLabel: formatUltVerdictStamp("DEFENSE", false, true),
           shortStatus: "FAILED",
           detailLabel: "BLUE LOCK BROKE THROUGH",
           accentColor: "#00FFA3",
@@ -326,6 +359,7 @@ export function evaluateRivalUltVerdict(
     ? {
         succeeded: true,
         statusLabel: "SUCCESS!!",
+        stampLabel: formatUltVerdictStamp("SHOOT", true, true),
         shortStatus: "SUCCESS",
         detailLabel: "RIVAL GOAL!!",
         accentColor: "#FF1E56",
@@ -333,6 +367,7 @@ export function evaluateRivalUltVerdict(
     : {
         succeeded: false,
         statusLabel: "FAILED!!",
+        stampLabel: formatUltVerdictStamp("SHOOT", false, true),
         shortStatus: "FAILED",
         detailLabel: "SAVED BY BLUE LOCK!!",
         accentColor: "#00FFA3",
@@ -405,6 +440,7 @@ export function buildClashUltSummary(
     ...homeVerdict,
     succeeded: homeWon,
     statusLabel: homeWon ? "SUCCESS!!" : "FAILED!!",
+    stampLabel: formatUltVerdictStamp(clash.homeSide.ultCategory, homeWon),
     shortStatus: homeWon ? "SUCCESS" : "FAILED",
     accentColor: homeWon ? "#00FFA3" : "#FF1E56",
   };
@@ -412,6 +448,7 @@ export function buildClashUltSummary(
   const awayVerdict: UltVerdict = {
     succeeded: !homeWon,
     statusLabel: !homeWon ? "SUCCESS!!" : "FAILED!!",
+    stampLabel: formatUltVerdictStamp(clash.awaySide.ultCategory, !homeWon),
     shortStatus: !homeWon ? "SUCCESS" : "FAILED",
     detailLabel: !homeWon
       ? `${awayMeta.label} WON CLASH`

@@ -80,6 +80,10 @@ interface MatchArenaProps {
   storyContext?: StoryContext | null;
   onExitToStory?: () => void;
   onPlayNextStory?: () => void;
+  onRunImpactTransition?: (
+    onUnderCover?: () => void,
+    onComplete?: () => void
+  ) => void;
 }
 
 export default function MatchArena({
@@ -92,6 +96,7 @@ export default function MatchArena({
   storyContext = null,
   onExitToStory,
   onPlayNextStory,
+  onRunImpactTransition,
 }: MatchArenaProps) {
   const { state, selectTeam, claimMatchRewards } = useGameStore();
   const [match, setMatch] = useState<MatchState | null>(null);
@@ -161,6 +166,7 @@ export default function MatchArena({
   } | null>(null);
 
   const rewardClaimedRef = useRef(false);
+  const isMountedRef = useRef(true);
   const timersRef = useRef<number[]>([]);
   const fxSeqRef = useRef(0);
   const kickoffSeqRef = useRef(0);
@@ -184,7 +190,9 @@ export default function MatchArena({
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       clearTimers();
       onAuraOverride?.(null);
     };
@@ -207,7 +215,9 @@ export default function MatchArena({
 
   const startStage = useCallback(
     (stage: RivalStage) => {
-      clearTimers();
+      const unlocked = arenaAudio.ensureUnlocked();
+      onAudioChange?.(unlocked);
+
       const initial = createMatchState(
         stage,
         state.lineup,
@@ -215,28 +225,72 @@ export default function MatchArena({
         state.formation,
         state.bench
       );
-      setMatch(initial);
-      lastAutoDefRoundRef.current = -1;
+
+      const applyMatchStart = () => {
+        clearTimers();
+        setMatch(initial);
+        lastAutoDefRoundRef.current = -1;
+        setSelectedSlots([]);
+        setPassMode(false);
+        setArmedPassUltId(null);
+        setHtBenchIdx(null);
+        setActiveCutIn(null);
+        setPendingPlay(null);
+        setGoalCelebration(null);
+        setAddedTimePopup(null);
+        setInlineToast(null);
+        setShotFx(null);
+        setIsShotAnimating(false);
+        setFlowArmed(false);
+        setAutoPlay(false);
+        setEndModalDismissed(false);
+        setClaimedReward(null);
+        rewardClaimedRef.current = false;
+      };
+
+      if (onRunImpactTransition) {
+        onRunImpactTransition(applyMatchStart, () => {
+          if (isMountedRef.current) {
+            triggerKickoffIntro(1, initial.phase);
+          }
+        });
+      } else {
+        applyMatchStart();
+        triggerKickoffIntro(1, initial.phase);
+      }
+    },
+    [
+      clearTimers,
+      onAudioChange,
+      onRunImpactTransition,
+      state.lineup,
+      state.ownedCards,
+      state.formation,
+      state.bench,
+      triggerKickoffIntro,
+    ]
+  );
+
+  const exitMatch = useCallback(() => {
+    const performExit = () => {
+      clearTimers();
+      setMatch(null);
       setSelectedSlots([]);
-      setPassMode(false);
-      setArmedPassUltId(null);
-      setHtBenchIdx(null);
       setActiveCutIn(null);
-      setPendingPlay(null);
       setGoalCelebration(null);
-      setAddedTimePopup(null);
+      setPendingPlay(null);
       setInlineToast(null);
       setShotFx(null);
       setIsShotAnimating(false);
-      setFlowArmed(false);
-      setAutoPlay(false);
-      setEndModalDismissed(false);
-      setClaimedReward(null);
-      rewardClaimedRef.current = false;
-      triggerKickoffIntro(1, initial.phase);
-    },
-    [clearTimers, state.lineup, state.ownedCards, state.formation, state.bench, triggerKickoffIntro]
-  );
+      onAuraOverride?.(null);
+      onExitToStory?.();
+    };
+    if (onRunImpactTransition) {
+      onRunImpactTransition(performExit);
+    } else {
+      performExit();
+    }
+  }, [clearTimers, onAuraOverride, onExitToStory, onRunImpactTransition]);
 
   // Auto-open Pre-Match Scouting screen when launched from Story Mode
   useEffect(() => {
@@ -634,6 +688,10 @@ export default function MatchArena({
         return;
       }
       if (match.phase === "ATTACK") {
+        // Extra-Time Last Shot: ST must take the final shot (no pitch passing allowed)
+        if (match.extraTimeLastShot) {
+          return;
+        }
         // Mandatory Kickoff Pass: ONLY clicking an own Midfielder (100% kickoff target) is allowed!
         if (match.isKickoffPass) {
           const validKickoff = getAllPassTargets(match).some(
@@ -868,6 +926,16 @@ export default function MatchArena({
           executePass(kickoffTarget.targetSlot, null);
           return;
         }
+      }
+
+      // 0.5. Extra-Time Last Shot: ST fires the final shot immediately (prefer Shoot Ult, else Normal Shot)
+      if (match.extraTimeLastShot) {
+        if (shootUlts.length > 0) {
+          executeShoot(shootUlts[0].id);
+        } else {
+          executeShoot(null);
+        }
+        return;
       }
 
       // 1. Inside/near PA -> Shoot Ult (or Normal Shot)
@@ -1172,7 +1240,8 @@ export default function MatchArena({
   const homeGoals = match.goalEvents.filter((g) => g.side === "HOME");
   const awayGoals = match.goalEvents.filter((g) => g.side === "AWAY");
   const chainSteps = match.activeChain?.steps ?? [];
-  const canChainMoreUlts = chainSteps.length < MAX_CHAIN_ULTS;
+  const canChainMoreUlts =
+    chainSteps.length < MAX_CHAIN_ULTS || Boolean(match.extraTimeLastShot);
   const isInPassTargetMode = isAttack && (passMode || Boolean(armedPassUltId));
   const isInputLocked =
     Boolean(activeCutIn) ||
@@ -1189,19 +1258,7 @@ export default function MatchArena({
         <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={() => {
-              clearTimers();
-              setMatch(null);
-              setSelectedSlots([]);
-              setActiveCutIn(null);
-              setGoalCelebration(null);
-              setPendingPlay(null);
-              setInlineToast(null);
-              setShotFx(null);
-              setIsShotAnimating(false);
-              onAuraOverride?.(null);
-              onExitToStory?.();
-            }}
+            onClick={exitMatch}
             className="min-h-[38px] lg:min-h-0 px-2.5 sm:px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
           >
             &larr; {onExitToStory ? "STORY" : "EXIT"}
@@ -1261,6 +1318,8 @@ export default function MatchArena({
                 ? "FULL TIME"
                 : match.isHalftime
                 ? "HALF TIME"
+                : match.extraTimeLastShot
+                ? "LAST SHOT!!"
                 : match.inAddedTime &&
                   match.addedTimeElapsed >= match.addedTimeMinutes
                 ? "LAST ATTACK!!"
@@ -1524,6 +1583,21 @@ export default function MatchArena({
         isAttack && carrierActor ? (
           /* ================= ATTACK COMMAND CONSOLE (PA RANGE, PASS/DRIBBLE/SHOOT & 3-ULT CHAIN) ================= */
           <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
+            {/* Extra-Time Last Shot Banner */}
+            {match.extraTimeLastShot && (
+              <div className="border-2 border-amber-300 bg-amber-400/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs shadow-[0_0_24px_rgba(245,196,81,0.35)]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 bg-amber-400 text-pitch font-black uppercase animate-pulse">
+                    🔥 EXTRA TIME LAST SHOT!!
+                  </span>
+                  <span className="text-amber-100 font-bold">
+                    {carrierActor.card.shortName} is at the PA — unleash your Shoot Ult or Normal Shot! The{" "}
+                    {match.half === 1 ? "1st half" : "match"} ends right after this shot!
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Active 3-Ult Chain Banner */}
             {match.activeChain && (
               <div className="border-2 border-amber-400 bg-amber-400/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
@@ -1537,13 +1611,15 @@ export default function MatchArena({
                     → <strong className="text-ego-cyan">{carrierActor.card.shortName}</strong>
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setMatch((prev) => (prev ? endAttackChain(prev) : prev))}
-                  className="px-2.5 py-1 border border-manga-white/30 text-[10px] uppercase text-manga-white/80 hover:border-rose-400 hover:text-rose-300"
-                >
-                  END CHAIN
-                </button>
+                {!match.extraTimeLastShot && (
+                  <button
+                    type="button"
+                    onClick={() => setMatch((prev) => (prev ? endAttackChain(prev) : prev))}
+                    className="px-2.5 py-1 border border-manga-white/30 text-[10px] uppercase text-manga-white/80 hover:border-rose-400 hover:text-rose-300"
+                  >
+                    END CHAIN
+                  </button>
+                )}
               </div>
             )}
 
@@ -1597,10 +1673,24 @@ export default function MatchArena({
                 </div>
               </div>
 
-              {/* Normal Football Actions (locked during mandatory Kickoff Pass) */}
+              {/* Normal Football Actions (locked during mandatory Kickoff Pass / shoot-only on Extra-Time Last Shot) */}
               {match.isKickoffPass ? (
                 <div className="px-3.5 py-2 border border-emerald-400/75 bg-emerald-400/15 font-mono text-[11px] font-black uppercase tracking-wider text-emerald-300">
                   KICKOFF — PASS TO MIDFIELD
+                </div>
+              ) : match.extraTimeLastShot ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-3 py-2 border border-amber-400/75 bg-amber-400/15 font-mono text-[11px] font-black uppercase tracking-wider text-amber-300">
+                    LAST SHOT ONLY
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => executeShoot(null)}
+                    className="min-h-[44px] sm:min-h-0 px-3.5 py-2 border border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-mono text-[11px] font-bold uppercase transition-colors"
+                  >
+                    LAST SHOT — NORMAL ({Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%)
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -1665,7 +1755,9 @@ export default function MatchArena({
                   carrierActor.slotIndex,
                   ult.id
                 );
-                const isAttackCategory = ult.category !== "DEFENSE";
+                const isAttackCategory = match.extraTimeLastShot
+                  ? ult.category === "SHOOT"
+                  : ult.category !== "DEFENSE";
                 const canUse =
                   unused &&
                   isAttackCategory &&
@@ -1732,7 +1824,9 @@ export default function MatchArena({
                           </span>
                         )}
                         {unused && !isAttackCategory && (
-                          <span className="text-slate-400">DEFENSE PHASE ONLY</span>
+                          <span className="text-slate-400">
+                            {match.extraTimeLastShot ? "LAST SHOT ONLY" : "DEFENSE PHASE ONLY"}
+                          </span>
                         )}
                         {unused && ult.category === "SHOOT" && !carrierPaInfo?.isNearPa && (
                           <span className="text-rose-300">FAR FROM PA!</span>
@@ -1771,7 +1865,8 @@ export default function MatchArena({
             </div>
             )}
 
-            {/* Pass Target Selector Strip (during mandatory Kickoff, ONLY own Midfielders are selectable!) */}
+            {/* Pass Target Selector Strip (hidden during Extra-Time Last Shot; during mandatory Kickoff, ONLY own Midfielders are selectable!) */}
+            {!match.extraTimeLastShot && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em]">
                 <span
@@ -1886,6 +1981,7 @@ export default function MatchArena({
                   })}
               </div>
             </div>
+            )}
           </div>
         ) : match.incomingThreat?.isKickoffPass ? (
           /* ================= MANDATORY RIVAL KICKOFF PASS (100% SAFE — ZERO ULT SPENT) ================= */
@@ -2265,12 +2361,7 @@ export default function MatchArena({
             </button>
             <button
               type="button"
-              onClick={() => {
-                clearTimers();
-                setMatch(null);
-                onAuraOverride?.(null);
-                onExitToStory?.();
-              }}
+              onClick={exitMatch}
               className="px-5 py-2.5 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
             >
               {onExitToStory ? "STORY MAP" : "STAGE SELECT"}
@@ -2630,12 +2721,7 @@ export default function MatchArena({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  clearTimers();
-                  setMatch(null);
-                  onAuraOverride?.(null);
-                  onExitToStory?.();
-                }}
+                onClick={exitMatch}
                 className="px-5 py-3 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
               >
                 {onExitToStory ? "STORY MAP" : "STAGE SELECT"}

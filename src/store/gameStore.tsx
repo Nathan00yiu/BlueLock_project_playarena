@@ -27,8 +27,21 @@ import {
   type ScoutPullResult,
 } from "@/engine/gacha";
 
-const STORAGE_KEY = "bluelock_ego_arena_save_v1";
+export const STORAGE_KEY = "bluelock_ego_arena_save_v1";
 export const DEFAULT_TESTING_GEMS = 30000;
+
+/** Reads the persisted skipImpactTransition flag synchronously before React state hydrates */
+export function readSavedSkipImpactTransition(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<GameSaveState>;
+    return Boolean(parsed?.skipImpactTransition);
+  } catch {
+    return false;
+  }
+}
 
 export const MAX_BENCH_SIZE = 5;
 export const MAX_TEAMS = 5;
@@ -76,6 +89,8 @@ export interface GameSaveState {
   testingGemsSeeded?: boolean;
   /** Developer mode: infinite Ego Gems & Training Data + unlock/max any player */
   devMode?: boolean;
+  /** User setting: skip the Blue Lock Impact Loader transition on load, navigation, and kickoff */
+  skipImpactTransition?: boolean;
 }
 
 export interface PullHistoryEntry {
@@ -160,6 +175,7 @@ function createInitialSave(): GameSaveState {
     totalPulls: 0,
     testingGemsSeeded: true,
     devMode: false,
+    skipImpactTransition: false,
   };
 }
 
@@ -188,6 +204,7 @@ type Action =
     }
   | { type: "ADD_TEST_GEMS"; amount: number }
   | { type: "TOGGLE_DEV_MODE" }
+  | { type: "SET_SKIP_IMPACT_TRANSITION"; skip: boolean }
   | { type: "UNLOCK_CARD"; cardId: string }
   | { type: "UNLOCK_ALL_CARDS" }
   | { type: "MAX_CARD"; cardId: string }
@@ -340,6 +357,7 @@ function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
     totalPulls: typeof raw.totalPulls === "number" && Number.isFinite(raw.totalPulls) ? Math.max(0, Math.round(raw.totalPulls)) : 0,
     testingGemsSeeded: true,
     devMode: Boolean(raw.devMode),
+    skipImpactTransition: Boolean(raw.skipImpactTransition),
   };
 }
 
@@ -582,6 +600,12 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
         devMode: !state.devMode,
       };
 
+    case "SET_SKIP_IMPACT_TRANSITION":
+      return {
+        ...state,
+        skipImpactTransition: action.skip,
+      };
+
     case "UNLOCK_CARD": {
       const card = CARD_BY_ID[action.cardId];
       if (!card) return state;
@@ -692,6 +716,7 @@ interface GameContextValue {
   ) => void;
   addTestGems: (amount?: number) => void;
   toggleDevMode: () => void;
+  setSkipImpactTransition: (skip: boolean) => void;
   unlockCard: (cardId: string) => void;
   unlockAllCards: () => void;
   maxCard: (cardId: string) => void;
@@ -792,6 +817,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     addTestGems: (amount = DEFAULT_TESTING_GEMS) =>
       dispatch({ type: "ADD_TEST_GEMS", amount }),
     toggleDevMode: () => dispatch({ type: "TOGGLE_DEV_MODE" }),
+    setSkipImpactTransition: (skip) =>
+      dispatch({ type: "SET_SKIP_IMPACT_TRANSITION", skip }),
     unlockCard: (cardId) => dispatch({ type: "UNLOCK_CARD", cardId }),
     unlockAllCards: () => dispatch({ type: "UNLOCK_ALL_CARDS" }),
     maxCard: (cardId) => dispatch({ type: "MAX_CARD", cardId }),

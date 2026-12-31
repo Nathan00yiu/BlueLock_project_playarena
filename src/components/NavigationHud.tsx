@@ -12,6 +12,7 @@ interface NavigationHudProps {
   onSelectTab: (tab: ActiveTab) => void;
   audioEnabled: boolean;
   onToggleAudio: () => void;
+  onOpenSettings: () => void;
   accentColor: string;
 }
 
@@ -28,6 +29,7 @@ export default function NavigationHud({
   onSelectTab,
   audioEnabled,
   onToggleAudio,
+  onOpenSettings,
   accentColor,
 }: NavigationHudProps) {
   const { state, toggleDevMode } = useGameStore();
@@ -132,6 +134,29 @@ export default function NavigationHud({
             }`}
           >
             {audioEnabled ? "SFX: ON" : "SFX"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Open Settings"
+            title="Settings"
+            className="min-h-[40px] lg:min-h-0 px-2 lg:px-2.5 py-1 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[10px] font-bold tracking-[0.12em] uppercase transition-colors flex items-center gap-1.5"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-3.5 h-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+            <span className="hidden sm:inline">SETTINGS</span>
           </button>
         </div>
       </div>

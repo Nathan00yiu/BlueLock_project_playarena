@@ -483,7 +483,9 @@ export default function TacticalPitch2D({
         </span>
         <span
           className={`px-1.5 sm:px-2.5 py-0.5 font-bold border truncate max-w-[48%] sm:max-w-none ${
-            passMode
+            match.extraTimeLastShot
+              ? "bg-amber-400/30 border-amber-300 text-amber-200 animate-pulse"
+              : passMode
               ? passUltActive
                 ? "bg-amber-400/25 border-amber-300 text-amber-200"
                 : "bg-emerald-400/25 border-emerald-300 text-emerald-200"
@@ -494,7 +496,9 @@ export default function TacticalPitch2D({
               : "bg-rose-500/20 border-rose-500 text-rose-300"
           }`}
         >
-          {passMode
+          {match.extraTimeLastShot
+            ? "🔥 EXTRA TIME LAST SHOT!!"
+            : passMode
             ? passUltActive
               ? "PASS ULT // SELECT TARGET"
               : "PASS MODE // SELECT TARGET"
@@ -535,6 +539,7 @@ export default function TacticalPitch2D({
         const canToggle =
           !lockedInput &&
           !match.isFinished &&
+          !(isAttack && match.extraTimeLastShot) &&
           !(passMode && isBallCarrier) &&
           !isExhaustedDef;
         const isTopPick =

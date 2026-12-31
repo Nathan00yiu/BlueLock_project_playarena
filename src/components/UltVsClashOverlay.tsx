@@ -674,13 +674,13 @@ export default function UltVsClashOverlay({
                 </div>
               )}
               <div
-                className="animate-ult-verdict-stamp absolute top-2 left-2 px-3 py-1 font-impact text-xl sm:text-2xl uppercase tracking-wider shadow-xl"
+                className="animate-ult-verdict-stamp absolute top-2 left-2 px-3 py-1 font-impact text-lg sm:text-xl uppercase tracking-wider shadow-xl"
                 style={{
                   backgroundColor: homeVerdict.accentColor,
                   color: homeWon ? "#050507" : "#F5F5F5",
                 }}
               >
-                {homeVerdict.statusLabel}
+                {homeVerdict.stampLabel}
               </div>
             </div>
 
@@ -758,13 +758,13 @@ export default function UltVsClashOverlay({
                 </div>
               )}
               <div
-                className="animate-ult-verdict-stamp absolute top-2 right-2 px-3 py-1 font-impact text-xl sm:text-2xl uppercase tracking-wider shadow-xl"
+                className="animate-ult-verdict-stamp absolute top-2 right-2 px-3 py-1 font-impact text-lg sm:text-xl uppercase tracking-wider shadow-xl"
                 style={{
                   backgroundColor: awayVerdict.accentColor,
                   color: "#F5F5F5",
                 }}
               >
-                {awayVerdict.statusLabel}
+                {awayVerdict.stampLabel}
               </div>
             </div>
 
@@ -808,7 +808,7 @@ export default function UltVsClashOverlay({
                   homeWon ? "text-emerald-300" : "text-rose-400"
                 }`}
               >
-                {homeMeta.label} {homeVerdict.statusLabel} —{" "}
+                {homeVerdict.stampLabel} —{" "}
                 {homeVerdict.detailLabel}
               </div>
               <div className="font-mono text-[11px] text-manga-white/75 mt-1">
@@ -1139,13 +1139,13 @@ export function RivalUltOverlay({
                 </span>
               </div>
               <div
-                className="font-impact text-4xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
+                className="font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
                 style={{
                   color: verdict.accentColor,
                   textShadow: `0 0 26px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
                 }}
               >
-                {verdict.succeeded ? "RIVAL ULT SUCCESS!!" : "RIVAL ULT FAILED!!"}
+                {verdict.stampLabel}
               </div>
             </div>
           </div>

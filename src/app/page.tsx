@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { COLLECTIBLE_CARDS, HERO_AURA_PRESET, type AuraShaderPreset } from "@/data/characters";
 import {
   DEFAULT_TESTING_GEMS,
   GameProvider,
+  readSavedSkipImpactTransition,
   useGameStore,
 } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import { playImpactLoader } from "@/lib/impact-loader";
 import ArenaAuraCanvas from "@/components/ArenaAuraCanvas";
 import LandscapeGuard from "@/components/LandscapeGuard";
 import NavigationHud, { type ActiveTab } from "@/components/NavigationHud";
@@ -16,6 +18,10 @@ import StoryModeView from "@/components/StoryModeView";
 import SquadBuilder from "@/components/SquadBuilder";
 import ScoutView from "@/components/ScoutView";
 import CollectingBag from "@/components/CollectingBag";
+import SettingsModal from "@/components/SettingsModal";
+
+let impactLoaderPromise: Promise<void> | null = null;
+let impactLoaderDone = false;
 
 function EgoArenaShell() {
   const { state, resetSave, addTestGems, toggleDevMode, unlockAllCards } = useGameStore();
@@ -25,6 +31,93 @@ function EgoArenaShell() {
   const [inLiveMatch, setInLiveMatch] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [auraOverride, setAuraOverride] = useState<AuraShaderPreset | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [introMounted, setIntroMounted] = useState(impactLoaderDone);
+  const [isTransitioning, setIsTransitioning] = useState(!impactLoaderDone);
+  const activeTransitionRef = useRef<Promise<void> | null>(null);
+  const skipImpactRef = useRef(Boolean(state.skipImpactTransition));
+
+  useEffect(() => {
+    skipImpactRef.current = Boolean(state.skipImpactTransition);
+  }, [state.skipImpactTransition]);
+
+  // Play the Blue Lock Impact Loader once on initial page load unless skipped in Settings
+  useEffect(() => {
+    if (impactLoaderDone || readSavedSkipImpactTransition()) {
+      impactLoaderDone = true;
+      setIntroMounted(true);
+      setIsTransitioning(false);
+      return;
+    }
+
+    let cancelled = false;
+    if (!impactLoaderPromise) {
+      impactLoaderPromise = playImpactLoader({
+        ariaLabel: "Loading Blue Lock Ego Arena",
+        zIndex: 9999,
+      }).then(() => {
+        impactLoaderDone = true;
+      });
+    }
+
+    activeTransitionRef.current = impactLoaderPromise;
+    setIntroMounted(true);
+
+    void impactLoaderPromise.then(() => {
+      if (activeTransitionRef.current === impactLoaderPromise) {
+        activeTransitionRef.current = null;
+      }
+      if (!cancelled) {
+        setIsTransitioning(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const runImpactTransition = useCallback(
+    (
+      onUnderCover?: () => void,
+      onComplete?: () => void,
+      options?: { force?: boolean }
+    ) => {
+      if (activeTransitionRef.current) return;
+      if (!options?.force && skipImpactRef.current) {
+        onUnderCover?.();
+        onComplete?.();
+        return;
+      }
+      setIsTransitioning(true);
+      const transition = playImpactLoader({
+        ariaLabel: "Loading Blue Lock Ego Arena",
+        zIndex: 9999,
+      });
+      activeTransitionRef.current = transition;
+      onUnderCover?.();
+      void transition.then(() => {
+        if (activeTransitionRef.current === transition) {
+          activeTransitionRef.current = null;
+        }
+        setIsTransitioning(false);
+        onComplete?.();
+      });
+    },
+    []
+  );
+
+  const navigateToTab = useCallback(
+    (tab: ActiveTab) => {
+      if (tab === activeTab && !inLiveMatch) return;
+      runImpactTransition(() => {
+        setAuraOverride(null);
+        setInLiveMatch(false);
+        setActiveTab(tab);
+      });
+    },
+    [activeTab, inLiveMatch, runImpactTransition]
+  );
 
   useEffect(() => {
     setAudioEnabled(arenaAudio.isEnabled());
@@ -87,9 +180,20 @@ function EgoArenaShell() {
 
   return (
     <div
-      className="relative w-full overflow-hidden flex flex-col"
+      inert={isTransitioning}
+      className={`relative w-full overflow-hidden flex flex-col${
+        isTransitioning ? " pointer-events-none select-none" : ""
+      }`}
       style={{ height: "var(--app-vvh, 100dvh)" }}
     >
+      {/* Pre-hydration near-black cover so SSR HTML never flashes uncovered before Impact Loader mounts */}
+      {!introMounted && isTransitioning && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[9998] bg-[#050507]"
+        />
+      )}
+
       {/* Persistent R3F WebGL Ego Aura */}
       <ArenaAuraCanvas preset={tabPreset} opacity={auraOverride ? 0.72 : 0.34} />
 
@@ -106,13 +210,10 @@ function EgoArenaShell() {
       {!inLiveMatch && (
         <NavigationHud
           activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setAuraOverride(null);
-            setInLiveMatch(false);
-            setActiveTab(tab);
-          }}
+          onSelectTab={navigateToTab}
           audioEnabled={audioEnabled}
           onToggleAudio={handleToggleAudio}
+          onOpenSettings={() => setSettingsOpen(true)}
           accentColor={tabPreset.primaryColor}
         />
       )}
@@ -154,8 +255,9 @@ function EgoArenaShell() {
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
               onMatchActiveChange={setInLiveMatch}
-              onGoToSquad={() => setActiveTab("SQUAD")}
-              onGoToScout={() => setActiveTab("SCOUT")}
+              onGoToSquad={() => navigateToTab("SQUAD")}
+              onGoToScout={() => navigateToTab("SCOUT")}
+              onRunImpactTransition={runImpactTransition}
             />
           )}
           {activeTab === "STORY" && (
@@ -163,21 +265,22 @@ function EgoArenaShell() {
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
               onMatchActiveChange={setInLiveMatch}
-              onGoToSquad={() => setActiveTab("SQUAD")}
-              onGoToScout={() => setActiveTab("SCOUT")}
+              onGoToSquad={() => navigateToTab("SQUAD")}
+              onGoToScout={() => navigateToTab("SCOUT")}
+              onRunImpactTransition={runImpactTransition}
             />
           )}
           {activeTab === "SQUAD" && (
-            <SquadBuilder onGoToScout={() => setActiveTab("SCOUT")} />
+            <SquadBuilder onGoToScout={() => navigateToTab("SCOUT")} />
           )}
           {activeTab === "SCOUT" && (
             <ScoutView
               onAuraOverride={setAuraOverride}
-              onGoToBag={() => setActiveTab("BAG")}
+              onGoToBag={() => navigateToTab("BAG")}
             />
           )}
           {activeTab === "BAG" && (
-            <CollectingBag onGoToScout={() => setActiveTab("SCOUT")} />
+            <CollectingBag onGoToScout={() => navigateToTab("SCOUT")} />
           )}
         </main>
 
@@ -227,6 +330,18 @@ function EgoArenaShell() {
         </footer>
         )}
       </div>
+
+      {/* User Settings Panel Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        audioEnabled={audioEnabled}
+        onToggleAudio={handleToggleAudio}
+        onPreviewTransition={() => {
+          setSettingsOpen(false);
+          runImpactTransition(undefined, undefined, { force: true });
+        }}
+      />
     </div>
   );
 }

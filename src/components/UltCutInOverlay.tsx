@@ -514,13 +514,13 @@ export default function UltCutInOverlay({
                 </span>
               </div>
               <div
-                className="font-impact text-4xl sm:text-6xl font-black uppercase tracking-wider leading-none mt-1"
+                className="font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
                 style={{
                   color: verdict.accentColor,
                   textShadow: `0 0 28px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
                 }}
               >
-                {verdict.succeeded ? "ULT SUCCESS!!" : "ULT FAILED!!"}
+                {verdict.stampLabel}
               </div>
             </div>
           </div>

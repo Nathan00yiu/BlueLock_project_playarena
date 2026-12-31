@@ -18,6 +18,10 @@ interface StoryModeViewProps {
   onMatchActiveChange?: (active: boolean) => void;
   onGoToSquad: () => void;
   onGoToScout: () => void;
+  onRunImpactTransition?: (
+    onUnderCover?: () => void,
+    onComplete?: () => void
+  ) => void;
 }
 
 export default function StoryModeView({
@@ -26,6 +30,7 @@ export default function StoryModeView({
   onMatchActiveChange,
   onGoToSquad,
   onGoToScout,
+  onRunImpactTransition,
 }: StoryModeViewProps) {
   const { state, selectTeam } = useGameStore();
   const [selectedChapter, setSelectedChapter] = useState<StoryChapter | null>(null);
@@ -89,6 +94,7 @@ export default function StoryModeView({
         onMatchActiveChange={onMatchActiveChange}
         onGoToSquad={onGoToSquad}
         onGoToScout={onGoToScout}
+        onRunImpactTransition={onRunImpactTransition}
       />
     );
   }
