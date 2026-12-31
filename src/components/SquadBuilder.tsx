@@ -426,7 +426,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
           </div>
 
           <div
-            className="relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[430px] sm:min-h-[540px] border border-manga-white/25 select-none"
+            className="relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border border-manga-white/25 select-none overflow-hidden"
             style={{
               background:
                 "linear-gradient(180deg, #06141b 0%, #050a0f 50%, #06141b 100%)",
@@ -987,14 +987,14 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 onChange={(e) => setBenchSearchQuery(e.target.value)}
                 placeholder="SEARCH PLAYER NAME..."
                 aria-label="Search player name in squad roster"
-                className="w-full pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+                className="w-full min-h-[44px] sm:min-h-0 pl-3 pr-9 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
               />
               {benchSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setBenchSearchQuery("")}
                   aria-label="Clear player search"
-                  className="absolute right-2 text-manga-white/60 hover:text-ego-cyan font-bold text-xs px-1"
+                  className="absolute right-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-manga-white/60 hover:text-ego-cyan font-bold text-sm"
                 >
                   ×
                 </button>

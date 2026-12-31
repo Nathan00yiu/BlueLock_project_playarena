@@ -193,21 +193,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-4 font-mono text-[11px]">
         {/* Search Input + Ownership Filter */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex items-center">
+          <div className="relative flex items-center w-full sm:w-auto">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="SEARCH NAME OR RARITY (UR/SSR/SR/R/N)..."
+              placeholder="SEARCH NAME OR RARITY..."
               aria-label="Search player name or rarity in bag"
-              className="w-64 sm:w-72 pl-3 pr-7 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+              className="w-full sm:w-72 min-h-[44px] sm:min-h-0 pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
-                className="absolute right-2 text-manga-white/60 hover:text-ego-cyan font-bold text-xs px-1"
+                className="absolute right-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-manga-white/60 hover:text-ego-cyan font-bold text-sm"
               >
                 ×
               </button>

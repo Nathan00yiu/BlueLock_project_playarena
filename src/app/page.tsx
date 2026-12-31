@@ -9,6 +9,7 @@ import {
 } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
 import ArenaAuraCanvas from "@/components/ArenaAuraCanvas";
+import LandscapeGuard from "@/components/LandscapeGuard";
 import NavigationHud, { type ActiveTab } from "@/components/NavigationHud";
 import MatchArena from "@/components/MatchArena";
 import StoryModeView from "@/components/StoryModeView";
@@ -28,6 +29,31 @@ function EgoArenaShell() {
   useEffect(() => {
     setAudioEnabled(arenaAudio.isEnabled());
     return arenaAudio.subscribe(setAudioEnabled);
+  }, []);
+
+  // Scroll inner pane back to top when switching tabs or entering a live match
+  useEffect(() => {
+    const pane = document.querySelector(".app-scroll-pane");
+    if (pane) pane.scrollTop = 0;
+  }, [activeTab, inLiveMatch]);
+
+  // Keep app shell synced to iOS visualViewport so keyboard open/close never pushes content off-screen
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      document.documentElement.style.setProperty("--app-vvh", `${vv.height}px`);
+      if (window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+    };
   }, []);
 
   const tabPreset: AuraShaderPreset =
@@ -60,9 +86,15 @@ function EgoArenaShell() {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col">
+    <div
+      className="relative w-full overflow-hidden flex flex-col"
+      style={{ height: "var(--app-vvh, 100dvh)" }}
+    >
       {/* Persistent R3F WebGL Ego Aura */}
       <ArenaAuraCanvas preset={tabPreset} opacity={auraOverride ? 0.72 : 0.34} />
+
+      {/* Mobile Landscape-Only Guard (blocks portrait on mobile/touch & requests landscape lock) */}
+      <LandscapeGuard />
 
       {/* Subtle Halftone Film Texture */}
       <div
@@ -87,7 +119,7 @@ function EgoArenaShell() {
 
       {/* Slim Dev Mode Strip (visible only when DEV: ON and outside a live match) */}
       {devMode && !inLiveMatch && (
-        <div className="relative z-30 border-b border-emerald-400/40 bg-emerald-950/80 backdrop-blur-sm px-4 md:px-8 py-2">
+        <div className="relative z-30 shrink-0 border-b border-emerald-400/40 bg-emerald-950/80 backdrop-blur-sm px-3 md:px-8 py-2 safe-x">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
             <span className="text-emerald-300 font-bold">
               ● DEV MODE ACTIVE — ∞ EGO GEMS // OWNED {ownedCollectibleCount}/{COLLECTIBLE_CARDS.length}
@@ -97,7 +129,7 @@ function EgoArenaShell() {
                 <button
                   type="button"
                   onClick={unlockAllCards}
-                  className="manga-cut-badge px-3 py-1 bg-emerald-400 text-pitch font-bold hover:bg-emerald-300 transition-colors"
+                  className="manga-cut-badge min-h-[36px] sm:min-h-0 px-3 py-1 bg-emerald-400 text-pitch font-bold hover:bg-emerald-300 transition-colors"
                 >
                   UNLOCK ALL ({COLLECTIBLE_CARDS.length})
                 </button>
@@ -105,7 +137,7 @@ function EgoArenaShell() {
               <button
                 type="button"
                 onClick={toggleDevMode}
-                className="px-2.5 py-1 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-400/15 transition-colors"
+                className="min-h-[36px] sm:min-h-0 px-2.5 py-1 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-400/15 transition-colors"
               >
                 EXIT DEV
               </button>
@@ -114,83 +146,87 @@ function EgoArenaShell() {
         </div>
       )}
 
-      {/* Main Content (no z-index stacking trap so z-50 modals cleanly cover the z-40 sticky header) */}
-      <main className="relative flex-1 pb-12">
-        {activeTab === "MATCH" && (
-          <MatchArena
-            onAuraOverride={setAuraOverride}
-            onAudioChange={setAudioEnabled}
-            onMatchActiveChange={setInLiveMatch}
-            onGoToSquad={() => setActiveTab("SQUAD")}
-            onGoToScout={() => setActiveTab("SCOUT")}
-          />
-        )}
-        {activeTab === "STORY" && (
-          <StoryModeView
-            onAuraOverride={setAuraOverride}
-            onAudioChange={setAudioEnabled}
-            onMatchActiveChange={setInLiveMatch}
-            onGoToSquad={() => setActiveTab("SQUAD")}
-            onGoToScout={() => setActiveTab("SCOUT")}
-          />
-        )}
-        {activeTab === "SQUAD" && (
-          <SquadBuilder onGoToScout={() => setActiveTab("SCOUT")} />
-        )}
-        {activeTab === "SCOUT" && (
-          <ScoutView
-            onAuraOverride={setAuraOverride}
-            onGoToBag={() => setActiveTab("BAG")}
-          />
-        )}
-        {activeTab === "BAG" && (
-          <CollectingBag onGoToScout={() => setActiveTab("SCOUT")} />
-        )}
-      </main>
+      {/* Inner Scrollable Main Content Pane (only this pane scrolls; body stays locked on iOS!) */}
+      <div className={`app-scroll-pane relative flex-1 min-h-0 flex flex-col safe-x ${inLiveMatch ? "safe-top" : ""}`}>
+        <main className="relative flex-1 pb-8">
+          {activeTab === "MATCH" && (
+            <MatchArena
+              onAuraOverride={setAuraOverride}
+              onAudioChange={setAudioEnabled}
+              onMatchActiveChange={setInLiveMatch}
+              onGoToSquad={() => setActiveTab("SQUAD")}
+              onGoToScout={() => setActiveTab("SCOUT")}
+            />
+          )}
+          {activeTab === "STORY" && (
+            <StoryModeView
+              onAuraOverride={setAuraOverride}
+              onAudioChange={setAudioEnabled}
+              onMatchActiveChange={setInLiveMatch}
+              onGoToSquad={() => setActiveTab("SQUAD")}
+              onGoToScout={() => setActiveTab("SCOUT")}
+            />
+          )}
+          {activeTab === "SQUAD" && (
+            <SquadBuilder onGoToScout={() => setActiveTab("SCOUT")} />
+          )}
+          {activeTab === "SCOUT" && (
+            <ScoutView
+              onAuraOverride={setAuraOverride}
+              onGoToBag={() => setActiveTab("BAG")}
+            />
+          )}
+          {activeTab === "BAG" && (
+            <CollectingBag onGoToScout={() => setActiveTab("SCOUT")} />
+          )}
+        </main>
 
-      {/* Footer with Testing Gems + Save Reset utility (padded left to avoid Next.js dev badge overlap) */}
-      <footer className="relative z-10 border-t border-manga-white/10 bg-pitch/85 pl-14 pr-4 md:px-14 py-4">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] tracking-[0.18em] uppercase text-manga-white/45">
-          <span>
-            BLUE LOCK // EGO ARENA — NON-COMMERCIAL FAN GAME PROTOTYPE
-          </span>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              onClick={toggleDevMode}
-              className={
-                devMode
-                  ? "text-emerald-300 font-bold hover:text-emerald-200 transition-colors"
-                  : "text-emerald-300/70 hover:text-emerald-300 transition-colors"
-              }
-            >
-              {devMode ? "DEV MODE: ON (∞)" : "ENABLE DEV MODE"}
-            </button>
-            <button
-              type="button"
-              onClick={() => addTestGems(DEFAULT_TESTING_GEMS)}
-              className="text-ego-cyan/80 hover:text-ego-cyan transition-colors"
-            >
-              +◆ {DEFAULT_TESTING_GEMS.toLocaleString()} TEST GEMS
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Reset local save data back to starter XI + ${DEFAULT_TESTING_GEMS.toLocaleString()} Gems?`
-                  )
-                ) {
-                  resetSave();
-                }
-              }}
-              className="text-manga-white/40 hover:text-rose-400 transition-colors"
-            >
-              RESET SAVE DATA
-            </button>
+        {/* Footer with Testing Gems + Save Reset utility + iOS Home Indicator safe padding (hidden in live matches) */}
+        {!inLiveMatch && (
+        <footer className="relative z-10 shrink-0 border-t border-manga-white/10 bg-pitch/85 px-4 md:px-14 pt-4 safe-bottom">
+          <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] tracking-[0.16em] uppercase text-manga-white/45">
+            <span>
+              BLUE LOCK // EGO ARENA — NON-COMMERCIAL FAN GAME PROTOTYPE
+            </span>
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+              <button
+                type="button"
+                onClick={toggleDevMode}
+                className={`min-h-[44px] sm:min-h-0 px-1 ${
+                  devMode
+                    ? "text-emerald-300 font-bold hover:text-emerald-200 transition-colors"
+                    : "text-emerald-300/70 hover:text-emerald-300 transition-colors"
+                }`}
+              >
+                {devMode ? "DEV MODE: ON (∞)" : "ENABLE DEV MODE"}
+              </button>
+              <button
+                type="button"
+                onClick={() => addTestGems(DEFAULT_TESTING_GEMS)}
+                className="min-h-[44px] sm:min-h-0 px-1 text-ego-cyan/80 hover:text-ego-cyan transition-colors"
+              >
+                +◆ {DEFAULT_TESTING_GEMS.toLocaleString()} TEST GEMS
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Reset local save data back to starter XI + ${DEFAULT_TESTING_GEMS.toLocaleString()} Gems?`
+                    )
+                  ) {
+                    resetSave();
+                  }
+                }}
+                className="min-h-[44px] sm:min-h-0 px-1 text-manga-white/40 hover:text-rose-400 transition-colors"
+              >
+                RESET SAVE DATA
+              </button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+        )}
+      </div>
     </div>
   );
 }

@@ -99,7 +99,7 @@ export default function UltCutInOverlay({
       <div
         role="dialog"
         aria-label="Ult Activation"
-        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer overflow-hidden"
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer overflow-y-auto"
         onClick={handleAdvance}
       >
         <div
@@ -147,10 +147,10 @@ export default function UltCutInOverlay({
           </div>
 
           {/* Main Activation Centerpiece: Big Player Portrait + Player Name / Ult Name / Ult Type */}
-          <div className="relative z-10 px-6 sm:px-10 py-7 sm:py-10 flex flex-col md:flex-row items-center justify-center gap-6 sm:gap-9">
+          <div className="relative z-10 px-4 sm:px-8 lg:px-10 py-4 sm:py-5 lg:py-10 flex flex-row items-center justify-center gap-4 sm:gap-7 lg:gap-9">
             {/* Large Recognizable Player Portrait Card */}
             <div
-              className="relative w-44 h-56 sm:w-52 sm:h-64 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-2xl"
+              className="relative w-32 h-40 sm:w-40 sm:h-48 lg:w-52 lg:h-64 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-2xl"
               style={{
                 borderColor: presentation.actorAccentColor,
                 boxShadow: `0 0 42px ${presentation.actorAccentColor}55`,
@@ -302,11 +302,11 @@ export default function UltCutInOverlay({
     <div
       role="dialog"
       aria-label="Ult Result"
-      className="fixed inset-0 z-50 bg-pitch/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 cursor-pointer"
+      className="fixed inset-0 z-50 bg-pitch/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 safe-top safe-bottom cursor-pointer"
       onClick={onDismiss}
     >
       <div
-        className={`relative w-full max-w-5xl max-h-[92vh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
+        className={`relative w-full max-w-5xl max-h-[90dvh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
           isGoal && verdict.succeeded ? "animate-impact-shake" : ""
         }`}
         style={{

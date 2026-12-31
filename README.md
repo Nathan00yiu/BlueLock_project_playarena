@@ -2,6 +2,8 @@
 
 An interactive **90-minute 11 vs 11 tactical football RPG and FIFA-style character-collection gacha game** inspired by *Blue Lock*. Built with **Next.js 15 (App Router)**, **React 19**, **Three.js / React Three Fiber**, **60fps Canvas2D ball-flight FX**, **custom GLSL Ego Aura shaders**, and **Tailwind CSS**.
 
+https://nathan00yiu.github.io/BlueLock_project_playarena/
+
 ---
 
 ## Key Features

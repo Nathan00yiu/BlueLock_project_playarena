@@ -132,7 +132,7 @@ export function GoalCelebrationOverlay({
       role="dialog"
       aria-label="Goal Celebration"
       onClick={onDismiss}
-      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer"
+      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 safe-top safe-bottom cursor-pointer"
     >
       <div
         aria-hidden="true"
@@ -413,7 +413,7 @@ export default function UltVsClashOverlay({
         role="dialog"
         aria-label="Ult vs Ult Activation"
         onClick={handleAdvance}
-        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer overflow-hidden"
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 safe-top safe-bottom cursor-pointer overflow-y-auto"
       >
         <div
           aria-hidden="true"
@@ -604,7 +604,7 @@ export default function UltVsClashOverlay({
       role="dialog"
       aria-label="Ult vs Ult Clash Result"
       onClick={handleAdvance}
-      className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer"
+      className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 safe-top safe-bottom cursor-pointer"
     >
       <div
         className="relative w-full max-w-5xl max-h-[92vh] border-2 bg-pitch flex flex-col overflow-hidden shadow-[0_0_90px_rgba(0,209,255,0.45)] animate-cutin-slam"
@@ -916,7 +916,7 @@ export function RivalUltOverlay({
         role="dialog"
         aria-label="Rival Ult Activation"
         onClick={handleAdvance}
-        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer overflow-hidden"
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 safe-top safe-bottom cursor-pointer overflow-y-auto"
       >
         <div
           aria-hidden="true"
@@ -1049,7 +1049,7 @@ export function RivalUltOverlay({
       role="dialog"
       aria-label="Rival Ult Result"
       onClick={onDismiss}
-      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer"
+      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 safe-top safe-bottom cursor-pointer"
     >
       <div
         aria-hidden="true"

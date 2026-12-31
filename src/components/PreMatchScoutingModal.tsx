@@ -158,25 +158,25 @@ export default function PreMatchScoutingModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 md:p-6 overflow-y-auto"
+      className="!mt-0 fixed inset-0 z-50 bg-pitch/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-3 lg:p-6 safe-top safe-bottom safe-x"
       onClick={onCancel}
     >
       <div
-        className="relative w-full max-w-7xl border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.25)] overflow-hidden my-auto"
+        className="relative w-full max-w-7xl max-h-[94dvh] flex flex-col border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.25)] overflow-hidden"
         style={{ borderColor: stage.accentColor }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Matchup Header */}
-        <div className="border-b border-manga-white/15 bg-pitch/95 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+        <div className="shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 font-mono text-[9.5px] lg:text-[10px] uppercase tracking-[0.18em]">
               <span
                 className="px-2 py-0.5 text-pitch font-bold"
                 style={{ backgroundColor: stage.accentColor }}
               >
                 {storyTag ?? stage.arcTag}
               </span>
-              <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
+              <span className="landscape-hide-short px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
                 PRE-MATCH SCOUTING
               </span>
               <span
@@ -195,7 +195,7 @@ export default function PreMatchScoutingModal({
                   : `UNDERDOG ${ovrDiff} OVR`}
               </span>
             </div>
-            <h2 className="font-impact text-3xl md:text-4xl font-black uppercase tracking-wide mt-1">
+            <h2 className="font-impact text-xl sm:text-2xl lg:text-4xl font-black uppercase tracking-wide mt-0.5 lg:mt-1 truncate">
               {activeTeam?.name ?? "BLUE LOCK XI"}{" "}
               <span className="text-manga-white/35 mx-1">VS</span>{" "}
               <span style={{ color: stage.accentColor }}>{stage.name}</span>
@@ -205,18 +205,18 @@ export default function PreMatchScoutingModal({
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase hover:border-ego-cyan hover:text-ego-cyan"
+            className="shrink-0 min-h-[38px] lg:min-h-0 px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase hover:border-ego-cyan hover:text-ego-cyan"
           >
             CLOSE [X]
           </button>
         </div>
 
         {/* 5-TEAM QUICK SWITCHER BEFORE KICKOFF */}
-        <div className="border-b border-manga-white/15 bg-pitch/90 px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-ego-cyan font-bold">
-            CHOOSE TEAM ({state.activeTeamIndex + 1}/{state.teams.length}):
+        <div className="shrink-0 border-b border-manga-white/15 bg-pitch/90 px-4 lg:px-5 py-2 lg:py-3 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
+          <div className="shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-ego-cyan font-bold">
+            TEAM ({state.activeTeamIndex + 1}/{state.teams.length}):
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 flex-1 justify-end">
+          <div className="flex items-center gap-1.5 shrink-0">
             {state.teams.map((t, idx) => {
               const isSelected = idx === state.activeTeamIndex;
               const sum = allTeamSummaries[idx];
@@ -248,7 +248,7 @@ export default function PreMatchScoutingModal({
         </div>
 
         {/* Main Body: Left Comparison Stats, Right Opponent Formation & XI */}
-        <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 max-h-[78vh] overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
           {/* LEFT: Head-to-Head Team Stats Comparison */}
           <div className="lg:col-span-5 space-y-4">
             {/* Big OVR / ATK / DEF Strip */}
@@ -536,9 +536,9 @@ export default function PreMatchScoutingModal({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="border-t border-manga-white/15 bg-pitch/95 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="shrink-0 border-t border-manga-white/15 bg-pitch/95 px-4 lg:px-5 py-2 lg:py-3.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-manga-white/60 uppercase">
-            <span>90&apos; MATCH · EACH ULT 1×/HALF · 3-ULT CHAINS · HALFTIME SUBS</span>
+            <span className="landscape-hide-short">90&apos; MATCH · EACH ULT 1×/HALF · 3-ULT CHAINS · HALFTIME SUBS</span>
             {onEditSquad && (
               <button
                 type="button"
@@ -546,7 +546,7 @@ export default function PreMatchScoutingModal({
                   onCancel();
                   onEditSquad();
                 }}
-                className="ml-2 px-3 py-1.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
+                className="min-h-[40px] lg:min-h-0 px-3 py-1.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
               >
                 EDIT SQUAD XI
               </button>
@@ -557,14 +557,14 @@ export default function PreMatchScoutingModal({
             <button
               type="button"
               onClick={onCancel}
-              className="px-4 py-2.5 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-rose-400 hover:text-rose-300"
+              className="min-h-[40px] lg:min-h-0 px-4 py-2 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-rose-400 hover:text-rose-300"
             >
               CANCEL
             </button>
             <button
               type="button"
               onClick={onConfirmKickoff}
-              className="manga-cut-badge px-7 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.5)] transition-colors"
+              className="manga-cut-badge min-h-[42px] px-7 py-2 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.5)] transition-colors"
             >
               KICK OFF &rarr;
             </button>

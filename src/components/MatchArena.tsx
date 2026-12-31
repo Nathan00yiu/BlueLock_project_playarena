@@ -1004,7 +1004,7 @@ export default function MatchArena({
                       type="button"
                       title={`Switch to ${t.name} (${t.formation})`}
                       onClick={() => selectTeam(idx)}
-                      className={`px-1.5 py-[1px] text-[9px] font-bold border transition-colors cursor-pointer ${
+                      className={`min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 px-2 lg:px-1.5 py-1 lg:py-[1px] text-[10px] lg:text-[9px] font-bold border transition-colors cursor-pointer ${
                         idx === state.activeTeamIndex
                           ? "border-ego-cyan bg-ego-cyan text-pitch"
                           : "border-manga-white/20 text-manga-white/65 hover:border-ego-cyan hover:text-ego-cyan"
@@ -1025,14 +1025,14 @@ export default function MatchArena({
             <button
               type="button"
               onClick={onGoToSquad}
-              className="px-4 py-3 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider"
+              className="min-h-[44px] px-4 py-3 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider"
             >
               EDIT SQUAD XI
             </button>
             <button
               type="button"
               onClick={onGoToScout}
-              className="manga-cut-badge px-5 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
+              className="manga-cut-badge min-h-[44px] px-5 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
             >
               SCOUT CARDS &rarr;
             </button>
@@ -1104,7 +1104,7 @@ export default function MatchArena({
                   <button
                     type="button"
                     onClick={() => setPendingStage(stage)}
-                    className="w-full manga-cut-badge py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
+                    className="w-full manga-cut-badge min-h-[44px] py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
                   >
                     KICK OFF 11v11 MATCH &rarr;
                   </button>
@@ -1183,10 +1183,10 @@ export default function MatchArena({
     match.isHalftime;
 
   return (
-    <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-4 space-y-4">
+    <section className="max-w-[1440px] mx-auto px-2.5 sm:px-4 md:px-8 py-2 lg:py-4 space-y-2 lg:space-y-4">
       {/* TOP SCOREBOARD & CONTROLS */}
-      <div className="border border-manga-white/20 bg-pitch/95 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="border border-manga-white/20 bg-pitch/95 px-2.5 sm:px-4 py-1.5 lg:py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => {
@@ -1202,17 +1202,17 @@ export default function MatchArena({
               onAuraOverride?.(null);
               onExitToStory?.();
             }}
-            className="px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
+            className="min-h-[38px] lg:min-h-0 px-2.5 sm:px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
           >
             &larr; {onExitToStory ? "STORY" : "EXIT"}
           </button>
           <div>
-            <div className="font-mono text-[9px] tracking-[0.2em] text-manga-white/45 uppercase">
+            <div className="landscape-hide-short font-mono text-[9px] tracking-[0.2em] text-manga-white/45 uppercase">
               {storyContext
                 ? `STORY CH.${storyContext.chapterNumber} · ${storyContext.mangaRange}`
                 : match.stage.arcTag}
             </div>
-            <div className="font-impact text-xl uppercase tracking-wide">
+            <div className="font-impact text-base sm:text-xl uppercase tracking-wide leading-tight">
               {match.stage.name}
             </div>
           </div>
@@ -1228,7 +1228,7 @@ export default function MatchArena({
             </div>
           </div>
 
-          <div className="flex flex-col items-center px-3.5 py-1 border border-manga-white/25 bg-pitch min-w-[146px]">
+          <div className="flex flex-col items-center px-2.5 sm:px-3.5 py-1 border border-manga-white/25 bg-pitch min-w-[112px] sm:min-w-[146px]">
             <div className="flex items-baseline gap-1.5">
               <span className="font-impact text-2xl font-black tracking-wider text-amber-300 leading-none">
                 {formatMatchMinute(match.minute, match.addedTimeElapsed)}
@@ -1611,7 +1611,7 @@ export default function MatchArena({
                       setArmedPassUltId(null);
                       setPassMode((v) => !v);
                     }}
-                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
                       passMode && !armedPassUltId
                         ? "bg-emerald-400 text-pitch border-emerald-300"
                         : "border-emerald-400/70 text-emerald-300 hover:bg-emerald-400/15"
@@ -1626,7 +1626,7 @@ export default function MatchArena({
                     type="button"
                     disabled={isInputLocked}
                     onClick={() => executeDribble(null)}
-                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
                       dribbleEval?.threatLevel === "HEAVY"
                         ? "border-rose-400/80 text-rose-300 hover:bg-rose-500/15"
                         : dribbleEval?.threatLevel === "GUARDED"
@@ -1643,7 +1643,7 @@ export default function MatchArena({
                     type="button"
                     disabled={isInputLocked}
                     onClick={() => executeShoot(null)}
-                    className={`px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
                       carrierPaInfo?.isNearPa
                         ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
                         : "border-manga-white/25 text-manga-white/65 hover:border-rose-400 hover:text-rose-300"

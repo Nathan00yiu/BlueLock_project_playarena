@@ -294,7 +294,7 @@ export default function TacticalPitch2D({
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-[16/9] md:aspect-[21/10] border border-manga-white/25 overflow-hidden select-none will-change-transform"
+      className="landscape-pitch relative w-full aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/10] min-h-[260px] sm:min-h-[340px] border border-manga-white/25 overflow-hidden select-none will-change-transform touch-manipulation"
       style={{
         background:
           "radial-gradient(ellipse 70% 80% at 50% 50%, #091d26 0%, #050a0f 65%, #040508 100%)",
@@ -472,16 +472,17 @@ export default function TacticalPitch2D({
         </div>
       )}
 
-      <div className="absolute top-2 left-3 right-3 z-10 flex items-center justify-between font-mono text-[9px] tracking-[0.2em] uppercase pointer-events-none">
-        <span className="inline-flex items-center gap-1.5 text-manga-white font-bold bg-sky-600/90 px-2.5 py-0.5 border border-cyan-300 shadow-[0_0_12px_rgba(0,209,255,0.4)]">
+      <div className="absolute top-1.5 sm:top-2 left-2 sm:left-3 right-2 sm:right-3 z-10 flex items-center justify-between gap-1 font-mono text-[7.5px] sm:text-[9px] tracking-[0.12em] sm:tracking-[0.2em] uppercase pointer-events-none">
+        <span className="inline-flex items-center gap-1 sm:gap-1.5 text-manga-white font-bold bg-sky-600/90 px-1.5 sm:px-2.5 py-0.5 border border-cyan-300 shadow-[0_0_12px_rgba(0,209,255,0.4)] shrink-0">
           <span
             aria-hidden="true"
-            className="inline-block w-2.5 h-2.5 rounded-full bg-ego-cyan border border-white shrink-0"
+            className="inline-block w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-ego-cyan border border-white shrink-0"
           />
-          YOUR XI (BLUE LOCK) &rarr;
+          <span className="hidden sm:inline">YOUR XI (BLUE LOCK)</span>
+          <span className="sm:hidden">YOU</span> &rarr;
         </span>
         <span
-          className={`px-2.5 py-0.5 font-bold border ${
+          className={`px-1.5 sm:px-2.5 py-0.5 font-bold border truncate max-w-[48%] sm:max-w-none ${
             passMode
               ? passUltActive
                 ? "bg-amber-400/25 border-amber-300 text-amber-200"
@@ -509,11 +510,11 @@ export default function TacticalPitch2D({
             ? `DEFENSE ${match.minute}' // RIVAL DRIBBLE`
             : `⚠️ DEFENSE ${match.minute}' // RIVAL SHOT`}
         </span>
-        <span className="inline-flex items-center gap-1.5 text-manga-white font-bold bg-rose-700/90 px-2.5 py-0.5 border border-rose-300 shadow-[0_0_12px_rgba(255,30,86,0.4)]">
-          &larr; {match.stage.name}
+        <span className="inline-flex items-center gap-1 sm:gap-1.5 text-manga-white font-bold bg-rose-700/90 px-1.5 sm:px-2.5 py-0.5 border border-rose-300 shadow-[0_0_12px_rgba(255,30,86,0.4)] shrink-0 max-w-[34%] sm:max-w-none">
+          &larr; <span className="truncate">{match.stage.name}</span>
           <span
             aria-hidden="true"
-            className="inline-block w-2.5 h-2.5 rotate-45 bg-rose-400 border border-white shrink-0"
+            className="inline-block w-2 h-2 sm:w-2.5 sm:h-2.5 rotate-45 bg-rose-400 border border-white shrink-0"
           />
         </span>
       </div>
@@ -653,7 +654,7 @@ export default function TacticalPitch2D({
 
             {/* HOME TOKEN: Glowing CYAN-BLUE Circle (distinct silhouette & color from red Rival shields!) */}
             <div
-              className={`relative w-10 h-10 md:w-11 md:h-11 rounded-full border-[3px] ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
+              className={`relative w-8 h-8 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-full border-2 sm:border-[3px] ring-1 sm:ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
                 isPassTarget
                   ? "shadow-[0_0_20px_rgba(52,211,153,0.95)]"
                   : isSelected
@@ -696,15 +697,15 @@ export default function TacticalPitch2D({
             </div>
 
             {/* Solid CYAN-BLUE Home Nameplate */}
-            <div className="mt-0.5 px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
+            <div className="mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
               <span
                 aria-hidden="true"
-                className="inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
+                className="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
               />
               <span className="font-black text-manga-white drop-shadow-sm">
                 {actor.card.shortName}
               </span>
-              <span className="px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
+              <span className="hidden sm:inline px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
                 {opt?.projectedPower}
               </span>
             </div>
@@ -763,7 +764,7 @@ export default function TacticalPitch2D({
 
             {/* RIVAL TOKEN: Crimson-Red Octagonal Shield (distinct angular shape vs Home circles!) */}
             <div
-              className="relative w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+              className="relative w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 flex items-center justify-center"
               style={{
                 filter: isIncomingThreat
                   ? "drop-shadow(0 0 12px rgba(255,30,86,0.95))"
@@ -803,7 +804,7 @@ export default function TacticalPitch2D({
 
             {/* Solid CRIMSON-RED Rival Nameplate */}
             <div
-              className={`mt-0.5 px-1.5 py-[1px] font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-[0_2px_8px_rgba(255,30,86,0.45)] ${
+              className={`mt-0.5 px-1 sm:px-1.5 py-[1px] font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(255,30,86,0.45)] ${
                 isIncomingThreat
                   ? "bg-rose-600 border border-rose-200 text-manga-white font-black"
                   : isRivalPassTarget
@@ -813,7 +814,7 @@ export default function TacticalPitch2D({
             >
               <span
                 aria-hidden="true"
-                className="inline-block w-1.5 h-1.5 rotate-45 bg-rose-200 shrink-0"
+                className="hidden sm:inline-block w-1.5 h-1.5 rotate-45 bg-rose-200 shrink-0"
               />
               <span>{actor.card.shortName}</span>
               {isIncomingThreat && (
