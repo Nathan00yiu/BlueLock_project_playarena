@@ -71,11 +71,20 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
   );
 
   const activeSlotDef = formation.slots[selectedSlot] ?? formation.slots[0];
-  const activeCardId = state.lineup[selectedSlot];
+  const selectedSubCardId =
+    selectedBenchIndex !== null ? state.bench[selectedBenchIndex] : undefined;
+  const inspectingSub = Boolean(selectedSubCardId && CARD_BY_ID[selectedSubCardId]);
+  const activeCardId = inspectingSub
+    ? selectedSubCardId!
+    : state.lineup[selectedSlot];
   const activeCard = CARD_BY_ID[activeCardId];
   const activeOwned = state.ownedCards[activeCardId];
   const activeComputed = activeCard
-    ? computeCardStats(activeCard, activeOwned, activeSlotDef.role)
+    ? computeCardStats(
+        activeCard,
+        activeOwned,
+        inspectingSub ? undefined : activeSlotDef.role
+      )
     : null;
 
   const draggedCard = dragPayload ? CARD_BY_ID[dragPayload.cardId] : null;
@@ -454,7 +463,8 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               if (!card) return null;
               const owned = state.ownedCards[cardId];
               const computed = computeCardStats(card, owned, slot.role);
-              const isSelected = selectedSlot === slot.slotIndex;
+              const isSelected =
+                selectedBenchIndex === null && selectedSlot === slot.slotIndex;
               const isDropHover = dragOverSlot === slot.slotIndex;
               const isDragOrigin =
                 dragPayload?.type === "SLOT" &&
@@ -502,16 +512,23 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                   }}
                   onDrop={(e) => handleDropOnPitchSlot(e, slot.slotIndex)}
                   onClick={() => {
-                    setSelectedBenchIndex(null);
-                    setSelectedSlot(slot.slotIndex);
-                    setPreviewCard(card);
+                    if (isSelected) {
+                      setPreviewCard(card);
+                    } else {
+                      setSelectedBenchIndex(null);
+                      setSelectedSlot(slot.slotIndex);
+                    }
                   }}
                   style={{
                     left: `${displayX}%`,
                     top: `${slot.y}%`,
                     transform: "translate(-50%, -50%)",
                   }}
-                  title={`Click to inspect ${card.name} (${slot.label}) · Drag to move/swap`}
+                  title={
+                    isSelected
+                      ? `Click again to inspect ${card.name} (${slot.label}) · Drag to move/swap`
+                      : `Click to select ${card.name} (${slot.label}) · Drag to move/swap`
+                  }
                   className={`absolute z-10 flex flex-col items-center group transition-all cursor-pointer active:cursor-grabbing ${
                     isDragOrigin ? "opacity-45 scale-95" : ""
                   } ${
@@ -671,7 +688,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-8">
               {Array.from({ length: MAX_BENCH_SIZE }).map((_, idx) => {
                 const subId = state.bench[idx];
                 const subCard = subId ? CARD_BY_ID[subId] : null;
@@ -712,27 +729,45 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                     onDrop={(e) => handleDropOnBackupSlot(e, idx)}
                     onClick={() => {
                       if (subCard) {
-                        setSelectedBenchIndex(idx);
-                        setPreviewCard(subCard);
+                        if (isSubSelected) {
+                          setPreviewCard(subCard);
+                        } else {
+                          setSelectedBenchIndex(idx);
+                        }
                       } else {
                         setSelectedBenchIndex((prev) => (prev === idx ? null : idx));
                       }
                     }}
                     title={
                       subCard
-                        ? `Click to inspect ${subCard.name} · Drag onto pitch to swap`
+                        ? isSubSelected
+                          ? `Click again to inspect ${subCard.name} · Drag onto pitch to swap`
+                          : `Click to select ${subCard.name} · Drag onto pitch to swap`
                         : `Click to assign Backup Sub #${idx + 1}`
                     }
-                    className={`relative overflow-hidden border-2 min-h-[154px] sm:min-h-[176px] flex flex-col justify-between cursor-pointer transition-all group ${
-                      isSubHover
-                        ? "border-ego-cyan bg-ego-cyan/15 scale-105 ring-2 ring-ego-cyan/70"
-                        : isSubSelected
-                        ? "border-amber-300 bg-amber-400/15 ring-2 ring-amber-300/60"
-                        : subCard
-                        ? `${subRarityBorder} bg-pitch/95 hover:scale-[1.03]`
-                        : "border-dashed border-amber-300/35 bg-pitch/85 hover:border-amber-300/80 hover:bg-amber-400/5"
-                    }`}
+                    className="relative cursor-pointer"
                   >
+                    {/* Flowing selection arrow pointing at the active backup sub slot */}
+                    {isSubSelected && !draggedCard && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-8 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+                      >
+                        <SelectionArrow size="sm" />
+                      </span>
+                    )}
+
+                    <div
+                      className={`relative overflow-hidden border-2 min-h-[154px] sm:min-h-[176px] flex flex-col justify-between transition-all group ${
+                        isSubHover
+                          ? "border-ego-cyan bg-ego-cyan/15 scale-105 ring-2 ring-ego-cyan/70"
+                          : isSubSelected
+                          ? "border-amber-300 bg-amber-400/15 ring-2 ring-amber-300/60"
+                          : subCard
+                          ? `${subRarityBorder} bg-pitch/95 hover:scale-[1.03]`
+                          : "border-dashed border-amber-300/35 bg-pitch/85 hover:border-amber-300/80 hover:bg-amber-400/5"
+                      }`}
+                    >
                     {subCard && subStats ? (
                       <>
                         {/* Rarity glow backdrop */}
@@ -794,7 +829,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                             {subCard.shortName}
                           </span>
                           <span className="block font-mono text-[8.5px] text-ego-cyan/85 uppercase tracking-wider mt-0.5">
-                            CLICK TO INSPECT
+                            {isSubSelected ? "CLICK AGAIN TO INSPECT" : "CLICK TO SELECT"}
                           </span>
                         </div>
                       </>
@@ -811,6 +846,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                         </span>
                       </div>
                     )}
+                    </div>
                   </div>
                 );
               })}
@@ -826,13 +862,15 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               <FifaCard
                 card={activeCard}
                 owned={activeOwned}
-                assignedRole={activeSlotDef.role}
+                assignedRole={inspectingSub ? undefined : activeSlotDef.role}
                 size="md"
                 onClick={() => setPreviewCard(activeCard)}
               />
               <div className="flex-1 space-y-2 font-mono text-xs">
                 <div className="text-[10px] text-ego-cyan tracking-[0.2em] uppercase">
-                  SLOT #{activeSlotDef.slotIndex + 1} // {activeSlotDef.label} ({activeSlotDef.role})
+                  {inspectingSub && selectedBenchIndex !== null
+                    ? `BACKUP SUB #${selectedBenchIndex + 1} // HALFTIME SUBSTITUTE`
+                    : `SLOT #${activeSlotDef.slotIndex + 1} // ${activeSlotDef.label} (${activeSlotDef.role})`}
                 </div>
                 <div className="font-impact text-3xl font-black uppercase leading-none">
                   {activeCard.name}
@@ -1066,11 +1104,10 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                           : undefined
                       }
                       onClick={() => {
-                        if (isLocked) {
+                        if (isLocked || isCurrent) {
                           setPreviewCard(card);
                         } else if (selectedBenchIndex !== null) {
                           assignBench(selectedBenchIndex, card.id);
-                          setSelectedBenchIndex(null);
                           arenaAudio.playKick();
                         } else {
                           assignSlot(selectedSlot, card.id);

@@ -1,6 +1,7 @@
 import {
   CARD_BY_ID,
   RARITY_META,
+  RARITY_ORDER,
   type CharacterCard,
   type FifaBaseStats,
   type Position,
@@ -213,66 +214,228 @@ export function computeTeamSummary(
   };
 }
 
+function getBestUniqueOwnedCards(
+  ownedCards: Record<string, OwnedCardState>
+): CharacterCard[] {
+  const bestByChar = new Map<string, CharacterCard>();
+  for (const id of Object.keys(ownedCards)) {
+    const card = CARD_BY_ID[id];
+    if (!card) continue;
+    const prev = bestByChar.get(card.characterKey);
+    if (!prev) {
+      bestByChar.set(card.characterKey, card);
+      continue;
+    }
+    const sNew = computeCardStats(card, ownedCards[card.id]);
+    const sPrev = computeCardStats(prev, ownedCards[prev.id]);
+    const newTotal = sNew.attackUltPower + sNew.defenseUltPower;
+    const prevTotal = sPrev.attackUltPower + sPrev.defenseUltPower;
+    const isBetter =
+      sNew.ovr !== sPrev.ovr
+        ? sNew.ovr > sPrev.ovr
+        : newTotal !== prevTotal
+        ? newTotal > prevTotal
+        : RARITY_ORDER.indexOf(card.rarity) < RARITY_ORDER.indexOf(prev.rarity);
+    if (isBetter) {
+      bestByChar.set(card.characterKey, card);
+    }
+  }
+  return Array.from(bestByChar.values());
+}
+
+function getSlotFitScore(
+  card: CharacterCard,
+  owned: OwnedCardState | undefined,
+  role: Position
+): number {
+  const computed = computeCardStats(card, owned, role);
+  const primaryPower =
+    role === "DF" || role === "GK"
+      ? computed.defenseUltPower
+      : role === "FW"
+      ? computed.attackUltPower
+      : (computed.attackUltPower + computed.defenseUltPower) * 0.55;
+  const affinityTiebreak =
+    computed.affinity === "BEST" ? 20 : computed.affinity === "SECONDARY" ? 8 : -15;
+  return primaryPower + affinityTiebreak;
+}
+
 /**
  * Automatically builds the highest-value legal 11-player lineup for a given formation:
  * - Enforces at most 1 variant per characterKey on the pitch.
- * - Strongly prioritizes Best Position (+20%) and Secondary Position (+5%) matches.
+ * - Keeps the best owned true GK in goal whenever any GK is owned.
+ * - Puts the highest-OVR owned players onto the Starting XI first (so stronger cards are never
+ *   left on the subs bench behind weaker starters), then assigns them to their optimal formation
+ *   positions using exact dynamic programming over DF / MF / FW slots.
  */
 export function buildAutoBestLineup(
   ownedCards: Record<string, OwnedCardState>,
   formationId: FormationId
 ): string[] {
   const formation = FORMATIONS[formationId];
-  const ownedList = Object.keys(ownedCards)
-    .map((id) => CARD_BY_ID[id])
-    .filter((c): c is CharacterCard => Boolean(c));
+  const uniqueCards = getBestUniqueOwnedCards(ownedCards);
 
-  const assigned: (string | null)[] = Array(11).fill(null);
-  const usedCharacters = new Set<string>();
+  const gkSlot = formation.slots.find((s) => s.role === "GK");
+  const outfieldSlots = formation.slots.filter((s) => s.role !== "GK");
 
-  // Fill order: GK first, then DF, then MF, then FW so specialized positions get their stars
-  const rolePriority: Record<Position, number> = { GK: 0, DF: 1, MF: 2, FW: 3 };
-  const orderedSlots = [...formation.slots].sort(
-    (a, b) => rolePriority[a.role] - rolePriority[b.role]
-  );
+  // 1. Specialist GK slot: strictly prioritize true Goalkeepers whenever any GK is owned
+  const trueGks = uniqueCards.filter((c) => c.bestPosition === "GK");
+  const gkPool = [...(trueGks.length > 0 ? trueGks : uniqueCards)].sort((a, b) => {
+    const sa = computeCardStats(a, ownedCards[a.id], "GK");
+    const sb = computeCardStats(b, ownedCards[b.id], "GK");
+    if (sb.defenseUltPower !== sa.defenseUltPower) {
+      return sb.defenseUltPower - sa.defenseUltPower;
+    }
+    if (sb.ovr !== sa.ovr) return sb.ovr - sa.ovr;
+    return RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
+  });
+  const chosenGk = gkPool[0];
 
-  for (const slot of orderedSlots) {
-    let bestCard: CharacterCard | null = null;
-    let bestScore = -1;
+  // 2. Remaining unique characters sorted deterministically by OVR & total combat power
+  const pool = uniqueCards
+    .filter((c) => !chosenGk || c.characterKey !== chosenGk.characterKey)
+    .sort((a, b) => {
+      const sa = computeCardStats(a, ownedCards[a.id]);
+      const sb = computeCardStats(b, ownedCards[b.id]);
+      if (sb.ovr !== sa.ovr) return sb.ovr - sa.ovr;
+      const powerDiff =
+        sb.attackUltPower + sb.defenseUltPower - (sa.attackUltPower + sa.defenseUltPower);
+      if (powerDiff !== 0) return powerDiff;
+      const rDiff = RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
+      if (rDiff !== 0) return rDiff;
+      return a.id.localeCompare(b.id);
+    });
 
-    // For the GK slot, strictly prioritize true Goalkeepers whenever any GK is owned
-    const hasAvailableGk =
-      slot.role === "GK" &&
-      ownedList.some(
-        (c) => !usedCharacters.has(c.characterKey) && c.bestPosition === "GK"
-      );
+  const dfSlots = outfieldSlots.filter((s) => s.role === "DF");
+  const mfSlots = outfieldSlots.filter((s) => s.role === "MF");
+  const fwSlots = outfieldSlots.filter((s) => s.role === "FW");
+  const n = pool.length;
+  const nDF = dfSlots.length;
+  const nMF = mfSlots.length;
+  const nFW = fwSlots.length;
 
-    for (const card of ownedList) {
-      if (usedCharacters.has(card.characterKey)) continue;
-      if (hasAvailableGk && card.bestPosition !== "GK") continue;
-      const computed = computeCardStats(card, ownedCards[card.id], slot.role);
-      const primaryPower =
-        slot.role === "DF" || slot.role === "GK"
-          ? computed.defenseUltPower
-          : slot.role === "FW"
-          ? computed.attackUltPower
-          : (computed.attackUltPower + computed.defenseUltPower) * 0.55;
+  // Lexicographic weight: OVR dominates so the strongest players ALWAYS start on the team first,
+  // while slot fit score breaks OVR ties and places every starter in their optimal role.
+  const OVR_PRIORITY_WEIGHT = 100000;
+  const scoresDF = new Float64Array(n);
+  const scoresMF = new Float64Array(n);
+  const scoresFW = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const card = pool[i];
+    const owned = ownedCards[card.id];
+    const base = computeCardStats(card, owned).ovr * OVR_PRIORITY_WEIGHT;
+    scoresDF[i] = base + getSlotFitScore(card, owned, "DF");
+    scoresMF[i] = base + getSlotFitScore(card, owned, "MF");
+    scoresFW[i] = base + getSlotFitScore(card, owned, "FW");
+  }
 
-      // Slight extra weight for true best-position match so Aiku lands at DF, Sae at MF, Isagi at FW
-      const affinityTiebreak =
-        computed.affinity === "BEST" ? 28 : computed.affinity === "SECONDARY" ? 8 : -20;
+  const strideF = nFW + 1;
+  const strideM = (nMF + 1) * strideF;
+  const strideD = (nDF + 1) * strideM;
+  const totalStates = (n + 1) * strideD;
+  const dp = new Float64Array(totalStates).fill(-1e18);
+  // 0 = skip, 1 = DF, 2 = MF, 3 = FW
+  const choice = new Uint8Array(totalStates);
 
-      const score = primaryPower + affinityTiebreak;
-      if (score > bestScore) {
-        bestScore = score;
-        bestCard = card;
+  const maxPick = Math.min(n, nDF + nMF + nFW);
+  for (let d = 0; d <= nDF; d++) {
+    for (let m = 0; m <= nMF; m++) {
+      for (let f = 0; f <= nFW; f++) {
+        if (d + m + f === maxPick) {
+          dp[n * strideD + d * strideM + m * strideF + f] = 0;
+        }
       }
     }
+  }
 
-    if (bestCard) {
-      assigned[slot.slotIndex] = bestCard.id;
-      usedCharacters.add(bestCard.characterKey);
+  for (let i = n - 1; i >= 0; i--) {
+    const iOff = i * strideD;
+    const nextOff = (i + 1) * strideD;
+    for (let d = 0; d <= nDF; d++) {
+      const dOff = d * strideM;
+      for (let m = 0; m <= nMF; m++) {
+        const mOff = m * strideF;
+        for (let f = 0; f <= nFW; f++) {
+          const idx = iOff + dOff + mOff + f;
+          let best = dp[nextOff + dOff + mOff + f];
+          let bestAct = 0;
+
+          if (d < nDF) {
+            const val = scoresDF[i] + dp[nextOff + (d + 1) * strideM + mOff + f];
+            if (val > best) {
+              best = val;
+              bestAct = 1;
+            }
+          }
+          if (m < nMF) {
+            const val = scoresMF[i] + dp[nextOff + dOff + (m + 1) * strideF + f];
+            if (val > best) {
+              best = val;
+              bestAct = 2;
+            }
+          }
+          if (f < nFW) {
+            const val = scoresFW[i] + dp[nextOff + dOff + mOff + (f + 1)];
+            if (val > best) {
+              best = val;
+              bestAct = 3;
+            }
+          }
+
+          dp[idx] = best;
+          choice[idx] = bestAct;
+        }
+      }
     }
+  }
+
+  const roleBuckets: Record<"DF" | "MF" | "FW", CharacterCard[]> = {
+    DF: [],
+    MF: [],
+    FW: [],
+  };
+  let d = 0;
+  let m = 0;
+  let f = 0;
+  for (let i = 0; i < n; i++) {
+    const act = choice[i * strideD + d * strideM + m * strideF + f];
+    if (act === 1) {
+      roleBuckets.DF.push(pool[i]);
+      d += 1;
+    } else if (act === 2) {
+      roleBuckets.MF.push(pool[i]);
+      m += 1;
+    } else if (act === 3) {
+      roleBuckets.FW.push(pool[i]);
+      f += 1;
+    }
+  }
+
+  const assigned: (string | null)[] = Array(11).fill(null);
+  if (gkSlot && chosenGk) {
+    assigned[gkSlot.slotIndex] = chosenGk.id;
+  }
+
+  const roleAssignments: Array<["DF" | "MF" | "FW", typeof dfSlots]> = [
+    ["DF", dfSlots],
+    ["MF", mfSlots],
+    ["FW", fwSlots],
+  ];
+  for (const [role, roleSlots] of roleAssignments) {
+    const sortedCards = roleBuckets[role].sort(
+      (a, b) =>
+        getSlotFitScore(b, ownedCards[b.id], role) -
+        getSlotFitScore(a, ownedCards[a.id], role)
+    );
+    const orderedSlots = [...roleSlots].sort(
+      (a, b) => Math.abs(a.y - 50) - Math.abs(b.y - 50)
+    );
+    orderedSlots.forEach((slot, idx) => {
+      const card = sortedCards[idx];
+      if (card) {
+        assigned[slot.slotIndex] = card.id;
+      }
+    });
   }
 
   return assigned.map((id) => id ?? "facility_dfc_n");
@@ -292,22 +455,19 @@ export function buildAutoBench(
     if (c) usedChars.add(c.characterKey);
   }
 
-  const candidates = Object.keys(ownedCards)
-    .map((id) => CARD_BY_ID[id])
-    .filter((c): c is CharacterCard => Boolean(c) && !usedChars.has(c.characterKey))
+  const candidates = getBestUniqueOwnedCards(ownedCards)
+    .filter((c) => !usedChars.has(c.characterKey))
     .sort((a, b) => {
       const sa = computeCardStats(a, ownedCards[a.id]);
       const sb = computeCardStats(b, ownedCards[b.id]);
       if (sb.ovr !== sa.ovr) return sb.ovr - sa.ovr;
-      return sb.attackUltPower + sb.defenseUltPower - (sa.attackUltPower + sa.defenseUltPower);
+      const powerDiff =
+        sb.attackUltPower + sb.defenseUltPower - (sa.attackUltPower + sa.defenseUltPower);
+      if (powerDiff !== 0) return powerDiff;
+      const rDiff = RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
+      if (rDiff !== 0) return rDiff;
+      return a.id.localeCompare(b.id);
     });
 
-  const picked: string[] = [];
-  for (const card of candidates) {
-    if (picked.length >= count) break;
-    if (usedChars.has(card.characterKey)) continue;
-    picked.push(card.id);
-    usedChars.add(card.characterKey);
-  }
-  return picked;
+  return candidates.slice(0, count).map((c) => c.id);
 }

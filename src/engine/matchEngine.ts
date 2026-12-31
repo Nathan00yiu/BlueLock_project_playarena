@@ -98,7 +98,9 @@ export interface IncomingThreat {
   threatAttackPower: number;
   /** Number of rival attackers involved in this PC attack (1..3) */
   comboCount: number;
-  /** Match minutes consumed by this rival action: 5' pass/dribble/1-man, 8'/11' combo */
+  /** True when Rival activates Flow (awayFlowGauge >= 100) on this attack */
+  usedFlow?: boolean;
+  /** Match minutes consumed by this rival action: 3' pass/dribble/normal shot, 8' shoot ult */
   timeCost: number;
 }
 
@@ -300,18 +302,29 @@ export interface MatchState {
   homeScore: number;
   awayScore: number;
   flowGauge: number;
+  /** Symmetric Rival Flow gauge (0..100, triggers ×1.32 Flow identically to Home) */
+  awayFlowGauge: number;
   counterBonusPct: number;
+  /** Symmetric Rival counter-attack bonus after a clean defensive stop */
+  awayCounterBonusPct: number;
   dribbleBonusPct: number;
   ballCarrierSlot: number;
   /** Current Rival ball carrier slot (starts at center on kickoff and passes/dribbles into Home's PA!) */
   awayBallCarrierSlot: number;
-  /** Rival build-up boost accumulated from successful passes/dribbles toward Home's PA */
+  /** Rival build-up boost accumulated from successful passes/dribbles toward Home's PA (max MAX_DRIBBLE_BONUS) */
   awayBuildUpBonusPct: number;
+  /** Symmetric Rival active sequential Ult chain (1..3 Ults, +26% / +56% bonus & Synergy!) */
+  awayActiveChain: AttackChainState | null;
   /**
    * Home slot indices that already used NORMAL defense (non-Ult) during this Rival attack.
    * They cannot defend again until the Rival scores or gets blocked/intercepted!
    */
   exhaustedDefendersThisPossession: number[];
+  /**
+   * Away slot indices that already used NORMAL defense (non-Ult) during this Home attack.
+   * Mirrors `exhaustedDefendersThisPossession` identically!
+   */
+  awayExhaustedDefendersThisPossession: number[];
   lastPanels: Record<string, string>;
   incomingThreat: IncomingThreat | null;
   goalEvents: GoalEvent[];
@@ -382,6 +395,8 @@ export const OUTSIDE_PA_SHOT_MULT = 0.8;
 export const ONLY_GK_IN_PA_GOAL_BONUS = 0.16;
 /** Extra goal probability bonus when firing a Shooting Ult from INSIDE the Penalty Area. */
 export const INSIDE_PA_SHOOT_ULT_GOAL_BONUS = 0.16;
+/** Symmetric GK in-match defense balance scale (offsets 2.5x GK squad affinity to 1.55x equally for BOTH Home & Away GKs). */
+export const GK_DEFENSE_BALANCE_MULT = 0.62;
 /** If attackPower <= defensePower * 0.78 on a blocked shot, it is a PERFECT BLOCK (ball goes cleanly to GK); otherwise a deflected rebound bounces randomly to any nearby player! */
 export const PERFECT_BLOCK_ATTACK_RATIO = 0.78;
 /** GK distribution passing accuracy boost. */
@@ -431,22 +446,24 @@ export function isOnlyGkInPa(
 
 /**
  * Computes shooting success probability inside/near the Penalty Area.
- * When only the GK is defending in the PA (no outfield defenders inside PA), shooting success rate increases significantly.
+ * Identical formula for BOTH Home (User) and Away (Computer AI)!
+ * When only the GK is defending in the PA (no outfield defenders inside PA), or when unleashing
+ * a Shooting Ult from INSIDE the PA, shooting success rate increases identically for both sides.
  */
 export function computePaShotGoalChance(
   attackPower: number,
   defensePower: number,
   onlyGkInPa: boolean,
-  isHomeAttack = true,
+  _isHomeAttack = true,
   isInsidePaShootUlt = false
 ): number {
-  const baseEdge = isHomeAttack ? 1.12 : 1.04;
-  const baseMin = isHomeAttack ? 0.22 : 0.2;
-  const baseMax = isHomeAttack ? 0.9 : 0.88;
+  const baseEdge = 1.12;
+  const baseMin = 0.22;
+  const baseMax = 0.9;
   const edge =
     baseEdge *
     (onlyGkInPa ? 1.25 : 1.0) *
-    (isInsidePaShootUlt ? (isHomeAttack ? 1.24 : 1.12) : 1.0);
+    (isInsidePaShootUlt ? 1.24 : 1.0);
   const baseChance = computeSoftClashWinChance(
     attackPower,
     defensePower,
@@ -458,16 +475,172 @@ export function computePaShotGoalChance(
   if (onlyGkInPa) bonus += ONLY_GK_IN_PA_GOAL_BONUS;
   if (isInsidePaShootUlt) {
     const heavilyOutmatched = attackPower <= defensePower * 0.5;
-    bonus += heavilyOutmatched
-      ? 0.06
-      : isHomeAttack
-      ? INSIDE_PA_SHOOT_ULT_GOAL_BONUS
-      : INSIDE_PA_SHOOT_ULT_GOAL_BONUS * 0.5;
+    bonus += heavilyOutmatched ? 0.06 : INSIDE_PA_SHOOT_ULT_GOAL_BONUS;
   }
   if (bonus === 0) return baseChance;
   const maxCap = isInsidePaShootUlt ? 0.97 : 0.96;
-  const minFloor = isInsidePaShootUlt && isHomeAttack ? 0.34 : 0.36;
-  return clamp(baseChance + bonus, onlyGkInPa ? 0.36 : minFloor, maxCap);
+  const minFloor = onlyGkInPa ? 0.36 : 0.34;
+  return clamp(baseChance + bonus, minFloor, maxCap);
+}
+
+/**
+ * Shared pass completion probability calculator used identically by BOTH Home (User) and Away (Computer AI).
+ */
+export function computePassCompletionRates(params: {
+  carrierPassSkill: number;
+  passDistance: number;
+  isGkCarrier: boolean;
+  targetRole: Position;
+  targetPitchX: number;
+  targetPaInfo: PaShotInfo;
+  defenseThreat: number;
+  attackingSide: "HOME" | "AWAY";
+}): {
+  distancePenaltyPct: number;
+  distanceLabel: "SHORT" | "MID" | "LONG";
+  normalSuccessPct: number;
+  ultSuccessPct: number;
+} {
+  const {
+    carrierPassSkill,
+    passDistance,
+    isGkCarrier,
+    targetRole,
+    targetPitchX,
+    targetPaInfo,
+    defenseThreat,
+    attackingSide,
+  } = params;
+  const isLongPass = passDistance > 42;
+  const paTightPenalty = targetPaInfo.zone === "INSIDE_PA" ? 5 : 0;
+  const distancePenaltyPct = computePassDistancePenalty(
+    passDistance,
+    isGkCarrier,
+    paTightPenalty
+  );
+  const distanceLabel: "SHORT" | "MID" | "LONG" =
+    passDistance <= 22 ? "SHORT" : passDistance <= 42 ? "MID" : "LONG";
+
+  const baseOpenPct = clamp(
+    Math.round(
+      86 + (carrierPassSkill - 70) * 0.25 + (isGkCarrier ? GK_PASS_SUCCESS_BONUS : 0)
+    ),
+    isGkCarrier ? 88 : 76,
+    isGkCarrier ? 98 : 96
+  );
+  const rawThreatRatio =
+    defenseThreat / Math.max(55, carrierPassSkill * 1.25);
+  const rawDefenderDrop = Math.min(
+    28,
+    Math.round(Math.pow(Math.max(0, rawThreatRatio), 0.72) * 24)
+  );
+  const defenderDropPct =
+    isGkCarrier && !isLongPass
+      ? Math.round(rawDefenderDrop * 0.65)
+      : rawDefenderDrop;
+
+  const isInMidfieldZone =
+    attackingSide === "HOME" ? targetPitchX <= 72 : targetPitchX >= 28;
+  const isMidfieldPass =
+    !isLongPass &&
+    (targetRole === "MF" || (!targetPaInfo.isNearPa && isInMidfieldZone));
+  const isGkSafeOutlet =
+    isGkCarrier && passDistance <= 44 && (targetRole === "DF" || targetRole === "MF");
+  const normalFloor = isGkSafeOutlet
+    ? 76
+    : isLongPass
+    ? 14
+    : isMidfieldPass
+    ? 50
+    : 28;
+  const ultFloor = isGkSafeOutlet
+    ? 86
+    : isLongPass
+    ? 34
+    : isMidfieldPass
+    ? 72
+    : 50;
+
+  const normalSuccessPct = clamp(
+    baseOpenPct - distancePenaltyPct - defenderDropPct,
+    normalFloor,
+    isGkCarrier ? 98 : 96
+  );
+  const ultDistMult = isLongPass ? 0.62 : 0.42;
+  const ultSuccessPct = clamp(
+    Math.round(
+      baseOpenPct +
+        12 -
+        distancePenaltyPct * ultDistMult -
+        defenderDropPct * 0.48
+    ),
+    ultFloor,
+    99
+  );
+
+  return {
+    distancePenaltyPct,
+    distanceLabel,
+    normalSuccessPct,
+    ultSuccessPct,
+  };
+}
+
+/** Symmetric GK defense balance factor (applied equally to BOTH Home and Away GKs). */
+export function getGkDefenseBalanceMult(actor: Pick<MatchActor, "card">): number {
+  return actor.card.bestPosition === "GK" ? GK_DEFENSE_BALANCE_MULT : 1.0;
+}
+
+/** Shared single-defender power formula used identically by BOTH Home and Away defense. */
+export function computeSingleDefenderPower(
+  actor: MatchActor,
+  firedUlt: CharacterUlt | null,
+  proxMult: number
+): number {
+  const gkBal = getGkDefenseBalanceMult(actor);
+  if (firedUlt) {
+    return Math.round(computeUltActionPower(actor, firedUlt) * proxMult * gkBal);
+  }
+  const baseDef =
+    actor.computed.baseDefensePower * actor.computed.affinityMultiplier;
+  return Math.round(baseDef * proxMult * NORMAL_LEAD_MULT * gkBal);
+}
+
+/** Shared shot base attack power (before RNG variance) used identically by BOTH Home and Away. */
+export function computeShotBaseAttackPower(
+  shooter: MatchActor,
+  chosenUlt: CharacterUlt | null,
+  chainActors: MatchActor[],
+  chainBonusPct: number,
+  buildUpBonusPct: number,
+  counterBonusPct: number,
+  flowUsed: boolean,
+  paInfo: PaShotInfo
+): {
+  power: number;
+  synergy: ComboSynergy | null;
+  strikerPaMult: number;
+} {
+  const allActorsInChain = [...chainActors, shooter];
+  const synergy = findComboSynergy(
+    allActorsInChain.map((a) => a.card.characterKey)
+  );
+  const synergyBonus = synergy ? synergy.bonusPct : 0;
+  const baseShotPower = chosenUlt
+    ? computeUltActionPower(shooter, chosenUlt)
+    : Math.round(
+        shooter.computed.baseAttackPower *
+          shooter.computed.affinityMultiplier *
+          NORMAL_LEAD_MULT
+      );
+  const totalBonus =
+    1 + chainBonusPct + synergyBonus + buildUpBonusPct + counterBonusPct;
+  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+  const strikerPaMult = getStrikerPaShotMult(shooter, paInfo);
+  const power = Math.round(
+    baseShotPower * totalBonus * flowMult * paInfo.distanceMult * strikerPaMult
+  );
+  return { power, synergy, strikerPaMult };
 }
 
 export type PaShotBlockType = "PERFECT_BLOCK_TO_GK" | "DEFLECTED_REBOUND";
@@ -693,18 +866,19 @@ export interface HomeDefenderProximity {
 }
 
 /**
- * Evaluates how close each Home player is to the Rival ball carrier (and passing lane when Rival passes).
- * Nearby Home defenders actively press the ball with +20% / +10% bonus, while far-away players take -24%.
+ * Side-agnostic defender proximity evaluator used identically by BOTH Home Defense and Away Defense.
+ * Nearby defenders actively press the ball with +20% / +10% bonus, while far-away players take -24%.
  */
-export function evaluateHomeDefenderProximity(
-  homeActors: MatchActor[],
+export function evaluateDefenderProximity(
+  defendingActors: MatchActor[],
   ballX: number,
   ballY: number,
   intent: RivalIntent = "SHOOT",
   targetX?: number,
-  targetY?: number
+  targetY?: number,
+  defendingSide: "HOME" | "AWAY" = "HOME"
 ): Record<number, HomeDefenderProximity> {
-  const scored = homeActors.map((h) => {
+  const scored = defendingActors.map((h) => {
     const distToBall = Math.hypot(h.pitchX - ballX, h.pitchY - ballY);
     let effectiveDist = distToBall;
     if (intent === "PASS" && targetX !== undefined && targetY !== undefined) {
@@ -723,7 +897,10 @@ export function evaluateHomeDefenderProximity(
       effectiveDist = Math.min(effectiveDist, 14);
     }
     // GK shouldn't leave the box to press midfield passes/dribbles
-    const gkPenalty = intent !== "SHOOT" && h.role === "GK" && ballX > 22 ? 60 : 0;
+    const ballOutsideOwnBox =
+      defendingSide === "HOME" ? ballX > 22 : ballX < 78;
+    const gkPenalty =
+      intent !== "SHOOT" && h.role === "GK" && ballOutsideOwnBox ? 60 : 0;
     return {
       slotIndex: h.slotIndex,
       dist: Math.round(effectiveDist + gkPenalty),
@@ -757,6 +934,29 @@ export function evaluateHomeDefenderProximity(
   });
 
   return result;
+}
+
+/**
+ * Evaluates how close each Home player is to the Rival ball carrier (and passing lane when Rival passes).
+ * Delegates directly to the shared `evaluateDefenderProximity` used by both sides.
+ */
+export function evaluateHomeDefenderProximity(
+  homeActors: MatchActor[],
+  ballX: number,
+  ballY: number,
+  intent: RivalIntent = "SHOOT",
+  targetX?: number,
+  targetY?: number
+): Record<number, HomeDefenderProximity> {
+  return evaluateDefenderProximity(
+    homeActors,
+    ballX,
+    ballY,
+    intent,
+    targetX,
+    targetY,
+    "HOME"
+  );
 }
 
 export interface LooseBallRecipient {
@@ -874,7 +1074,13 @@ export function evaluatePassTarget(
   const target = state.homeActors[targetSlot];
   if (!carrier || !target || targetSlot === state.ballCarrierSlot) return null;
 
-  const defendersWithDist = state.awayActors
+  const awayExhaustedSet = new Set(state.awayExhaustedDefendersThisPossession ?? []);
+  const allAwayExhausted = awayExhaustedSet.size >= state.awayActors.length;
+  const activeAwayActors = state.awayActors.filter(
+    (d) => allAwayExhausted || !awayExhaustedSet.has(d.slotIndex)
+  );
+
+  const defendersWithDist = activeAwayActors
     .filter((d) => d.role !== "GK" || target.pitchX >= 86)
     .map((d) => {
       const distToReceiver = Math.hypot(
@@ -953,76 +1159,23 @@ export function evaluatePassTarget(
     };
   }
 
-  // Progressive distance decay: short passes (<=20) have 0% penalty; far-away passes (>42) drop sharply!
-  // Goalkeepers distribute cleanly to nearby DF/MF outlets (<=44), while far-away bombs still take steep distance decay.
+  // Progressive distance decay & compressed defender drop via shared formula (identical for Home & Away!)
   const isGkCarrier = carrier.role === "GK";
-  const isLongPass = passDistance > 42;
-  const paTightPenalty = paInfo.zone === "INSIDE_PA" ? 5 : 0;
-  const distancePenaltyPct = computePassDistancePenalty(
+  const {
+    distancePenaltyPct,
+    distanceLabel,
+    normalSuccessPct,
+    ultSuccessPct,
+  } = computePassCompletionRates({
+    carrierPassSkill,
     passDistance,
     isGkCarrier,
-    paTightPenalty
-  );
-  const distanceLabel: "SHORT" | "MID" | "LONG" =
-    passDistance <= 22 ? "SHORT" : passDistance <= 42 ? "MID" : "LONG";
-
-  // Compressed stat-gap defender drop: high-DEF markers still matter, but huge stat gaps won't crush short/mid passes!
-  const baseOpenPct = clamp(
-    Math.round(
-      86 + (carrierPassSkill - 70) * 0.25 + (isGkCarrier ? GK_PASS_SUCCESS_BONUS : 0)
-    ),
-    isGkCarrier ? 88 : 76,
-    isGkCarrier ? 98 : 96
-  );
-  const rawThreatRatio =
-    defenseThreat / Math.max(55, carrierPassSkill * 1.25);
-  const rawDefenderDrop = Math.min(
-    28,
-    Math.round(Math.pow(Math.max(0, rawThreatRatio), 0.72) * 24)
-  );
-  const defenderDropPct = isGkCarrier && !isLongPass
-    ? Math.round(rawDefenderDrop * 0.65)
-    : rawDefenderDrop;
-
-  // Short/midfield passes keep a >= 50% floor (GK safe DF/MF outlets >= 76%),
-  // while far-away LONG passes (>42) drop cleanly down to 14% (34% for Pass Ult)!
-  const isMidfieldPass =
-    !isLongPass &&
-    (target.role === "MF" || (!paInfo.isNearPa && target.pitchX <= 72));
-  const isGkSafeOutlet =
-    isGkCarrier && passDistance <= 44 && (target.role === "DF" || target.role === "MF");
-  const normalFloor = isGkSafeOutlet
-    ? 76
-    : isLongPass
-    ? 14
-    : isMidfieldPass
-    ? 50
-    : 28;
-  const ultFloor = isGkSafeOutlet
-    ? 86
-    : isLongPass
-    ? 34
-    : isMidfieldPass
-    ? 72
-    : 50;
-
-  const normalSuccessPct = clamp(
-    baseOpenPct - distancePenaltyPct - defenderDropPct,
-    normalFloor,
-    isGkCarrier ? 98 : 96
-  );
-
-  const ultDistMult = isLongPass ? 0.62 : 0.42;
-  const ultSuccessPct = clamp(
-    Math.round(
-      baseOpenPct +
-        12 -
-        distancePenaltyPct * ultDistMult -
-        defenderDropPct * 0.48
-    ),
-    ultFloor,
-    99
-  );
+    targetRole: target.role,
+    targetPitchX: target.pitchX,
+    targetPaInfo: paInfo,
+    defenseThreat,
+    attackingSide: "HOME",
+  });
 
   const threatLevel: "OPEN" | "GUARDED" | "HEAVY" =
     normalSuccessPct >= 74
@@ -1079,7 +1232,13 @@ export function evaluateDribbleThreat(
   const laneEndX = clamp(carrier.pitchX + 22, 24, 90);
   const laneEndY = carrier.pitchY;
 
-  const defendersWithThreat = state.awayActors
+  const awayExhaustedSet = new Set(state.awayExhaustedDefendersThisPossession ?? []);
+  const allAwayExhausted = awayExhaustedSet.size >= state.awayActors.length;
+  const activeAwayActors = state.awayActors.filter(
+    (d) => allAwayExhausted || !awayExhaustedSet.has(d.slotIndex)
+  );
+
+  const defendersWithThreat = activeAwayActors
     .filter((d) => d.role !== "GK")
     .map((d) => {
       const distToCarrier = Math.hypot(
@@ -1195,15 +1354,49 @@ export function getAllPassTargets(state: MatchState): PassTargetEvaluation[] {
 }
 
 /**
+ * Selects a pass target from score-ranked candidates using temperature-scaled softmax
+ * sampling among viable top options so midfielders distribute plays across ALL open
+ * attackers (LW / ST / RW / cutting MFs) instead of always passing to the exact same slot.
+ */
+function pickWeightedPassCandidate<T extends { score: number }>(
+  ranked: T[],
+  rng: () => number,
+  options: { maxScoreGap: number; temperature: number; maxPool?: number }
+): T | null {
+  if (ranked.length === 0) return null;
+  if (ranked.length === 1) return ranked[0];
+
+  const topScore = ranked[0].score;
+  const maxPool = options.maxPool ?? 4;
+  const pool = ranked
+    .filter((c) => topScore - c.score <= options.maxScoreGap)
+    .slice(0, maxPool);
+
+  if (pool.length <= 1) return ranked[0];
+
+  const weights = pool.map((c) =>
+    Math.exp((c.score - topScore) / Math.max(1, options.temperature))
+  );
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  let r = clamp(rng(), 0, 0.999999) * totalWeight;
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return pool[i];
+  }
+  return pool[0];
+}
+
+/**
  * Smart AUTO-PLAY pass target selector:
  * - When GK or DF has the ball, prioritizes high pass-success probability and progressive
  *   build-up into Midfielders (MF) instead of blindly bombing low-chance long balls to ST!
- * - When MF or FW has the ball, still requires high pass success rate while feeding open
- *   attackers near/inside the Penalty Area.
+ * - When MF or FW has the ball, uses softmax weighted selection among viable open attackers
+ *   so passes naturally spread across LW / ST / RW instead of repeating the same target.
  */
 export function chooseSmartAutoPassTarget(
   state: MatchState,
-  useUltRates = false
+  useUltRates = false,
+  rng: () => number = Math.random
 ): PassTargetEvaluation | null {
   const carrier = state.homeActors[state.ballCarrierSlot];
   if (!carrier) return null;
@@ -1211,12 +1404,18 @@ export function chooseSmartAutoPassTarget(
   const allTargets = getAllPassTargets(state);
   if (allTargets.length === 0) return null;
 
-  // Opening kickoff: ALWAYS tap back to your own Midfielder (100% guaranteed like real football!)
+  // Opening kickoff: ALWAYS tap back to one of your own Midfielders (weighted by PAS so play varies left/center/right!)
   if (state.isKickoffPass) {
     const kickoffMids = allTargets
       .filter((t) => t.targetActor.role === "MF")
-      .sort((a, b) => b.targetActor.computed.stats.pas - a.targetActor.computed.stats.pas);
-    if (kickoffMids[0]) return kickoffMids[0];
+      .map((t) => ({ evaluation: t, score: t.targetActor.computed.stats.pas }))
+      .sort((a, b) => b.score - a.score);
+    const pickedKickoff = pickWeightedPassCandidate(kickoffMids, rng, {
+      maxScoreGap: 25,
+      temperature: 14,
+      maxPool: 4,
+    });
+    if (pickedKickoff) return pickedKickoff.evaluation;
   }
 
   const isBackline = carrier.role === "GK" || carrier.role === "DF";
@@ -1232,6 +1431,10 @@ export function chooseSmartAutoPassTarget(
   const scored = pool.map((t) => {
     const pct = useUltRates ? t.ultSuccessPct : t.normalSuccessPct;
     const advanceX = clamp(t.targetActor.pitchX - carrier.pitchX, -15, 36);
+    const candHasShoot =
+      getAvailableUltsForActor(state, t.targetActor, ["SHOOT"]).length > 0;
+    const candHasBuildUlt =
+      getAvailableUltsForActor(state, t.targetActor, ["PASS", "DRIBBLE"]).length > 0;
 
     let score: number;
     if (isBackline) {
@@ -1257,20 +1460,23 @@ export function chooseSmartAutoPassTarget(
       score =
         pct * 2.5 +
         roleBonus +
-        advanceX * 0.35 -
+        advanceX * 0.35 +
+        (candHasBuildUlt ? 8 : 0) -
         distancePenalty +
         threatPenalty;
     } else {
-      // Midfield / Forward build-up: balance high completion chance with feeding PA threats
-      const safePaBonus = t.paInfo.isNearPa && pct >= 58 ? 32 : 0;
+      // Midfield / Forward build-up: identical weights to Computer AI `pickAwayThreat`!
+      const safePaBonus = t.paInfo.isNearPa && pct >= 58 ? 38 : 0;
       const lowChancePenalty = pct < 55 ? -55 : pct < 66 ? -18 : 0;
-      const distancePenalty = t.distanceLabel === "LONG" ? -20 : 0;
-      const threatPenalty = t.threatLevel === "HEAVY" ? -22 : 0;
+      const distancePenalty = t.distanceLabel === "LONG" ? -22 : 0;
+      const threatPenalty = t.threatLevel === "HEAVY" ? -16 : 0;
 
       score =
-        pct * 1.85 +
+        pct * 1.9 +
         safePaBonus +
         advanceX * 0.65 +
+        (candHasShoot && pct >= 58 ? 16 : 0) +
+        (candHasBuildUlt ? 10 : 0) +
         (t.targetActor.role === "FW" && pct >= 60 ? 12 : 0) +
         distancePenalty +
         lowChancePenalty +
@@ -1281,7 +1487,12 @@ export function chooseSmartAutoPassTarget(
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.evaluation ?? null;
+  const picked = pickWeightedPassCandidate(scored, rng, {
+    maxScoreGap: isBackline ? 20 : 42,
+    temperature: isBackline ? 14 : 22,
+    maxPool: isBackline ? 3 : 4,
+  });
+  return picked?.evaluation ?? scored[0]?.evaluation ?? null;
 }
 
 // ============================================================================
@@ -1586,19 +1797,28 @@ export function pickAwayThreat(
   round: number,
   rng: () => number = Math.random,
   exhaustedHomeDefenders: number[] = [],
-  isKickoffPass = false
+  isKickoffPass = false,
+  awayActiveChain: AttackChainState | null = null,
+  awayCounterBonusPct = 0,
+  awayFlowGauge = 0
 ): IncomingThreat {
   const carrier =
     awayActors[awayCarrierSlot] ??
     awayActors.find((a) => a.role === "MF") ??
     awayActors[9];
 
-  // Opening Kickoff: Rival passes cleanly back to their own Midfielder (100% guaranteed like real football!)
+  // Opening Kickoff: Rival passes cleanly back to one of their own Midfielders (weighted by PAS so play varies left/center/right!)
   if (isKickoffPass) {
+    const kickoffMidCandidates = awayActors
+      .filter((a) => a.slotIndex !== carrier.slotIndex && a.role === "MF")
+      .map((a) => ({ actor: a, score: a.computed.stats.pas }))
+      .sort((a, b) => b.score - a.score);
     const kickoffMid =
-      awayActors
-        .filter((a) => a.slotIndex !== carrier.slotIndex && a.role === "MF")
-        .sort((a, b) => b.computed.stats.pas - a.computed.stats.pas)[0] ??
+      pickWeightedPassCandidate(kickoffMidCandidates, rng, {
+        maxScoreGap: 25,
+        temperature: 14,
+        maxPool: 4,
+      })?.actor ??
       awayActors.find(
         (a) => a.slotIndex !== carrier.slotIndex && a.role === "DF"
       ) ??
@@ -1687,19 +1907,11 @@ export function pickAwayThreat(
     );
 
   // Evaluate forward Away teammates (for PASS / PASS ULT build-up or suppressing Edge-PA defense!)
-  // Mirrors Home pass-success math so Rival GK & DF build out through high-percentage Midfielders
-  // instead of constantly bombing low-chance long passes to ST and turning the ball over!
+  // Uses the EXACT same pass-completion math as Home (`computePassCompletionRates`)!
   const isRivalBackline = carrier.role === "GK" || carrier.role === "DF";
   const isRivalGk = carrier.role === "GK";
   const carrierPassSkill =
     carrier.computed.stats.pas * 0.7 + carrier.computed.stats.dri * 0.3;
-  const baseOpenPct = clamp(
-    Math.round(
-      80 + (carrierPassSkill - 70) * 0.35 + (isRivalGk ? GK_PASS_SUCCESS_BONUS : 0)
-    ),
-    isRivalGk ? 86 : 68,
-    isRivalGk ? 98 : 95
-  );
 
   const rawPassPool = awayActors.filter(
     (cand) =>
@@ -1713,13 +1925,10 @@ export function pickAwayThreat(
   const forwardCandidates = candidatePool
     .map((cand) => {
       const candPa = getAwayPaShotInfo(cand.pitchX, cand.pitchY);
-      const passDist = Math.hypot(
-        cand.pitchX - carrier.pitchX,
-        cand.pitchY - carrier.pitchY
+      const passDist = Math.round(
+        Math.hypot(cand.pitchX - carrier.pitchX, cand.pitchY - carrier.pitchY)
       );
-      const distancePenaltyPct = Math.round(Math.max(0, passDist - 18) * 0.72);
       const isLongPass = passDist > 42;
-      const isMidPass = passDist > 22 && passDist <= 42;
 
       const homeThreats = homePool
         .filter((h) => h.role !== "GK" || cand.pitchX <= 14)
@@ -1757,35 +1966,17 @@ export function pickAwayThreat(
           )
       );
 
-      const rawAwayRatio =
-        homePressure / Math.max(55, carrierPassSkill * 1.25);
-      const defenderDropPct = Math.min(
-        28,
-        Math.round(Math.pow(Math.max(0, rawAwayRatio), 0.72) * 24)
-      );
-      const awayDistPenalty = computePassDistancePenalty(
-        passDist,
-        isRivalGk,
-        candPa.zone === "INSIDE_PA" ? 5 : 0
-      );
-      const isRivalMidPass =
-        !isLongPass &&
-        (cand.role === "MF" || (!candPa.isNearPa && cand.pitchX >= 28));
-      const estNormalPct = clamp(
-        baseOpenPct - awayDistPenalty - defenderDropPct,
-        isLongPass ? 14 : isRivalMidPass ? 50 : 28,
-        isRivalGk ? 98 : 96
-      );
-      const estUltPct = clamp(
-        Math.round(
-          baseOpenPct +
-            12 -
-            awayDistPenalty * (isLongPass ? 0.62 : 0.42) -
-            defenderDropPct * 0.48
-        ),
-        isLongPass ? 34 : isRivalMidPass ? 72 : 50,
-        99
-      );
+      const { normalSuccessPct: estNormalPct, ultSuccessPct: estUltPct } =
+        computePassCompletionRates({
+          carrierPassSkill,
+          passDistance: passDist,
+          isGkCarrier: isRivalGk,
+          targetRole: cand.role,
+          targetPitchX: cand.pitchX,
+          targetPaInfo: candPa,
+          defenseThreat: homePressure,
+          attackingSide: "AWAY",
+        });
       const effectivePct = unusedPassUlt ? estUltPct : estNormalPct;
 
       const candHasShoot = cand.card.ults.some(
@@ -1823,14 +2014,14 @@ export function pickAwayThreat(
           roleBonus +
           advanceX * 0.35 +
           (candHasBuildUlt ? 8 : 0) -
-          distPen +
-          ((cand.slotIndex + round) % 3) * 2;
+          distPen;
       } else {
         // Rival MF / FW attack: thread high-percentage balls into open PA finishers!
         const safePaBonus = candPa.isNearPa && effectivePct >= 58 ? 38 : 0;
         const lowChancePen =
           effectivePct < 55 ? -55 : effectivePct < 66 ? -18 : 0;
         const distPen = isLongPass ? -22 : 0;
+        const threatPen = estNormalPct < 54 ? -16 : 0;
 
         score =
           effectivePct * 1.9 +
@@ -1841,44 +2032,49 @@ export function pickAwayThreat(
           (cand.role === "FW" && effectivePct >= 60 ? 12 : 0) +
           distPen +
           lowChancePen +
-          ((cand.slotIndex + round) % 3) * 3;
+          threatPen;
       }
 
       return { cand, candPa, homePressure, estNormalPct, effectivePct, score };
     })
     .sort((a, b) => b.score - a.score);
 
-  const bestPass = forwardCandidates[0] ?? null;
+  const bestPass =
+    pickWeightedPassCandidate(forwardCandidates, rng, {
+      maxScoreGap: isRivalBackline ? 20 : 42,
+      temperature: isRivalBackline ? 14 : 22,
+      maxPool: isRivalBackline ? 3 : 4,
+    }) ?? forwardCandidates[0] ?? null;
+
+  const awayExistingSteps = awayActiveChain?.steps ?? [];
+  const awayChainBonus = awayActiveChain?.chainBonusPct ?? 0;
+  const canChainMoreUlts = awayExistingSteps.length < MAX_CHAIN_ULTS;
 
   // Smart PC Suppression Check: Even at EDGE_PA (x 19..32), if facing strong Home defense and carrier has an unused
-  // DRIBBLE ULT (to break directly into INSIDE_PA!) or PASS ULT (to feed a striker inside PA), deploy it first to suppress defense!
+  // DRIBBLE ULT (to break directly into INSIDE_PA!) or PASS ULT (to feed a striker inside PA), deploy it first!
   const suppressWithEdgeBuildUlt =
+    canChainMoreUlts &&
     paInfo.zone === "EDGE_PA" &&
     heavyHomePress &&
     (Boolean(unusedDribbleUlt) || (Boolean(unusedPassUlt) && Boolean(bestPass)));
 
   // 1. INSIDE HOME PA (or EDGE_PA when ready to shoot) -> SHOOT!
+  // Uses the EXACT same shot power formula (`computeShotBaseAttackPower`), chain bonus, synergy, Flow, and clock cost as Home!
   if (paInfo.isNearPa && !suppressWithEdgeBuildUlt) {
-    const chosenUlt =
-      unusedShootUlt ?? unusedUlts.find((u) => u.category !== "DEFENSE") ?? null;
-    const roll = rng();
-    const comboCount = roll < 0.55 ? 1 : roll < 0.88 ? 2 : 3;
-    const timeCost = chosenUlt
-      ? getAttackTimeCost(comboCount)
-      : PASS_DRIBBLE_MINUTES;
-    const supportMult = comboCount === 1 ? 1.0 : comboCount === 2 ? 1.07 : 1.14;
+    const chosenUlt = canChainMoreUlts ? unusedShootUlt : null;
+    const awayFlowUsed = awayFlowGauge >= 100;
+    const comboCount = Math.max(1, awayExistingSteps.length + (chosenUlt ? 1 : 0));
+    const timeCost = chosenUlt ? ULT_BASE_MINUTES : PASS_DRIBBLE_MINUTES;
 
-    const baseShotPower = chosenUlt
-      ? computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct)
-      : Math.round(
-          carrier.computed.baseAttackPower *
-            carrier.computed.affinityMultiplier *
-            NORMAL_LEAD_MULT *
-            (1 + awayBuildUpBonusPct)
-        );
-    const strikerPaMult = getStrikerPaShotMult(carrier, paInfo);
-    const threatAttackPower = Math.round(
-      baseShotPower * supportMult * paInfo.distanceMult * strikerPaMult
+    const { power: threatAttackPower } = computeShotBaseAttackPower(
+      carrier,
+      chosenUlt,
+      awayExistingSteps.map((s) => s.actor),
+      awayChainBonus,
+      awayBuildUpBonusPct,
+      awayCounterBonusPct,
+      awayFlowUsed,
+      paInfo
     );
 
     const prox = evaluateHomeDefenderProximity(
@@ -1908,7 +2104,7 @@ export function pickAwayThreat(
       suppressesDefense: false,
       ultName: chosenUlt
         ? comboCount > 1
-          ? `${chosenUlt.name} (${comboCount}-MAN)`
+          ? `${comboCount}× CHAIN: ${chosenUlt.name}`
           : chosenUlt.name
         : "Rival PA Shot",
       ultId: chosenUlt?.id ?? null,
@@ -1916,6 +2112,7 @@ export function pickAwayThreat(
       ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
       threatAttackPower,
       comboCount,
+      usedFlow: awayFlowUsed,
       timeCost,
     };
   }
@@ -1928,47 +2125,35 @@ export function pickAwayThreat(
     (!bestPass ||
       bestPass.effectivePct < (carrier.role === "DF" ? 36 : 48) ||
       (carrier.role !== "DF" &&
-        ((Boolean(unusedDribbleUlt) && (!unusedPassUlt || (heavyHomePress && rng() < 0.6))) ||
+        ((Boolean(unusedDribbleUlt) && canChainMoreUlts && (!unusedPassUlt || (heavyHomePress && rng() < 0.6))) ||
           (!unusedPassUlt &&
             carrier.computed.stats.dri >= carrier.computed.stats.pas + 8 &&
             rng() < 0.45))));
 
   if (!preferDribble && bestPass) {
     const target = bestPass.cand;
-    const rivalPassDist = Math.hypot(
-      target.pitchX - carrier.pitchX,
-      target.pitchY - carrier.pitchY
-    );
-    // Longer / far-away rival passes are significantly riskier & easier for nearby Home defenders to intercept!
-    const longPassFactor =
-      1 -
-      clamp(
-        Math.max(0, rivalPassDist - 22) * 0.0085 +
-          Math.max(0, rivalPassDist - 42) * 0.0075,
-        0,
-        0.44
-      );
     // Smart AI: fires PASS ULT to suppress tight Home defense or thread into Home's PA!
     const usePassUlt =
+      canChainMoreUlts &&
       Boolean(unusedPassUlt) &&
       (heavyHomePress || bestPass.candPa.isNearPa || bestPass.homePressure > 45 || rng() < 0.65);
     const chosenUlt = usePassUlt ? unusedPassUlt : null;
-    const suppressBoost = chosenUlt ? 1.14 : 1.0;
-    const gkDistBoost = carrier.role === "GK" ? 1.24 : 1.0;
+    const awayFlowUsed = Boolean(chosenUlt && awayFlowGauge >= 100);
+    const awayFlowMult = awayFlowUsed ? FLOW_MULTIPLIER : 1.0;
+
+    // Identical pass power formula to Home `resolveTacticalPass`!
     const threatAttackPower = chosenUlt
       ? Math.round(
-          computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct) *
-            suppressBoost *
-            (0.9 + longPassFactor * 0.1) *
-            gkDistBoost
+          computeUltActionPower(
+            carrier,
+            chosenUlt,
+            awayChainBonus + awayCounterBonusPct
+          ) * awayFlowMult
         )
       : Math.round(
           (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
             carrier.computed.affinityMultiplier *
-            1.15 *
-            longPassFactor *
-            gkDistBoost *
-            (1 + awayBuildUpBonusPct)
+            (1 + awayCounterBonusPct)
         );
 
     const prox = evaluateHomeDefenderProximity(
@@ -2001,35 +2186,42 @@ export function pickAwayThreat(
       ultCategory: "PASS",
       ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
       threatAttackPower,
-      comboCount: 1,
+      comboCount: Math.max(1, awayExistingSteps.length + (chosenUlt ? 1 : 0)),
+      usedFlow: awayFlowUsed,
       timeCost: PASS_DRIBBLE_MINUTES,
     };
   }
 
-  // DRIBBLE / DRIBBLE ULT toward Home's PA (realistic distance: from midfield reaches PA, won't teleport 70 yards!)
+  // DRIBBLE / DRIBBLE ULT toward Home's PA (identical distance & power formula to Home `resolveTacticalDribble`!)
   const useDribbleUlt =
-    Boolean(unusedDribbleUlt) && (heavyHomePress || paInfo.zone !== "OWN_HALF" || rng() < 0.7);
+    canChainMoreUlts &&
+    Boolean(unusedDribbleUlt) &&
+    (heavyHomePress || paInfo.zone !== "OWN_HALF" || rng() < 0.7);
   const chosenUlt = useDribbleUlt ? unusedDribbleUlt : null;
+  const awayFlowUsed = Boolean(chosenUlt && awayFlowGauge >= 100);
+  const awayFlowMult = awayFlowUsed ? FLOW_MULTIPLIER : 1.0;
+
   const dribbleDestX = chosenUlt
-    ? clamp(carrier.pitchX - 32, 13, 82)
-    : clamp(carrier.pitchX - 18, 15, 82);
+    ? clamp(carrier.pitchX - 32, 12, 76)
+    : clamp(carrier.pitchX - 16, 14, 76);
   const dribbleDestY = chosenUlt
     ? clamp(carrier.pitchY * 0.55 + 50 * 0.45, 28, 72)
     : clamp(carrier.pitchY + (carrier.pitchY < 50 ? 4 : -4), 20, 80);
 
-  const suppressBoost = chosenUlt ? 1.14 : 1.0;
   const threatAttackPower = chosenUlt
     ? Math.round(
-        computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct) *
-          suppressBoost
+        computeUltActionPower(
+          carrier,
+          chosenUlt,
+          awayChainBonus + awayCounterBonusPct
+        ) * awayFlowMult
       )
     : Math.round(
         (carrier.computed.stats.dri * 0.55 +
           carrier.computed.stats.pac * 0.3 +
           carrier.computed.stats.phy * 0.15) *
           carrier.computed.affinityMultiplier *
-          1.12 *
-          (1 + awayBuildUpBonusPct)
+          (1 + awayCounterBonusPct)
       );
 
   const prox = evaluateHomeDefenderProximity(
@@ -2062,7 +2254,8 @@ export function pickAwayThreat(
     ultCategory: "DRIBBLE",
     ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
     threatAttackPower,
-    comboCount: 1,
+    comboCount: Math.max(1, awayExistingSteps.length + (chosenUlt ? 1 : 0)),
+    usedFlow: awayFlowUsed,
     timeCost: PASS_DRIBBLE_MINUTES,
   };
 }
@@ -2084,27 +2277,131 @@ function pickAwayDefenderNear(
   return sorted[0] ?? awayActors[0];
 }
 
-function pickAwayShotStopper(
+function pickAwayShotDefenders(
   awayActors: MatchActor[],
+  shooterX: number,
+  shooterY: number,
   usedUltKeysThisHalf: string[],
-  round: number,
-  onlyGkInPa = false
-): { stopper: MatchActor; defenseUlt: CharacterUlt | null } {
-  const gk = awayActors.find((a) => a.role === "GK");
-  const defenders =
-    onlyGkInPa && gk
-      ? [gk]
-      : awayActors.filter((a) => a.role === "DF" || a.role === "GK");
-  const sorted = [...defenders].sort(
-    (a, b) => b.computed.defenseUltPower - a.computed.defenseUltPower
+  exhaustedAwayDefenders: number[],
+  onlyGkInPa: boolean,
+  allowDefenseUlt: boolean,
+  awayFlowGauge: number,
+  rng: () => number
+): {
+  stopper: MatchActor;
+  defenders: MatchActor[];
+  defenseUlt: CharacterUlt | null;
+  usedUltKeys: string[];
+  nonUltSlots: number[];
+  awayPower: number;
+  usedFlow: boolean;
+} {
+  const proxMap = evaluateDefenderProximity(
+    awayActors,
+    shooterX,
+    shooterY,
+    "SHOOT",
+    96,
+    50,
+    "AWAY"
   );
-  const stopper = sorted[round % Math.min(3, sorted.length)] ?? awayActors[0];
-  const unusedDef = stopper.card.ults.find(
-    (u) =>
-      u.category === "DEFENSE" &&
-      !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", stopper.slotIndex, u.id))
+  const exhaustedSet = new Set(exhaustedAwayDefenders);
+  const allExhausted = exhaustedSet.size >= awayActors.length;
+  const availablePool = awayActors.filter(
+    (a) => allExhausted || !exhaustedSet.has(a.slotIndex)
   );
-  return { stopper, defenseUlt: unusedDef ?? null };
+  const pool = availablePool.length > 0 ? availablePool : awayActors;
+  const gk = pool.find((a) => a.role === "GK") ?? awayActors.find((a) => a.role === "GK");
+
+  let selected: MatchActor[];
+  if (onlyGkInPa && gk) {
+    selected = [gk];
+  } else {
+    const ranked = [...pool]
+      .filter((a) => a.role === "GK" || a.role === "DF" || proxMap[a.slotIndex]?.isNearBall)
+      .sort((a, b) => {
+        const pa = proxMap[a.slotIndex];
+        const pb = proxMap[b.slotIndex];
+        if (Boolean(pa?.isNearBall) !== Boolean(pb?.isNearBall)) {
+          return pa?.isNearBall ? -1 : 1;
+        }
+        const aHasUlt =
+          allowDefenseUlt &&
+          a.card.ults.some(
+            (u) =>
+              u.category === "DEFENSE" &&
+              !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", a.slotIndex, u.id))
+          );
+        const bHasUlt =
+          allowDefenseUlt &&
+          b.card.ults.some(
+            (u) =>
+              u.category === "DEFENSE" &&
+              !usedUltKeysThisHalf.includes(makeUltUsageKey("AWAY", b.slotIndex, u.id))
+          );
+        if (aHasUlt !== bHasUlt) return aHasUlt ? -1 : 1;
+        const powA = computeSingleDefenderPower(a, null, pa?.proximityMult ?? 1.0);
+        const powB = computeSingleDefenderPower(b, null, pb?.proximityMult ?? 1.0);
+        return powB - powA;
+      });
+    // Mirror Home AUTO defense (1..2 defenders, up to 2 on shots)
+    selected = ranked.slice(0, Math.min(2, ranked.length));
+    if (selected.length === 0) selected = [awayActors[0]];
+  }
+
+  const usedUltKeys: string[] = [];
+  const nonUltSlots: number[] = [];
+  let sumDef = 0;
+  let leadStopper = selected[0];
+  let leadDefenseUlt: CharacterUlt | null = null;
+
+  for (const actor of selected) {
+    const proxMult = proxMap[actor.slotIndex]?.proximityMult ?? 1.0;
+    const unusedDef = allowDefenseUlt
+      ? actor.card.ults.find(
+          (u) =>
+            u.category === "DEFENSE" &&
+            !usedUltKeysThisHalf.includes(
+              makeUltUsageKey("AWAY", actor.slotIndex, u.id)
+            )
+        ) ?? null
+      : null;
+
+    if (unusedDef) {
+      usedUltKeys.push(makeUltUsageKey("AWAY", actor.slotIndex, unusedDef.id));
+      if (!leadDefenseUlt) {
+        leadStopper = actor;
+        leadDefenseUlt = unusedDef;
+      }
+    } else {
+      nonUltSlots.push(actor.slotIndex);
+    }
+
+    sumDef += computeSingleDefenderPower(actor, unusedDef, proxMult);
+  }
+
+  const defenseComboMult = getDefenseComboMultiplier(selected.length);
+  const synergy = findComboSynergy(selected.map((a) => a.card.characterKey));
+  const synergyBonus = synergy ? synergy.bonusPct : 0;
+  const usedFlow = awayFlowGauge >= 100;
+  const flowMult = usedFlow ? FLOW_MULTIPLIER : 1.0;
+  const awayPower = Math.round(
+    sumDef *
+      defenseComboMult *
+      (1 + synergyBonus) *
+      flowMult *
+      (0.94 + rng() * 0.12)
+  );
+
+  return {
+    stopper: leadStopper,
+    defenders: selected,
+    defenseUlt: leadDefenseUlt,
+    usedUltKeys,
+    nonUltSlots,
+    awayPower,
+    usedFlow,
+  };
 }
 
 function advanceClock(
@@ -2351,12 +2648,16 @@ export function createMatchState(
     homeScore: 0,
     awayScore: 0,
     flowGauge: 25,
+    awayFlowGauge: 25,
     counterBonusPct: 0,
+    awayCounterBonusPct: 0,
     dribbleBonusPct: 0,
     ballCarrierSlot: initialCarrier,
     awayBallCarrierSlot: positioned.awayCarrierSlot,
     awayBuildUpBonusPct: 0,
+    awayActiveChain: null,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: [],
     lastPanels: {},
     incomingThreat: initialThreat,
     goalEvents: [],
@@ -2446,6 +2747,17 @@ export function resolveTacticalPass(
 
   const chainBonus = state.activeChain?.chainBonusPct ?? 0;
   const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+  const awayPassProx = evaluateDefenderProximity(
+    state.awayActors,
+    carrier.pitchX,
+    carrier.pitchY,
+    "PASS",
+    target.pitchX,
+    target.pitchY,
+    "AWAY"
+  );
+  const awayFlowUsed = Boolean(rivalDefenseUlt && (state.awayFlowGauge ?? 25) >= 100);
+  const awayFlowMult = awayFlowUsed ? FLOW_MULTIPLIER : 1.0;
 
   let homePower: number;
   let awayPower: number;
@@ -2467,9 +2779,11 @@ export function resolveTacticalPass(
         flowMult
     );
     if (rivalDefenseUlt) {
+      const interceptorProx = awayPassProx[interceptor.slotIndex]?.proximityMult ?? 1.0;
       awayPower = Math.round(
-        computeUltActionPower(interceptor, rivalDefenseUlt) *
-          (0.86 + rng() * 0.18)
+        computeSingleDefenderPower(interceptor, rivalDefenseUlt, interceptorProx) *
+          awayFlowMult *
+          (0.94 + rng() * 0.12)
       );
       const winChance = computeSoftClashWinChance(
         homePower,
@@ -2506,8 +2820,9 @@ export function resolveTacticalPass(
       awayPower = Math.max(
         30,
         Math.round(
-          (passEval.defenseThreat + passEval.distancePenaltyPct * 2.2) *
-            (0.88 + rng() * 0.18)
+          (passEval.defenseThreat * RIVAL_SUPPRESS_NON_ULT_MULT +
+            passEval.distancePenaltyPct * 2.2) *
+            (0.94 + rng() * 0.12)
         )
       );
       success = passEval.isKickoffTarget ? true : rng() * 100 < passEval.ultSuccessPct;
@@ -2519,11 +2834,11 @@ export function resolveTacticalPass(
       (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
         carrier.computed.affinityMultiplier *
         (1 + state.counterBonusPct) *
-        (0.92 + rng() * 0.16)
+        (0.94 + rng() * 0.12)
     );
     awayPower = Math.max(
       20,
-      Math.round(passEval.defenseThreat * 0.85 * (0.9 + rng() * 0.2))
+      Math.round(passEval.defenseThreat * 0.85 * (0.94 + rng() * 0.12))
     );
     const rollPct = rng() * 100;
     success = rollPct < passEval.normalSuccessPct;
@@ -2602,7 +2917,7 @@ export function resolveTacticalPass(
           interceptor.pitchX,
           interceptor.pitchY,
           rng,
-          0.9,
+          0.91,
           true
         )
       : null;
@@ -2621,6 +2936,26 @@ export function resolveTacticalPass(
     0,
     100
   );
+  const nextAwayFlow = clamp(
+    (awayFlowUsed ? 0 : state.awayFlowGauge ?? 25) + (!success ? 18 : 10),
+    0,
+    100
+  );
+  const nextAwayCounterBonus =
+    !success && !looseRecoveredByHome ? (passLooseRecipient ? 0.08 : 0.12) : 0;
+  const combinedAwayExhausted =
+    success && !passEval.isKickoffTarget && !rivalDefenseUlt && passEval.bestInterceptor
+      ? Array.from(
+          new Set([
+            ...(state.awayExhaustedDefendersThisPossession ?? []),
+            passEval.bestInterceptor.slotIndex,
+          ])
+        )
+      : [];
+  const nextAwayExhausted =
+    nextPhase === "ATTACK" && combinedAwayExhausted.length < state.awayActors.length
+      ? combinedAwayExhausted
+      : [];
 
   const outcome: ClashOutcome = success
     ? isGood
@@ -2821,7 +3156,12 @@ export function resolveTacticalPass(
           0,
           nextUsedUltKeys,
           state.round + 1,
-          rng
+          rng,
+          [],
+          false,
+          null,
+          nextAwayCounterBonus,
+          nextAwayFlow
         )
       : null;
 
@@ -2844,12 +3184,16 @@ export function resolveTacticalPass(
     isHalftime: effectiveEnterHalftime,
     phase: nextPhase,
     flowGauge: nextFlow,
+    awayFlowGauge: nextAwayFlow,
     counterBonusPct: 0,
+    awayCounterBonusPct: nextAwayCounterBonus,
     dribbleBonusPct: nextDribbleBonus,
     ballCarrierSlot: nextHomeCarrier,
     awayBallCarrierSlot: nextAwayCarrier,
     awayBuildUpBonusPct: 0,
+    awayActiveChain: null,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: nextAwayExhausted,
     lastPanels: nextLastPanels,
     incomingThreat: nextThreat,
     ballX: nextBallX,
@@ -2951,6 +3295,17 @@ export function resolveTacticalDribble(
 
   const chainBonus = state.activeChain?.chainBonusPct ?? 0;
   const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
+  const awayDribProx = evaluateDefenderProximity(
+    state.awayActors,
+    carrier.pitchX,
+    carrier.pitchY,
+    "DRIBBLE",
+    clamp(carrier.pitchX + (chosenUlt ? 32 : 18), 24, 88),
+    carrier.pitchY,
+    "AWAY"
+  );
+  const awayFlowUsed = Boolean(rivalDefenseUlt && (state.awayFlowGauge ?? 25) >= 100);
+  const awayFlowMult = awayFlowUsed ? FLOW_MULTIPLIER : 1.0;
 
   let homePower: number;
   let awayPower: number;
@@ -2965,8 +3320,11 @@ export function resolveTacticalDribble(
         flowMult
     );
     if (rivalDefenseUlt) {
+      const markerProx = awayDribProx[marker.slotIndex]?.proximityMult ?? 1.0;
       awayPower = Math.round(
-        computeUltActionPower(marker, rivalDefenseUlt) * (0.88 + rng() * 0.18)
+        computeSingleDefenderPower(marker, rivalDefenseUlt, markerProx) *
+          awayFlowMult *
+          (0.94 + rng() * 0.12)
       );
       const winChance = computeSoftClashWinChance(
         homePower,
@@ -3007,7 +3365,9 @@ export function resolveTacticalDribble(
         marker.computed.baseDefensePower,
         dribbleEval?.defenseThreat ?? 0
       );
-      awayPower = Math.round(nearbyWall * (0.88 + rng() * 0.18));
+      awayPower = Math.round(
+        nearbyWall * RIVAL_SUPPRESS_NON_ULT_MULT * (0.94 + rng() * 0.12)
+      );
       const winChance = computeSoftClashWinChance(
         homePower,
         awayPower,
@@ -3027,11 +3387,14 @@ export function resolveTacticalDribble(
         carrier.computed.affinityMultiplier *
         (1 + state.counterBonusPct)
     );
-    homePower = Math.round(baseDribblePower * (0.92 + rng() * 0.16));
+    homePower = Math.round(baseDribblePower * (0.94 + rng() * 0.12));
 
     if (rivalDefenseUlt) {
+      const markerProx = awayDribProx[marker.slotIndex]?.proximityMult ?? 1.0;
       awayPower = Math.round(
-        computeUltActionPower(marker, rivalDefenseUlt) * (0.88 + rng() * 0.16)
+        computeSingleDefenderPower(marker, rivalDefenseUlt, markerProx) *
+          awayFlowMult *
+          (0.94 + rng() * 0.12)
       );
       const winChance = computeSoftClashWinChance(
         homePower,
@@ -3059,7 +3422,7 @@ export function resolveTacticalDribble(
         ),
         Math.round((dribbleEval?.defenseThreat ?? 0) * 0.85)
       );
-      awayPower = Math.round(nearbyWall * (0.88 + rng() * 0.18));
+      awayPower = Math.round(nearbyWall * (0.94 + rng() * 0.12));
       const clashChance = computeSoftClashWinChance(
         homePower,
         awayPower,
@@ -3152,7 +3515,7 @@ export function resolveTacticalDribble(
           marker.pitchX,
           marker.pitchY,
           rng,
-          0.9,
+          0.91,
           true
         )
       : null;
@@ -3171,6 +3534,26 @@ export function resolveTacticalDribble(
     0,
     100
   );
+  const nextAwayFlow = clamp(
+    (awayFlowUsed ? 0 : state.awayFlowGauge ?? 25) + (!success ? 18 : 10),
+    0,
+    100
+  );
+  const nextAwayCounterBonus =
+    !success && !looseRecoveredByHome ? (dribbleLooseRecipient ? 0.08 : 0.12) : 0;
+  const combinedAwayExhausted =
+    success && !rivalDefenseUlt
+      ? Array.from(
+          new Set([
+            ...(state.awayExhaustedDefendersThisPossession ?? []),
+            marker.slotIndex,
+          ])
+        )
+      : [];
+  const nextAwayExhausted =
+    nextPhase === "ATTACK" && combinedAwayExhausted.length < state.awayActors.length
+      ? combinedAwayExhausted
+      : [];
 
   const outcome: ClashOutcome = success
     ? isGood
@@ -3365,7 +3748,12 @@ export function resolveTacticalDribble(
           0,
           nextUsedUltKeys,
           state.round + 1,
-          rng
+          rng,
+          [],
+          false,
+          null,
+          nextAwayCounterBonus,
+          nextAwayFlow
         )
       : null;
 
@@ -3388,12 +3776,16 @@ export function resolveTacticalDribble(
     isHalftime: effectiveEnterHalftime,
     phase: nextPhase,
     flowGauge: nextFlow,
+    awayFlowGauge: nextAwayFlow,
     counterBonusPct: 0,
+    awayCounterBonusPct: nextAwayCounterBonus,
     dribbleBonusPct: nextDribbleBonus,
     ballCarrierSlot: nextHomeCarrier,
     awayBallCarrierSlot: nextAwayCarrier,
     awayBuildUpBonusPct: 0,
+    awayActiveChain: null,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: nextAwayExhausted,
     lastPanels: nextLastPanels,
     incomingThreat: nextThreat,
     ballX: nextBallX,
@@ -3462,63 +3854,45 @@ export function resolveTacticalShoot(
   }
 
   const paInfo = getPaShotInfo(shooter.pitchX, shooter.pitchY);
-  const allActorsInChain = [...existingSteps.map((s) => s.actor), shooter];
-  const synergy = findComboSynergy(allActorsInChain.map((a) => a.card.characterKey));
-  const synergyBonus = synergy ? synergy.bonusPct : 0;
+  const chainActors = existingSteps.map((s) => s.actor);
+  const allActorsInChain = [...chainActors, shooter];
   const chainBonus = state.activeChain?.chainBonusPct ?? 0;
 
-  const baseShotPower = chosenUlt
-    ? computeUltActionPower(shooter, chosenUlt)
-    : Math.round(
-        shooter.computed.baseAttackPower *
-          shooter.computed.affinityMultiplier *
-          NORMAL_LEAD_MULT
-      );
-
-  // Combine chain bonus + synergy + dribble/counter + Flow, THEN apply PA distance + ST Inside-PA ×2.0!
-  const totalBonus =
-    1 + chainBonus + synergyBonus + state.dribbleBonusPct + state.counterBonusPct;
-  const flowMult = flowUsed ? FLOW_MULTIPLIER : 1.0;
-  const strikerPaMult = getStrikerPaShotMult(shooter, paInfo);
-  const homePower = Math.round(
-    baseShotPower *
-      totalBonus *
-      flowMult *
-      paInfo.distanceMult *
-      strikerPaMult *
-      (0.94 + rng() * 0.12)
+  // Shared shot attack power (chain + synergy + dribble/counter + Flow + PA distance + ST Inside-PA ×2.0!)
+  const { power: baseShotTotal, synergy } = computeShotBaseAttackPower(
+    shooter,
+    chosenUlt,
+    chainActors,
+    chainBonus,
+    state.dribbleBonusPct,
+    state.counterBonusPct,
+    flowUsed,
+    paInfo
   );
+  const homePower = Math.round(baseShotTotal * (0.94 + rng() * 0.12));
 
-  // Rival Defender/GK counter: if ONLY the GK is defending in the PA, the GK faces the shooter 1v1!
+  // Symmetric Rival Defense: 1..2 active (non-exhausted) defenders with identical proximity,
+  // multi-defender scaling (1->1.0, 2->0.75, 3->0.55), Synergy, GK balance, and Flow!
   const onlyGkInAwayPa = isOnlyGkInPa(state.awayActors, "AWAY");
-  const { stopper, defenseUlt: rivalDefenseUlt } = pickAwayShotStopper(
-    state.awayActors,
-    nextUsedUltKeys,
-    state.round,
-    onlyGkInAwayPa
-  );
-
   const totalUltsInPlay = existingSteps.length + (chosenUlt ? 1 : 0);
-  let awayUsedDefenseUlt: CharacterUlt | null = null;
-  if (totalUltsInPlay > 0 && rivalDefenseUlt) {
-    awayUsedDefenseUlt = rivalDefenseUlt;
-    nextUsedUltKeys.push(
-      makeUltUsageKey("AWAY", stopper.slotIndex, rivalDefenseUlt.id)
-    );
+  const awayDef = pickAwayShotDefenders(
+    state.awayActors,
+    shooter.pitchX,
+    shooter.pitchY,
+    nextUsedUltKeys,
+    state.awayExhaustedDefendersThisPossession ?? [],
+    onlyGkInAwayPa,
+    totalUltsInPlay > 0,
+    state.awayFlowGauge ?? 25,
+    rng
+  );
+  const stopper = awayDef.stopper;
+  const awayUsedDefenseUlt = awayDef.defenseUlt;
+  for (const k of awayDef.usedUltKeys) {
+    if (!nextUsedUltKeys.includes(k)) nextUsedUltKeys.push(k);
   }
-
-  const rawStopperDef = awayUsedDefenseUlt
-    ? computeUltActionPower(stopper, awayUsedDefenseUlt)
-    : Math.round(
-        stopper.computed.baseDefensePower *
-          stopper.computed.affinityMultiplier *
-          0.95
-      );
-  const balancedAwayDef =
-    stopper.card.bestPosition === "GK"
-      ? Math.round(rawStopperDef * 0.62)
-      : rawStopperDef;
-  const awayPower = Math.round(balancedAwayDef * (0.9 + rng() * 0.16));
+  const awayPower = awayDef.awayPower;
+  const awayDefFlowUsed = awayDef.usedFlow;
 
   // Hard PA rule: from OWN_HALF (x < 50), nearly impossible unless overwhelming power gap!
   // Inside/near PA: shooting success rate increases significantly when ONLY the GK is defending in the PA
@@ -3708,7 +4082,7 @@ export function resolveTacticalShoot(
           88,
           50,
           rng,
-          0.9,
+          0.91,
           true
         );
     const reboundToHome = loose.side === "HOME";
@@ -3752,6 +4126,12 @@ export function resolveTacticalShoot(
       ballEndY: loose.actor.pitchY,
     };
 
+    const nextAwayFlowAfterBlock = clamp(
+      (awayDefFlowUsed ? 0 : state.awayFlowGauge ?? 25) + 22,
+      0,
+      100
+    );
+    const nextAwayCounterAfterBlock = !reboundToHome ? 0.12 : 0;
     const reboundAwayCarrier = reboundToHome
       ? getKickoffCarrierSlot(nextAwaySynced)
       : loose.actor.slotIndex;
@@ -3765,7 +4145,11 @@ export function resolveTacticalShoot(
             nextUsedUltKeys,
             state.round + 1,
             rng,
-            []
+            [],
+            false,
+            null,
+            nextAwayCounterAfterBlock,
+            nextAwayFlowAfterBlock
           )
         : null;
 
@@ -3774,7 +4158,7 @@ export function resolveTacticalShoot(
       homeActors: nextHomeSynced,
       awayActors: nextAwaySynced,
       round: state.round + 1,
-    isKickoffPass: false,
+      isKickoffPass: false,
       minute: clock.nextMinute,
       half: clock.nextHalf,
       inAddedTime: clock.inAddedTime,
@@ -3789,14 +4173,18 @@ export function resolveTacticalShoot(
       phase: nextPhaseAfterBlock,
       homeScore: nextHomeScore,
       flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 14, 0, 100),
+      awayFlowGauge: nextAwayFlowAfterBlock,
       counterBonusPct: 0,
+      awayCounterBonusPct: nextAwayCounterAfterBlock,
       dribbleBonusPct: 0,
       ballCarrierSlot: reboundToHome
         ? loose.actor.slotIndex
         : getKickoffCarrierSlot(nextHomeSynced),
       awayBallCarrierSlot: reboundAwayCarrier,
       awayBuildUpBonusPct: 0,
+      awayActiveChain: null,
       exhaustedDefendersThisPossession: [],
+      awayExhaustedDefendersThisPossession: [],
       lastPanels: nextLastPanels,
       incomingThreat: nextThreatAfterBlock,
       goalEvents: nextGoalEvents,
@@ -3821,6 +4209,11 @@ export function resolveTacticalShoot(
     nextAwayStartSlot
   );
 
+  const nextAwayFlowAfterGoal = clamp(
+    (awayDefFlowUsed ? 0 : state.awayFlowGauge ?? 25) + 16,
+    0,
+    100
+  );
   const nextThreat =
     !clock.isFinished && !clock.enterHalftime
       ? pickAwayThreat(
@@ -3832,7 +4225,10 @@ export function resolveTacticalShoot(
           state.round + 1,
           rng,
           [],
-          true
+          true,
+          null,
+          0,
+          nextAwayFlowAfterGoal
         )
       : null;
 
@@ -3856,12 +4252,16 @@ export function resolveTacticalShoot(
     phase: "DEFENSE",
     homeScore: nextHomeScore,
     flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 26, 0, 100),
+    awayFlowGauge: nextAwayFlowAfterGoal,
     counterBonusPct: 0,
+    awayCounterBonusPct: 0,
     dribbleBonusPct: 0,
     ballCarrierSlot: getKickoffCarrierSlot(reset.homeActors),
     awayBallCarrierSlot: reset.awayCarrierSlot,
     awayBuildUpBonusPct: 0,
+    awayActiveChain: null,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: [],
     lastPanels: nextLastPanels,
     incomingThreat: nextThreat,
     goalEvents: nextGoalEvents,
@@ -3916,7 +4316,11 @@ export function resolveTacticalDefense(
       state.usedUltKeysThisHalf,
       state.round,
       rng,
-      state.exhaustedDefendersThisPossession
+      state.exhaustedDefendersThisPossession,
+      false,
+      state.awayActiveChain ?? null,
+      state.awayCounterBonusPct ?? 0,
+      state.awayFlowGauge ?? 25
     );
   const awayActor = state.awayActors[threat.awayActorSlot] ?? state.awayActors[9];
 
@@ -3977,12 +4381,8 @@ export function resolveTacticalDefense(
       if (panelImage) nextLastPanels[actor.card.characterKey] = panelImage;
     }
 
-    // Sum every defender's individual stat, then apply multi-defender scaling (1->1.0, 2->0.75, 3->0.55)!
-    const baseDef =
-      actor.computed.baseDefensePower * actor.computed.affinityMultiplier;
-    const indivPower = firedUlt
-      ? Math.round(computeUltActionPower(actor, firedUlt) * proxMult)
-      : Math.round(baseDef * proxMult * NORMAL_LEAD_MULT);
+    // Sum every defender's individual stat via shared `computeSingleDefenderPower` (identical to Away Defense!)
+    const indivPower = computeSingleDefenderPower(actor, firedUlt, proxMult);
 
     sumHomeDef += indivPower;
     const hasAnyDef = actor.card.ults.some((u) => u.category === "DEFENSE");
@@ -4030,32 +4430,101 @@ export function resolveTacticalDefense(
       flowMult *
       (0.94 + rng() * 0.12)
   );
-  const awayPower = Math.round(threat.threatAttackPower * (0.9 + rng() * 0.16));
+  const awayPower = Math.round(threat.threatAttackPower * (0.94 + rng() * 0.12));
   const leadHome = participants[0].actor;
 
   // =========================================================================
   // BRANCH A: RIVAL BUILD-UP (PASS OR DRIBBLE TOWARD HOME'S PENALTY AREA!)
+  // Uses the EXACT same pass & dribble probability formulas as Home Attack!
   // =========================================================================
   if (threat.intent === "PASS" || threat.intent === "DRIBBLE") {
     const isPass = threat.intent === "PASS";
-    // Opening kickoff pass back to Rival's own Midfield is 100% guaranteed (like real football!)
-    // Otherwise: lowered steal % & compressed stat gap so passes/dribbles aren't stolen effortlessly!
-    const rivalPossessionEdge =
-      ultParticipants.length > 0 && !threat.ultId
-        ? 0.92
-        : isPass
-        ? 1.24
-        : 1.18;
-    const rivalSuccessChance = computeSoftClashWinChance(
-      awayPower,
-      homePower,
-      rivalPossessionEdge,
-      isPass ? 0.5 : 0.26,
-      0.88
-    );
-    const intercepted = threat.isKickoffPass
-      ? false
-      : rng() >= rivalSuccessChance;
+    let intercepted: boolean;
+    let isGood = false;
+
+    if (threat.isKickoffPass) {
+      intercepted = false;
+      isGood = false;
+    } else if (isPass) {
+      if (threat.ultId && ultParticipants.length > 0) {
+        // Pass Ult vs Defense Ult (identical to Home `resolveTacticalPass`!)
+        const winChance = computeSoftClashWinChance(
+          awayPower,
+          homePower,
+          1.14,
+          0.24,
+          0.9
+        );
+        intercepted = rng() >= winChance;
+        isGood = !intercepted;
+      } else if (!threat.ultId && ultParticipants.length > 0) {
+        // Normal Pass vs Defense Ult (identical to Normal Dribble vs Defense Ult!)
+        const winChance = computeSoftClashWinChance(
+          awayPower,
+          homePower,
+          0.95,
+          0.18,
+          0.84
+        );
+        intercepted = rng() >= winChance;
+        isGood = false;
+      } else {
+        // Normal Pass or Pass Ult vs Normal Defense -> shared `computePassCompletionRates`!
+        const passDist = Math.round(
+          Math.hypot(
+            threat.targetX - awayActor.pitchX,
+            threat.targetY - awayActor.pitchY
+          )
+        );
+        const targetActor =
+          threat.targetSlot !== null ? state.awayActors[threat.targetSlot] : null;
+        const targetPaInfo = getAwayPaShotInfo(threat.targetX, threat.targetY);
+        const naturalPassSkill =
+          awayActor.computed.stats.pas * 0.7 + awayActor.computed.stats.dri * 0.3;
+        const effectivePassSkill = Math.max(
+          naturalPassSkill,
+          Math.round(
+            awayPower / Math.max(0.5, awayActor.computed.affinityMultiplier)
+          )
+        );
+        const passRates = computePassCompletionRates({
+          carrierPassSkill: effectivePassSkill,
+          passDistance: passDist,
+          isGkCarrier: awayActor.role === "GK",
+          targetRole: targetActor?.role ?? "MF",
+          targetPitchX: threat.targetX,
+          targetPaInfo,
+          defenseThreat: homePower,
+          attackingSide: "AWAY",
+        });
+        const targetPct = threat.ultId
+          ? passRates.ultSuccessPct
+          : passRates.normalSuccessPct;
+        const rollPct = rng() * 100;
+        intercepted = rollPct >= targetPct;
+        isGood =
+          !intercepted &&
+          (Boolean(threat.ultId) || rollPct < targetPct * 0.55);
+      }
+    } else {
+      // DRIBBLE / DRIBBLE ULT -> identical 4-way clash formulas as Home `resolveTacticalDribble`!
+      let winChance: number;
+      if (threat.ultId && ultParticipants.length > 0) {
+        winChance = computeSoftClashWinChance(awayPower, homePower, 1.14, 0.24, 0.9);
+      } else if (threat.ultId) {
+        winChance = computeSoftClashWinChance(awayPower, homePower, 1.22, 0.28, 0.94);
+      } else if (ultParticipants.length > 0) {
+        winChance = computeSoftClashWinChance(awayPower, homePower, 0.95, 0.18, 0.84);
+      } else {
+        winChance = computeSoftClashWinChance(awayPower, homePower, 1.22, 0.3, 0.9);
+      }
+      const roll = rng();
+      intercepted = roll >= winChance;
+      isGood =
+        !intercepted &&
+        (Boolean(threat.ultId) ||
+          (ultParticipants.length === 0 && roll < winChance * 0.55));
+    }
     // If Rival completes their Pass/Dribble, their attack is still alive -> let the last attack play out!
     const clock = advanceClock(
       state,
@@ -4124,7 +4593,7 @@ export function resolveTacticalDefense(
               leadHome.pitchX,
               leadHome.pitchY,
               rng,
-              1.05,
+              1.1,
               true
             )
           : null;
@@ -4187,6 +4656,11 @@ export function resolveTacticalDefense(
         nextAwayCarrier = getKickoffCarrierSlot(reset.awayActors);
       }
 
+      const nextAwayFlowOnIntercept = clamp(
+        (threat.usedFlow ? 0 : state.awayFlowGauge ?? 25) + 6,
+        0,
+        100
+      );
       const nextThreatAfterLoose =
         !clock.isFinished && !clock.enterHalftime && !recoveredByHome
           ? pickAwayThreat(
@@ -4197,7 +4671,11 @@ export function resolveTacticalDefense(
               nextUsedUltKeys,
               state.round + 1,
               rng,
-              []
+              [],
+              false,
+              null,
+              0,
+              nextAwayFlowOnIntercept
             )
           : null;
 
@@ -4264,12 +4742,16 @@ export function resolveTacticalDefense(
         isHalftime: clock.enterHalftime,
         phase: nextPhaseAfterBlock,
         flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 18, 0, 100),
+        awayFlowGauge: nextAwayFlowOnIntercept,
         counterBonusPct: recoveredByHome ? (looseRec ? 0.08 : 0.12) : 0,
+        awayCounterBonusPct: 0,
         dribbleBonusPct: 0,
         ballCarrierSlot: nextHomeCarrier,
         awayBallCarrierSlot: nextAwayCarrier,
         awayBuildUpBonusPct: 0,
+        awayActiveChain: null,
         exhaustedDefendersThisPossession: [],
+        awayExhaustedDefendersThisPossession: [],
         lastPanels: nextLastPanels,
         incomingThreat: nextThreatAfterLoose,
         ballX: nextBallX,
@@ -4291,13 +4773,18 @@ export function resolveTacticalDefense(
 
     const advancedAwayActors = state.awayActors.map((a) => {
       if (isPass && a.slotIndex === nextAwayCarrier) {
-        // Receiver pushes closer to/into Home's PA (x <= 18 is Inside PA!)
-        const push = threat.ultId ? 9 : 6;
-        const nx = clamp(a.pitchX - push, 11, 82);
+        // Receiver pushes closer to/into Home's PA identically to Home Pass (+7 Ult / +4 Good / +1 Normal)!
+        const push = threat.ultId ? 7 : isGood ? 4 : 1;
+        const nx = clamp(a.pitchX - push, 11, 84);
         return { ...a, pitchX: nx };
       }
       if (!isPass && a.slotIndex === awayActor.slotIndex) {
-        return { ...a, pitchX: threat.targetX, pitchY: threat.targetY };
+        const nextDribX = threat.ultId
+          ? threat.targetX
+          : isGood
+          ? clamp(Math.min(threat.targetX, awayActor.pitchX - 22), 14, 76)
+          : threat.targetX;
+        return { ...a, pitchX: nextDribX, pitchY: threat.targetY };
       }
       return a;
     });
@@ -4317,9 +4804,26 @@ export function resolveTacticalDefense(
       nextAwayCarrier
     );
 
+    const buildUpDelta = isPass
+      ? threat.ultId
+        ? 0.18
+        : isGood
+        ? 0.12
+        : 0.05
+      : threat.ultId
+      ? 0.22
+      : isGood
+      ? 0.14
+      : 0.08;
     const nextBuildUp = Math.min(
-      0.38,
-      state.awayBuildUpBonusPct + (threat.ultId ? 0.18 : 0.1)
+      MAX_DRIBBLE_BONUS,
+      state.awayBuildUpBonusPct + buildUpDelta
+    );
+    const nextAwayFlow = clamp(
+      (threat.usedFlow ? 0 : state.awayFlowGauge ?? 25) +
+        (threat.ultId ? 16 : isPass ? 10 : 12),
+      0,
+      100
     );
     const nextHomeSynced = syncActorCooldownFlags(
       moved.homeActors,
@@ -4351,6 +4855,34 @@ export function resolveTacticalDefense(
       ? false
       : clock.isFinished;
 
+    // Symmetric Rival Ult Chain (1..3 Ults, +26% / +56% bonus!) identically to Home `activeChain`!
+    const prevAwaySteps = state.awayActiveChain?.steps ?? [];
+    let nextAwayChain: AttackChainState | null = null;
+    if (threat.ultId && !effectiveEnterHalftime && !effectiveIsFinished) {
+      const firedAwayUlt =
+        awayActor.card.ults.find((u) => u.id === threat.ultId) ?? null;
+      if (firedAwayUlt) {
+        const newSteps: ChainStepRecord[] = [
+          ...prevAwaySteps,
+          {
+            slotIndex: awayActor.slotIndex,
+            actor: isPass ? awayActor : newCarrier,
+            ult: firedAwayUlt,
+            panelImage: threat.ultPanelImage,
+            power: awayPower,
+          },
+        ];
+        if (newSteps.length < MAX_CHAIN_ULTS || grantsRivalFinalAttack) {
+          nextAwayChain = {
+            steps: newSteps,
+            chainBonusPct: newSteps.length === 1 ? 0.26 : 0.56,
+            minutesBilled:
+              (state.awayActiveChain?.minutesBilled ?? 0) + minutesElapsed,
+          };
+        }
+      }
+    }
+
     const nextThreat =
       !effectiveIsFinished && !effectiveEnterHalftime
         ? pickAwayThreat(
@@ -4361,7 +4893,11 @@ export function resolveTacticalDefense(
             nextUsedUltKeys,
             state.round + 1,
             rng,
-            nextExhaustedDefenders
+            nextExhaustedDefenders,
+            false,
+            nextAwayChain,
+            0,
+            nextAwayFlow
           )
         : null;
 
@@ -4429,11 +4965,15 @@ export function resolveTacticalDefense(
       isHalftime: effectiveEnterHalftime,
       phase: "DEFENSE",
       flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 10, 0, 100),
+      awayFlowGauge: nextAwayFlow,
       counterBonusPct: 0,
+      awayCounterBonusPct: 0,
       dribbleBonusPct: 0,
       awayBallCarrierSlot: nextAwayCarrier,
       awayBuildUpBonusPct: nextBuildUp,
+      awayActiveChain: nextAwayChain,
       exhaustedDefendersThisPossession: nextExhaustedDefenders,
+      awayExhaustedDefendersThisPossession: [],
       lastPanels: nextLastPanels,
       incomingThreat: nextThreat,
       ballX: ballEndX,
@@ -4462,7 +5002,11 @@ export function resolveTacticalDefense(
     false,
     isRivalInsidePaShootUlt
   );
-  const saved = rng() >= rivalGoalChance;
+  // Exact same OWN_HALF rule as Home `resolveTacticalShoot`!
+  const saved =
+    threat.paInfo.zone === "OWN_HALF"
+      ? awayPower < homePower * 1.35
+      : rng() >= rivalGoalChance;
   const clock = advanceClock(
     state,
     minutesElapsed,
@@ -4657,6 +5201,12 @@ export function resolveTacticalDefense(
     nextAwayCarrier = reset.awayCarrierSlot;
   }
 
+  const nextAwayFlowAfterShot = clamp(
+    (threat.usedFlow ? 0 : state.awayFlowGauge ?? 25) + (!saved ? 26 : 14),
+    0,
+    100
+  );
+
   // Block OR Score resets exhausted normal defenders!
   const nextThreat =
     !clock.isFinished && !clock.enterHalftime && nextPhase === "DEFENSE"
@@ -4668,7 +5218,11 @@ export function resolveTacticalDefense(
           nextUsedUltKeys,
           state.round + 1,
           rng,
-          []
+          [],
+          false,
+          null,
+          0,
+          nextAwayFlowAfterShot
         )
       : null;
 
@@ -4765,12 +5319,16 @@ export function resolveTacticalDefense(
     phase: nextPhase,
     awayScore: nextAwayScore,
     flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + (saved ? 22 : 16), 0, 100),
+    awayFlowGauge: nextAwayFlowAfterShot,
     counterBonusPct: saved && ballRecovered ? 0.12 : 0,
+    awayCounterBonusPct: 0,
     dribbleBonusPct: 0,
     ballCarrierSlot: nextCarrier,
     awayBallCarrierSlot: nextAwayCarrier,
     awayBuildUpBonusPct: 0,
+    awayActiveChain: null,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: [],
     lastPanels: nextLastPanels,
     incomingThreat: nextThreat,
     goalEvents: nextGoalEvents,
@@ -4823,18 +5381,24 @@ export function getSelectablePlayers(
         !allExhausted &&
         exhaustedSet.has(actor.slotIndex);
 
+      const gkBal =
+        state.phase === "DEFENSE" ? getGkDefenseBalanceMult(actor) : 1.0;
       const baseRaw =
         state.phase === "ATTACK"
           ? actor.computed.baseAttackPower * actor.computed.affinityMultiplier
           : actor.computed.baseDefensePower *
             actor.computed.affinityMultiplier *
-            proxMult;
-      const projectedPower = bestUlt
-        ? Math.round(computeUltActionPower(actor, bestUlt) * proxMult)
-        : Math.round(baseRaw * NORMAL_LEAD_MULT);
+            proxMult *
+            gkBal;
+      const projectedPower =
+        state.phase === "DEFENSE"
+          ? computeSingleDefenderPower(actor, bestUlt, proxMult)
+          : bestUlt
+          ? Math.round(computeUltActionPower(actor, bestUlt) * proxMult)
+          : Math.round(baseRaw * NORMAL_LEAD_MULT);
       const supportPower = bestUlt
         ? Math.round(
-            computeUltActionPower(actor, bestUlt) * proxMult * ULT_SUPPORT_MULT
+            computeUltActionPower(actor, bestUlt) * proxMult * gkBal * ULT_SUPPORT_MULT
           )
         : Math.round(baseRaw * NORMAL_SUPPORT_MULT);
 
@@ -5006,7 +5570,7 @@ export function resolveRoundAction(
   }
   // Mandatory 100% Kickoff Pass to own Midfield on match start, after goals, and 2nd-half start
   if (state.isKickoffPass) {
-    const kickoff = chooseSmartAutoPassTarget(state, false);
+    const kickoff = chooseSmartAutoPassTarget(state, false, rng);
     if (kickoff) {
       return resolveTacticalPass(state, kickoff.targetSlot, null, false, rng);
     }
@@ -5131,7 +5695,10 @@ export function resumeSecondHalf(
           state.round,
           rng,
           [],
-          true
+          true,
+          null,
+          0,
+          state.awayFlowGauge ?? 25
         )
       : null;
 
@@ -5148,16 +5715,19 @@ export function resumeSecondHalf(
     usedUltKeysThisHalf: [], // Every Ult resets once-per-half at Halftime!
     ultsUsedThisHalf: 0,
     activeChain: null,
+    awayActiveChain: null,
     extraTimeFinalAttack: false,
     isHalftime: false,
     isKickoffPass: true,
     phase: secondHalfPhase,
     dribbleBonusPct: 0,
     counterBonusPct: 0,
+    awayCounterBonusPct: 0,
     ballCarrierSlot: nextCarrier,
     awayBallCarrierSlot: reset.awayCarrierSlot,
     awayBuildUpBonusPct: 0,
     exhaustedDefendersThisPossession: [],
+    awayExhaustedDefendersThisPossession: [],
     incomingThreat: nextThreat,
     ballX: 50,
     ballY: 50,

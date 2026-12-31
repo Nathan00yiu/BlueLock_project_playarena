@@ -15,6 +15,7 @@ import { DEFAULT_STARTER_LINEUP } from "../../data/formations.ts";
 import { RIVAL_STAGES, STAGE_CATEGORIES } from "../../data/stages.ts";
 import { STORY_CHAPTERS } from "../../data/story.ts";
 import {
+  buildAutoBench,
   buildAutoBestLineup,
   computeCardStats,
   getPositionAffinity,
@@ -37,16 +38,22 @@ import {
   classifyPassDribbleBlock,
   classifyPaShotBlock,
   computePaShotGoalChance,
+  computePassCompletionRates,
+  computeShotBaseAttackPower,
+  computeSingleDefenderPower,
   computeSoftClashWinChance,
   createMatchState,
+  evaluateDefenderProximity,
   evaluateDribbleThreat,
   evaluateHomeDefenderProximity,
   evaluatePassTarget,
   evaluateSelection,
+  GK_DEFENSE_BALANCE_MULT,
   getAttackTimeCost,
   getAvailableUltsForActor,
   getAwayPaShotInfo,
   getDefenseComboMultiplier,
+  getGkDefenseBalanceMult,
   getPaShotInfo,
   getSelectablePlayers,
   getStrikerPaShotMult,
@@ -238,6 +245,67 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     assert.equal(gkInGoal.affinityMultiplier, GK_BEST_AFFINITY_MULTIPLIER);
     assert.equal(nonGkInGoal.affinityMultiplier, GK_OUT_AFFINITY_MULTIPLIER);
     assert.ok(gkInGoal.defenseUltPower > nonGkInGoal.defenseUltPower * 2);
+  });
+
+  it("puts the best owned players on the Starting XI first, then places remaining best players on subs", () => {
+    const allOwned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      allOwned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    for (const card of COLLECTIBLE_CARDS) {
+      allOwned[card.id] = { cardId: card.id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+
+    for (const formId of ["3-4-3", "4-3-3", "4-4-2", "3-5-2"] as const) {
+      const xi = buildAutoBestLineup(allOwned, formId);
+      const bench = buildAutoBench(allOwned, xi, 5);
+      assert.equal(xi.length, 11);
+      assert.equal(bench.length, 5);
+
+      // No duplicate characterKey across Starting XI + Subs
+      const allKeys = [...xi, ...bench].map((id) => CARD_BY_ID[id].characterKey);
+      assert.equal(new Set(allKeys).size, 16);
+
+      // Best GK stays in goal
+      assert.equal(xi[0], "gagamaru_ssr");
+
+      // Every outfield starter must be at least as high OVR as every sub
+      const minOutfieldOvr = Math.min(
+        ...xi.slice(1).map((id) => computeCardStats(CARD_BY_ID[id], allOwned[id]).ovr)
+      );
+      const maxSubOvr = Math.max(
+        ...bench.map((id) => computeCardStats(CARD_BY_ID[id], allOwned[id]).ovr)
+      );
+      assert.ok(
+        minOutfieldOvr >= maxSubOvr,
+        `${formId}: outfield starter OVR (${minOutfieldOvr}) dropped below sub OVR (${maxSubOvr})`
+      );
+    }
+
+    // Partial roster with 5 UR FWs + starter N cards: all 5 URs must start and FW slots must be filled by URs (not N cards)
+    const partialOwned: Record<string, OwnedCardState> = {};
+    for (const id of [
+      ...STARTER_CARD_IDS,
+      "isagi_ur",
+      "kaiser_ur",
+      "noa_ur",
+      "snuffy_ur",
+      "loki_ur",
+      "reo_sr",
+      "chigiri_r",
+    ]) {
+      partialOwned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    const partialXi = buildAutoBestLineup(partialOwned, "3-4-3");
+    const partialBench = buildAutoBench(partialOwned, partialXi, 5);
+    for (const urId of ["isagi_ur", "kaiser_ur", "noa_ur", "snuffy_ur", "loki_ur"]) {
+      assert.ok(partialXi.includes(urId), `Expected ${urId} on Starting XI`);
+      assert.ok(!partialBench.includes(urId), `Expected ${urId} not to be benched`);
+    }
+    // FW slots (8, 9, 10 in 3-4-3) must hold UR strikers instead of starter N cards
+    for (const fwIdx of [8, 9, 10]) {
+      assert.equal(CARD_BY_ID[partialXi[fwIdx]].rarity, "UR");
+    }
   });
 
   it("caps stats and OVR at 110 so base URs stay well below cap and maxed URs preserve distinct stat profiles", () => {
@@ -2012,5 +2080,362 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
     assert.equal(afterRivalDribbleInPa.isFinished, false);
     assert.equal(afterRivalDribbleInPa.extraTimeFinalAttack, true);
     assert.ok(afterRivalDribbleInPa.incomingThreat, "Rival should get their follow-up action in Home PA!");
+  });
+});
+
+describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", () => {
+  it("uses identical goal chance, PA shot multipliers, GK balance, pass completion rates, and proximity math for Home and Away", () => {
+    // 1. Goal chance is 100% identical regardless of attacking side
+    for (const onlyGk of [false, true]) {
+      for (const insidePaUlt of [false, true]) {
+        for (const [atk, def] of [
+          [100, 100],
+          [180, 120],
+          [80, 180],
+        ]) {
+          const homeChance = computePaShotGoalChance(atk, def, onlyGk, true, insidePaUlt);
+          const awayChance = computePaShotGoalChance(atk, def, onlyGk, false, insidePaUlt);
+          assert.equal(
+            homeChance,
+            awayChance,
+            `Expected identical goal chance for Home and Away (onlyGk=${onlyGk}, ult=${insidePaUlt}, ${atk}v${def})`
+          );
+        }
+      }
+    }
+
+    // 2. Pass completion rates are 100% identical on mirrored pitch coordinates (including long passes)
+    const homeShort = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "MF",
+      targetPitchX: 60,
+      targetPaInfo: getPaShotInfo(60, 50),
+      defenseThreat: 70,
+      attackingSide: "HOME",
+    });
+    const awayShort = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "MF",
+      targetPitchX: 40,
+      targetPaInfo: getAwayPaShotInfo(40, 50),
+      defenseThreat: 70,
+      attackingSide: "AWAY",
+    });
+    assert.deepEqual(homeShort, awayShort);
+
+    const homeLong = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 65,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 88,
+      targetPaInfo: getPaShotInfo(88, 50),
+      defenseThreat: 60,
+      attackingSide: "HOME",
+    });
+    const awayLong = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 65,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 12,
+      targetPaInfo: getAwayPaShotInfo(12, 50),
+      defenseThreat: 60,
+      attackingSide: "AWAY",
+    });
+    assert.deepEqual(homeLong, awayLong);
+    assert.ok(awayLong.normalSuccessPct < 50, "AI long passes must drop below 50% just like Home long passes!");
+
+    // 3. Mirrored squads produce identical attack power, GK defense balance, and proximity multipliers!
+    const stage = RIVAL_STAGES[0];
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of stage.opponentLineup) {
+      owned[id] = {
+        cardId: id,
+        level: stage.opponentLevel,
+        stars: stage.opponentStars,
+        copies: 1,
+        obtainedAt: 0,
+      };
+    }
+    const mirrorMatch = createMatchState(
+      stage,
+      stage.opponentLineup,
+      owned,
+      stage.formation,
+      [],
+      () => 0.1
+    );
+
+    // Identical GK defense balance applied to both Home GK and Away GK
+    const homeGk = mirrorMatch.homeActors[0];
+    const awayGk = mirrorMatch.awayActors[0];
+    assert.equal(getGkDefenseBalanceMult(homeGk), GK_DEFENSE_BALANCE_MULT);
+    assert.equal(getGkDefenseBalanceMult(awayGk), GK_DEFENSE_BALANCE_MULT);
+    assert.equal(
+      computeSingleDefenderPower(homeGk, null, 1.2),
+      computeSingleDefenderPower(awayGk, null, 1.2)
+    );
+
+    // Identical shot power inside PA for mirrored ST (Home at x=88 vs Away at x=12)
+    const homeSt = { ...mirrorMatch.homeActors[9], pitchX: 88, pitchY: 50 };
+    const awaySt = { ...mirrorMatch.awayActors[9], pitchX: 12, pitchY: 50 };
+    const homeShot = computeShotBaseAttackPower(
+      homeSt,
+      homeSt.card.ults.find((u) => u.category === "SHOOT") ?? null,
+      [],
+      0.26,
+      0.18,
+      0.12,
+      true,
+      getPaShotInfo(88, 50)
+    );
+    const awayShot = computeShotBaseAttackPower(
+      awaySt,
+      awaySt.card.ults.find((u) => u.category === "SHOOT") ?? null,
+      [],
+      0.26,
+      0.18,
+      0.12,
+      true,
+      getAwayPaShotInfo(12, 50)
+    );
+    assert.equal(homeShot.power, awayShot.power);
+    assert.equal(homeShot.strikerPaMult, awayShot.strikerPaMult);
+
+    // Identical proximity evaluation when Home vs Away defenders are mirrored
+    const mirroredHome = mirrorMatch.homeActors.map((a, idx) => ({
+      ...a,
+      pitchX: 100 - mirrorMatch.awayActors[idx].pitchX,
+      pitchY: mirrorMatch.awayActors[idx].pitchY,
+    }));
+    const homeProx = evaluateDefenderProximity(mirroredHome, 14, 50, "SHOOT", 4, 50, "HOME");
+    const awayProx = evaluateDefenderProximity(mirrorMatch.awayActors, 86, 50, "SHOOT", 96, 50, "AWAY");
+    for (let i = 0; i < 11; i++) {
+      assert.equal(homeProx[i].proximityMult, awayProx[i].proximityMult);
+      assert.equal(homeProx[i].isNearBall, awayProx[i].isNearBall);
+    }
+  });
+
+  it("gives Computer AI real Ult Chains, Flow Gauge, Counter Bonus, and Defender Exhaustion identical to User", () => {
+    const lineup = Array(11).fill("facility_dfc_n");
+    lineup[0] = "gagamaru_ssr";
+    lineup[5] = "sae_ur";     // PASS + SHOOT
+    lineup[9] = "rin_ssr";    // SHOOT + DRIBBLE
+    const owned: Record<string, OwnedCardState> = {
+      gagamaru_ssr: { cardId: "gagamaru_ssr", level: 1, stars: 2, copies: 3, obtainedAt: 0 },
+      sae_ur: { cardId: "sae_ur", level: 1, stars: 2, copies: 3, obtainedAt: 0 },
+      rin_ssr: { cardId: "rin_ssr", level: 1, stars: 2, copies: 3, obtainedAt: 0 },
+      facility_dfc_n: { cardId: "facility_dfc_n", level: 1, stars: 0, copies: 1, obtainedAt: 0 },
+    };
+
+    const customStage = {
+      ...RIVAL_STAGES[0],
+      formation: "3-4-3" as const,
+      opponentLineup: lineup,
+      opponentLevel: 1,
+      opponentStars: 2,
+    };
+
+    const base = createMatchState(customStage, lineup, owned, "3-4-3", [], () => 0.9);
+    assert.equal(base.flowGauge, 25);
+    assert.equal(base.awayFlowGauge, 25);
+    assert.equal(base.awayActiveChain, null);
+    assert.deepEqual(base.awayExhaustedDefendersThisPossession, []);
+
+    // 1. Rival completes a PASS ULT -> creates real `awayActiveChain` (+26% bonus) and charges `awayFlowGauge` (+16) identically to Home!
+    const saePassUlt = base.awayActors[5].card.ults.find((u) => u.category === "PASS")!;
+    const rivalPassUltState = {
+      ...base,
+      isKickoffPass: false,
+      awayBallCarrierSlot: 5,
+      awayActors: base.awayActors.map((a) =>
+        a.slotIndex === 5
+          ? { ...a, pitchX: 40, pitchY: 50 }
+          : a.slotIndex === 9
+          ? { ...a, pitchX: 20, pitchY: 50 }
+          : a
+      ),
+      incomingThreat: {
+        ...base.incomingThreat!,
+        awayActorSlot: 5,
+        card: base.awayActors[5].card,
+        intent: "PASS" as const,
+        isKickoffPass: false,
+        targetSlot: 9,
+        targetShortName: base.awayActors[9].card.shortName,
+        targetX: 20,
+        targetY: 50,
+        suppressesDefense: true,
+        ultId: saePassUlt.id,
+        ultName: saePassUlt.name,
+        ultCategory: "PASS" as const,
+        threatAttackPower: 260,
+        usedFlow: false,
+        timeCost: PASS_DRIBBLE_MINUTES,
+      },
+    };
+    const afterRivalPassUlt = resolveTacticalDefense(rivalPassUltState, [10], null, false, () => 0.05);
+    assert.equal(afterRivalPassUlt.lastResolution?.outcome, "RIVAL_PASS");
+    assert.equal(afterRivalPassUlt.awayActiveChain?.steps.length, 1);
+    assert.equal(afterRivalPassUlt.awayActiveChain?.chainBonusPct, 0.26);
+    assert.equal(afterRivalPassUlt.awayFlowGauge, 25 + 16);
+    assert.equal(afterRivalPassUlt.awayBuildUpBonusPct, 0.18);
+
+    // Next threat is Rin shooting inside Home PA with chain bonus + Sae-Rin combo synergy!
+    assert.equal(afterRivalPassUlt.incomingThreat?.intent, "SHOOT");
+    assert.equal(afterRivalPassUlt.incomingThreat?.comboCount, 2);
+
+    // 2. Rival Flow >= 100 triggers `usedFlow = true` (×1.32) identically to Home!
+    const awayWithFlow = pickAwayThreat(
+      afterRivalPassUlt.awayActors,
+      afterRivalPassUlt.homeActors,
+      afterRivalPassUlt.awayBallCarrierSlot,
+      afterRivalPassUlt.awayBuildUpBonusPct,
+      afterRivalPassUlt.usedUltKeysThisHalf,
+      afterRivalPassUlt.round,
+      () => 0.5,
+      [],
+      false,
+      afterRivalPassUlt.awayActiveChain,
+      0,
+      100
+    );
+    const awayNoFlow = pickAwayThreat(
+      afterRivalPassUlt.awayActors,
+      afterRivalPassUlt.homeActors,
+      afterRivalPassUlt.awayBallCarrierSlot,
+      afterRivalPassUlt.awayBuildUpBonusPct,
+      afterRivalPassUlt.usedUltKeysThisHalf,
+      afterRivalPassUlt.round,
+      () => 0.5,
+      [],
+      false,
+      afterRivalPassUlt.awayActiveChain,
+      0,
+      0
+    );
+    assert.equal(awayWithFlow.usedFlow, true);
+    assert.equal(awayNoFlow.usedFlow, false);
+    assert.ok(
+      awayWithFlow.threatAttackPower > Math.round(awayNoFlow.threatAttackPower * 1.28),
+      `Expected Rival Flow to boost shot by ×1.32 (${awayWithFlow.threatAttackPower} vs ${awayNoFlow.threatAttackPower})`
+    );
+
+    // 3. Home normal pass beating an Away non-Ult defender exhausts that Away defender in `awayExhaustedDefendersThisPossession`!
+    const homeAtkBase = {
+      ...createMatchState(customStage, lineup, owned, "3-4-3", [], () => 0.1),
+      isKickoffPass: false,
+      ballCarrierSlot: 5,
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 5
+          ? { ...a, pitchX: 48, pitchY: 50 }
+          : a.slotIndex === 9
+          ? { ...a, pitchX: 64, pitchY: 50 }
+          : a
+      ),
+      awayActors: base.awayActors.map((a) =>
+        a.slotIndex === 2 ? { ...a, pitchX: 63, pitchY: 51 } : a
+      ),
+    };
+    const afterHomePass = resolveTacticalPass(homeAtkBase, 9, null, false, () => 0.05);
+    assert.equal(afterHomePass.phase, "ATTACK");
+    assert.ok(
+      afterHomePass.awayExhaustedDefendersThisPossession.includes(2),
+      "Away non-Ult defender who failed to intercept must be exhausted for the rest of Home's possession!"
+    );
+  });
+
+  it("distributes midfielder passes across multiple open attackers (LW / ST / RW) for both Computer AI and User AUTO", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 10, stars: 1, copies: 2, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[0], // 4-3-3: slot 6 CDM at center, slots 8 LW / 9 ST / 10 RW
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+
+    // 1. Computer AI central midfielder (slot 5 Reo) with LW(8), ST(9), RW(10) open near PA -> spreads across all 3!
+    const aiMidActors = base.awayActors.map((a) =>
+      a.slotIndex === 5
+        ? { ...a, pitchX: 48, pitchY: 50 }
+        : a.slotIndex === 8
+        ? { ...a, pitchX: 22, pitchY: 24 }
+        : a.slotIndex === 9
+        ? { ...a, pitchX: 18, pitchY: 50 }
+        : a.slotIndex === 10
+        ? { ...a, pitchX: 22, pitchY: 76 }
+        : a
+    );
+    const farHomeDefenders = base.homeActors.map((h) => ({
+      ...h,
+      pitchX: h.role === "GK" ? 6 : 8,
+      pitchY: 5,
+    }));
+
+    const aiTargets = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      const sample = (i + 0.5) / 30;
+      const threat = pickAwayThreat(
+        aiMidActors,
+        farHomeDefenders,
+        5,
+        0,
+        [],
+        1,
+        () => sample
+      );
+      if (threat.intent === "PASS" && threat.targetSlot !== null) {
+        aiTargets.add(threat.targetSlot);
+      }
+    }
+    assert.ok(
+      aiTargets.size >= 3,
+      `Expected AI midfielder to distribute passes across >= 3 attackers, got slots [${Array.from(aiTargets).join(", ")}]`
+    );
+
+    // 2. User AUTO central midfielder (slot 5) with LW(8), ST(9), RW(10) open near PA -> also spreads across all 3!
+    const homeMidState = {
+      ...base,
+      phase: "ATTACK" as const,
+      isKickoffPass: false,
+      ballCarrierSlot: 5,
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 5
+          ? { ...a, pitchX: 52, pitchY: 50 }
+          : a.slotIndex === 8
+          ? { ...a, pitchX: 78, pitchY: 24 }
+          : a.slotIndex === 9
+          ? { ...a, pitchX: 82, pitchY: 50 }
+          : a.slotIndex === 10
+          ? { ...a, pitchX: 78, pitchY: 76 }
+          : a
+      ),
+      awayActors: base.awayActors.map((a) => ({
+        ...a,
+        pitchX: a.role === "GK" ? 94 : 92,
+        pitchY: 5,
+      })),
+    };
+
+    const autoTargets = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      const sample = (i + 0.5) / 30;
+      const choice = chooseSmartAutoPassTarget(homeMidState, false, () => sample);
+      if (choice) autoTargets.add(choice.targetSlot);
+    }
+    assert.ok(
+      autoTargets.size >= 3,
+      `Expected User AUTO midfielder to distribute passes across >= 3 attackers, got slots [${Array.from(autoTargets).join(", ")}]`
+    );
   });
 });
