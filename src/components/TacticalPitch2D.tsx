@@ -14,6 +14,7 @@ import {
   triggerShotFx,
   type ShotFxCommand,
 } from "@/engine/pitchMotion";
+import type { GameSpeed } from "@/engine/ultPresentation";
 
 export interface TriggeredShotFx extends ShotFxCommand {
   id: number;
@@ -29,6 +30,7 @@ interface TacticalPitch2DProps {
   passUltActive?: boolean;
   passTargets?: PassTargetEvaluation[];
   shotFx?: TriggeredShotFx | null;
+  gameSpeed?: GameSpeed;
   onSelectPlayer: (slotIndex: number) => void;
 }
 
@@ -42,8 +44,12 @@ export default function TacticalPitch2D({
   passUltActive = false,
   passTargets = [],
   shotFx,
+  gameSpeed = 1,
   onSelectPlayer,
 }: TacticalPitch2DProps) {
+  const homeMoveMs = Math.round(350 / gameSpeed);
+  const awayMoveMs = Math.round(500 / gameSpeed);
+  const ballMoveMs = Math.round(320 / gameSpeed);
   const optionBySlot = new Map(options.map((o) => [o.actor.slotIndex, o]));
   const passEvalBySlot = new Map(passTargets.map((p) => [p.targetSlot, p]));
   const isAttack = match.phase === "ATTACK";
@@ -467,7 +473,11 @@ export default function TacticalPitch2D({
       )}
 
       <div className="absolute top-2 left-3 right-3 z-10 flex items-center justify-between font-mono text-[9px] tracking-[0.2em] uppercase pointer-events-none">
-        <span className="text-ego-cyan bg-pitch/70 px-2 py-0.5 border border-ego-cyan/30">
+        <span className="inline-flex items-center gap-1.5 text-manga-white font-bold bg-sky-600/90 px-2.5 py-0.5 border border-cyan-300 shadow-[0_0_12px_rgba(0,209,255,0.4)]">
+          <span
+            aria-hidden="true"
+            className="inline-block w-2.5 h-2.5 rounded-full bg-ego-cyan border border-white shrink-0"
+          />
           YOUR XI (BLUE LOCK) &rarr;
         </span>
         <span
@@ -485,22 +495,26 @@ export default function TacticalPitch2D({
         >
           {passMode
             ? passUltActive
-              ? "PASS ULT TARGET // CLICK ANY TEAMMATE TO CHAIN ULT!"
-              : "PASS MODE // CLICK AN OPEN TEAMMATE (AVOID HIGH-DEF MARKERS!)"
+              ? "PASS ULT // SELECT TARGET"
+              : "PASS MODE // SELECT TARGET"
             : match.activeChain
-            ? `⚡ ${match.activeChain.steps.length}× ULT CHAIN ACTIVE (+${Math.round(
+            ? `⚡ ${match.activeChain.steps.length}× ULT CHAIN (+${Math.round(
                 match.activeChain.chainBonusPct * 100
-              )}%) // CHAIN PASS, DRIBBLE OR SHOOT ULT!`
+              )}%)`
             : isAttack
-            ? `ATTACK ${match.minute}' // PASS TO OPEN SPACE, DRIBBLE TO PA, OR SHOOT`
+            ? `ATTACK ${match.minute}'`
             : match.incomingThreat?.intent === "PASS"
-            ? `DEFENSE ${match.minute}' // RIVAL PASSING TOWARD PA — NEARBY DEFENDERS INTERCEPT!`
+            ? `DEFENSE ${match.minute}' // RIVAL PASS`
             : match.incomingThreat?.intent === "DRIBBLE"
-            ? `DEFENSE ${match.minute}' // RIVAL DRIBBLING TO PA — NEARBY DEFENDERS TACKLE!`
-            : `⚠️ DEFENSE ${match.minute}' // RIVAL IN PA RANGE — BLOCK THE SHOT!`}
+            ? `DEFENSE ${match.minute}' // RIVAL DRIBBLE`
+            : `⚠️ DEFENSE ${match.minute}' // RIVAL SHOT`}
         </span>
-        <span className="text-rose-400 bg-pitch/70 px-2 py-0.5 border border-rose-500/30">
+        <span className="inline-flex items-center gap-1.5 text-manga-white font-bold bg-rose-700/90 px-2.5 py-0.5 border border-rose-300 shadow-[0_0_12px_rgba(255,30,86,0.4)]">
           &larr; {match.stage.name}
+          <span
+            aria-hidden="true"
+            className="inline-block w-2.5 h-2.5 rotate-45 bg-rose-400 border border-white shrink-0"
+          />
         </span>
       </div>
 
@@ -561,8 +575,9 @@ export default function TacticalPitch2D({
               left: `${x}%`,
               top: `${y}%`,
               transform: "translate(-50%, -50%)",
+              transitionDuration: `${homeMoveMs}ms`,
             }}
-            className={`absolute flex flex-col items-center transition-all duration-300 ${
+            className={`absolute flex flex-col items-center transition-all ${
               isSelected || isBallCarrier ? "z-30 scale-115" : "z-20"
             } ${
               canToggle
@@ -631,24 +646,21 @@ export default function TacticalPitch2D({
                     ? "#00FFA3"
                     : flowArmed
                     ? "#F5C451"
-                    : isAttack
-                    ? actor.card.accentColor
-                    : "#10B981",
+                    : "#00D1FF",
                 }}
               />
             )}
 
+            {/* HOME TOKEN: Glowing CYAN-BLUE Circle (distinct silhouette & color from red Rival shields!) */}
             <div
-              className={`relative w-9 h-9 md:w-11 md:h-11 rounded-full border-2 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
+              className={`relative w-10 h-10 md:w-11 md:h-11 rounded-full border-[3px] ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
                 isPassTarget
-                  ? "shadow-[0_0_18px_rgba(52,211,153,0.9)]"
+                  ? "shadow-[0_0_20px_rgba(52,211,153,0.95)]"
                   : isSelected
-                  ? "shadow-[0_0_20px_rgba(255,216,77,0.95)]"
+                  ? "shadow-[0_0_22px_rgba(255,216,77,0.95)]"
                   : isBallCarrier
-                  ? "shadow-[0_0_22px_rgba(0,255,163,0.95)]"
-                  : isTopPick
-                  ? "shadow-[0_0_16px_rgba(0,209,255,0.8)]"
-                  : ""
+                  ? "shadow-[0_0_24px_rgba(0,255,163,0.95)]"
+                  : "shadow-[0_0_16px_rgba(0,209,255,0.75)]"
               }`}
               style={{
                 borderColor: isPassTarget
@@ -659,11 +671,7 @@ export default function TacticalPitch2D({
                   ? "#00FFA3"
                   : flowArmed && opt?.ultReady
                   ? "#F5C451"
-                  : opt?.ultReady
-                  ? isAttack
-                    ? actor.card.accentColor
-                    : "#10B981"
-                  : "rgba(148,163,184,0.45)",
+                  : "#00D1FF",
               }}
             >
               {actor.card.cutoutImage || actor.card.thumbImage ? (
@@ -671,7 +679,7 @@ export default function TacticalPitch2D({
                   src={actor.card.cutoutImage || actor.card.thumbImage}
                   alt={actor.card.shortName}
                   className={`w-full h-full object-cover object-top ${
-                    opt?.ultReady || isPassTarget || isBallCarrier ? "" : "opacity-75"
+                    opt?.ultReady || isPassTarget || isBallCarrier ? "" : "opacity-85"
                   }`}
                 />
               ) : (
@@ -687,20 +695,16 @@ export default function TacticalPitch2D({
               )}
             </div>
 
-            <div className="mt-0.5 px-1.5 py-[1px] bg-pitch/92 border border-manga-white/25 font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-sm">
-              <span className="font-bold text-manga-white">
+            {/* Solid CYAN-BLUE Home Nameplate */}
+            <div className="mt-0.5 px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
+              <span
+                aria-hidden="true"
+                className="inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
+              />
+              <span className="font-black text-manga-white drop-shadow-sm">
                 {actor.card.shortName}
               </span>
-              <span
-                className="font-bold"
-                style={{
-                  color: opt?.ultReady
-                    ? isAttack
-                      ? "#00D1FF"
-                      : "#34D399"
-                    : "#94A3B8",
-                }}
-              >
+              <span className="px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
                 {opt?.projectedPower}
               </span>
             </div>
@@ -719,6 +723,8 @@ export default function TacticalPitch2D({
           !isAttack &&
           match.incomingThreat?.intent === "PASS" &&
           match.incomingThreat?.targetSlot === actor.slotIndex;
+        const rivalOctagonClip =
+          "polygon(22% 0%, 78% 0%, 100% 22%, 100% 78%, 78% 100%, 22% 100%, 0% 78%, 0% 22%)";
 
         return (
           <div
@@ -727,13 +733,14 @@ export default function TacticalPitch2D({
               left: `${x}%`,
               top: `${y}%`,
               transform: "translate(-50%, -50%)",
+              transitionDuration: `${awayMoveMs}ms`,
             }}
-            className={`absolute z-10 flex flex-col items-center transition-all duration-500 ${
+            className={`absolute z-10 flex flex-col items-center transition-all ${
               isIncomingThreat
                 ? "scale-120 z-30"
                 : isRivalPassTarget
                 ? "scale-110 z-25"
-                : "opacity-85"
+                : "opacity-95"
             }`}
           >
             {isIncomingThreat && (
@@ -743,7 +750,8 @@ export default function TacticalPitch2D({
                 </span>
                 <span
                   aria-hidden="true"
-                  className="absolute -inset-2 rounded-full bg-rose-500/40 animate-ping pointer-events-none"
+                  style={{ clipPath: rivalOctagonClip }}
+                  className="absolute -inset-2 bg-rose-500/45 animate-ping pointer-events-none"
                 />
               </>
             )}
@@ -753,37 +761,66 @@ export default function TacticalPitch2D({
               </span>
             )}
 
+            {/* RIVAL TOKEN: Crimson-Red Octagonal Shield (distinct angular shape vs Home circles!) */}
             <div
-              className={`w-8 h-8 md:w-10 md:h-10 rounded-full border-2 bg-pitch overflow-hidden flex items-center justify-center ${
-                isIncomingThreat
-                  ? "border-rose-400 shadow-[0_0_20px_rgba(255,30,86,0.9)]"
+              className="relative w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+              style={{
+                filter: isIncomingThreat
+                  ? "drop-shadow(0 0 12px rgba(255,30,86,0.95))"
                   : isRivalPassTarget
-                  ? "border-amber-400 shadow-[0_0_16px_rgba(245,196,81,0.75)]"
-                  : "border-rose-500/60"
-              }`}
+                  ? "drop-shadow(0 0 10px rgba(245,196,81,0.85))"
+                  : "drop-shadow(0 0 7px rgba(255,30,86,0.7))",
+              }}
             >
-              {actor.card.cutoutImage || actor.card.thumbImage ? (
-                <img
-                  src={actor.card.cutoutImage || actor.card.thumbImage}
-                  alt={actor.card.shortName}
-                  className="w-full h-full object-cover object-top"
-                />
-              ) : (
-                <span className="font-impact text-[10px] text-rose-400">
-                  {actor.slotLabel}
-                </span>
-              )}
+              <div
+                style={{ clipPath: rivalOctagonClip }}
+                className={`w-full h-full p-[3px] flex items-center justify-center ${
+                  isRivalPassTarget
+                    ? "bg-amber-400"
+                    : isIncomingThreat
+                    ? "bg-rose-400"
+                    : "bg-rose-500"
+                }`}
+              >
+                <div
+                  style={{ clipPath: rivalOctagonClip }}
+                  className="w-full h-full bg-pitch overflow-hidden flex items-center justify-center"
+                >
+                  {actor.card.cutoutImage || actor.card.thumbImage ? (
+                    <img
+                      src={actor.card.cutoutImage || actor.card.thumbImage}
+                      alt={actor.card.shortName}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <span className="font-impact text-[10px] text-rose-400">
+                      {actor.slotLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
 
+            {/* Solid CRIMSON-RED Rival Nameplate */}
             <div
-              className={`mt-0.5 px-1 py-[1px] font-mono text-[8px] leading-tight whitespace-nowrap shadow-sm ${
+              className={`mt-0.5 px-1.5 py-[1px] font-mono text-[8px] leading-tight whitespace-nowrap flex items-center gap-1 shadow-[0_2px_8px_rgba(255,30,86,0.45)] ${
                 isIncomingThreat
-                  ? "bg-rose-600 text-manga-white font-bold"
-                  : "bg-pitch/85 text-rose-300/90 border border-rose-500/25"
+                  ? "bg-rose-600 border border-rose-200 text-manga-white font-black"
+                  : isRivalPassTarget
+                  ? "bg-rose-700/95 border border-amber-300 text-manga-white font-bold"
+                  : "bg-rose-800/95 border border-rose-400/90 text-manga-white font-bold"
               }`}
             >
-              {actor.card.shortName}
-              {isIncomingThreat && ` // ATK ${match.incomingThreat?.threatAttackPower}`}
+              <span
+                aria-hidden="true"
+                className="inline-block w-1.5 h-1.5 rotate-45 bg-rose-200 shrink-0"
+              />
+              <span>{actor.card.shortName}</span>
+              {isIncomingThreat && (
+                <span className="px-1 rounded-[2px] bg-pitch/80 text-rose-200 font-bold">
+                  {match.incomingThreat?.threatAttackPower}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -802,8 +839,9 @@ export default function TacticalPitch2D({
             left: `${match.ballX}%`,
             top: `${match.ballY}%`,
             transform: "translate(-50%, -50%)",
+            transitionDuration: `${ballMoveMs}ms`,
           }}
-          className="absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all duration-300 pointer-events-none"
+          className="absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all pointer-events-none"
         >
           <span className="w-2 h-2 rounded-full bg-pitch" />
         </div>

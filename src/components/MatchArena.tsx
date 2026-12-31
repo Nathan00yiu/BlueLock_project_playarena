@@ -27,6 +27,7 @@ import {
   getStrikerPaShotMult,
   getTotalHomeUltsCapacity,
   getUltsRemaining,
+  isOnlyGkInPa,
   isUltAvailableThisHalf,
   MAX_CHAIN_ULTS,
   MAX_COMBO_SIZE,
@@ -41,6 +42,11 @@ import {
 } from "@/engine/matchEngine";
 import { useGameStore } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import {
+  GAME_SPEED_OPTIONS,
+  scaleByGameSpeed,
+  type GameSpeed,
+} from "@/engine/ultPresentation";
 import FifaCard from "./FifaCard";
 import TacticalPitch2D, { type TriggeredShotFx } from "./TacticalPitch2D";
 import UltCutInOverlay from "./UltCutInOverlay";
@@ -67,6 +73,7 @@ export interface StoryContext {
 interface MatchArenaProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
   onAudioChange?: (enabled: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onGoToSquad: () => void;
   onGoToScout: () => void;
   initialStage?: RivalStage | null;
@@ -78,6 +85,7 @@ interface MatchArenaProps {
 export default function MatchArena({
   onAuraOverride,
   onAudioChange,
+  onMatchActiveChange,
   onGoToSquad,
   onGoToScout,
   initialStage = null,
@@ -123,8 +131,26 @@ export default function MatchArena({
   const [shotFx, setShotFx] = useState<TriggeredShotFx | null>(null);
   const [isShotAnimating, setIsShotAnimating] = useState(false);
   const [flowArmed, setFlowArmed] = useState(false);
-  const [fastMode, setFastMode] = useState(false);
+  const [gameSpeed, setGameSpeed] = useState<GameSpeed>(1);
+  const fastMode = gameSpeed === 2;
   const [autoPlay, setAutoPlay] = useState(false);
+  const [sfxEnabled, setSfxEnabled] = useState(false);
+
+  useEffect(() => {
+    setSfxEnabled(arenaAudio.isEnabled());
+    return arenaAudio.subscribe(setSfxEnabled);
+  }, []);
+
+  // Hide the top NavigationHud banner while inside a live match so nothing blocks the pitch/scoreboard
+  useEffect(() => {
+    onMatchActiveChange?.(Boolean(match));
+  }, [match, onMatchActiveChange]);
+
+  useEffect(() => {
+    return () => {
+      onMatchActiveChange?.(false);
+    };
+  }, [onMatchActiveChange]);
   const [previewCardId, setPreviewCardId] = useState<string | null>(null);
   const [endModalDismissed, setEndModalDismissed] = useState(false);
   const [claimedReward, setClaimedReward] = useState<{
@@ -174,9 +200,9 @@ export default function MatchArena({
       setKickoffBanner({ half, phase, key: myKey });
       schedule(() => {
         setKickoffBanner((curr) => (curr && curr.key === myKey ? null : curr));
-      }, 1600);
+      }, Math.round(scaleByGameSpeed(1600, gameSpeed)));
     },
-    [onAudioChange, schedule]
+    [onAudioChange, schedule, gameSpeed]
   );
 
   const startStage = useCallback(
@@ -282,23 +308,19 @@ export default function MatchArena({
         res.shotTier === "SUPER_CLEAR" ||
         res.usedFlow;
 
-      // Slower, dramatic, clearly readable ball flight so the player watches the pass/shot travel into the net!
-      const flightDuration = fastMode
-        ? isPassOrDribble
-          ? 0.28
-          : 0.36
-        : isPassOrDribble
-        ? 0.72
-        : 0.92;
-      const hitStopDuration = isSuperGoal || isSteal
-        ? fastMode
-          ? 0.06
-          : 0.12
-        : isHighImpact
-        ? fastMode
-          ? 0.05
-          : 0.09
-        : 0.04;
+      // Dramatic, clearly readable ball flight scaled by match speed (0.5x = half speed / 2x duration!)
+      const baseFlight = isPassOrDribble ? 0.72 : 0.92;
+      const flightDuration =
+        gameSpeed === 2
+          ? isPassOrDribble
+            ? 0.28
+            : 0.36
+          : Number(scaleByGameSpeed(baseFlight, gameSpeed).toFixed(2));
+      const baseHitStop =
+        isSuperGoal || isSteal ? 0.12 : isHighImpact ? 0.09 : 0.04;
+      const hitStopDuration = Number(
+        scaleByGameSpeed(baseHitStop, gameSpeed).toFixed(2)
+      );
       const curveSign = startY <= 50 ? -1 : 1;
 
       fxSeqRef.current += 1;
@@ -360,7 +382,9 @@ export default function MatchArena({
       }, impactMs);
 
       // Visual settle beat so the player clearly sees the ball in the net & score updated -> then Goal Celebration / whistle!
-      const settleDelay = isGoal ? (fastMode ? 240 : 560) : fastMode ? 140 : 320;
+      const settleDelay = Math.round(
+        scaleByGameSpeed(isGoal ? 560 : 320, gameSpeed)
+      );
       const unlockMs = impactMs + Math.round(hitStopDuration * 1000) + settleDelay;
       schedule(() => {
         setIsShotAnimating(false);
@@ -384,11 +408,14 @@ export default function MatchArena({
           } else if (nextState.isFinished && !prevMatch.isFinished) {
             arenaAudio.playWhistle("fulltime");
           }
-          schedule(() => setInlineToast(null), fastMode ? 1200 : 2400);
+          schedule(
+            () => setInlineToast(null),
+            Math.round(scaleByGameSpeed(2400, gameSpeed))
+          );
         }
       }, unlockMs);
     },
-    [fastMode, schedule, finalizeIfNeeded]
+    [gameSpeed, schedule, finalizeIfNeeded]
   );
 
   /**
@@ -738,20 +765,21 @@ export default function MatchArena({
   ]);
 
   // Auto-dismiss pre-flight Ult anime & Goal Celebration cleanly when AUTO mode is active
-  // (In manual mode, Goal Celebration always waits for your click to continue!)
+  // (Give both Step 1: Player/Ult/Type and Step 2: Ult Image + Success/Fail time to be seen!)
   useEffect(() => {
     if (!activeCutIn || !autoPlay) return;
-    const delay = activeCutIn.ultVsClash ? 1650 : 1200;
+    const baseDelay = activeCutIn.ultVsClash ? 2600 : 2400;
+    const delay = Math.round(scaleByGameSpeed(baseDelay, gameSpeed));
     const t = window.setTimeout(() => handleDismissPreFlightUlt(), delay);
     return () => window.clearTimeout(t);
-  }, [activeCutIn, autoPlay, handleDismissPreFlightUlt]);
+  }, [activeCutIn, autoPlay, gameSpeed, handleDismissPreFlightUlt]);
 
   useEffect(() => {
     if (!goalCelebration || !autoPlay) return;
-    const delay = fastMode ? 950 : 1850;
+    const delay = Math.round(scaleByGameSpeed(1850, gameSpeed));
     const t = window.setTimeout(() => handleDismissGoalCelebration(), delay);
     return () => window.clearTimeout(t);
-  }, [goalCelebration, autoPlay, fastMode, handleDismissGoalCelebration]);
+  }, [goalCelebration, autoPlay, gameSpeed, handleDismissGoalCelebration]);
 
   useEffect(() => {
     if (!addedTimePopup) return;
@@ -767,10 +795,10 @@ export default function MatchArena({
 
   useEffect(() => {
     if (!addedTimePopup || !autoPlay) return;
-    const delay = fastMode ? 750 : 1500;
+    const delay = Math.round(scaleByGameSpeed(1500, gameSpeed));
     const t = window.setTimeout(() => setAddedTimePopup(null), delay);
     return () => window.clearTimeout(t);
-  }, [addedTimePopup, autoPlay, fastMode]);
+  }, [addedTimePopup, autoPlay, gameSpeed]);
 
   // Auto-resume Halftime smoothly when AUTO mode is active
   useEffect(() => {
@@ -788,7 +816,7 @@ export default function MatchArena({
     }
     const t = window.setTimeout(() => {
       setMatch((prev) => (prev && prev.isHalftime ? resumeSecondHalf(prev) : prev));
-    }, fastMode ? 450 : 900);
+    }, Math.round(scaleByGameSpeed(900, gameSpeed)));
     return () => window.clearTimeout(t);
   }, [
     autoPlay,
@@ -798,7 +826,7 @@ export default function MatchArena({
     addedTimePopup,
     pendingPlay,
     isShotAnimating,
-    fastMode,
+    gameSpeed,
   ]);
 
   // Smart AUTO-PLAY: advances to PA via open passes / Dribble Ults, chains up to 3 Ults into Shoot Ult near PA!
@@ -890,7 +918,7 @@ export default function MatchArena({
         return;
       }
       executeDribble(null);
-    }, fastMode ? 360 : 720);
+    }, Math.round(scaleByGameSpeed(720, gameSpeed)));
     return () => window.clearTimeout(t);
   }, [
     autoPlay,
@@ -900,7 +928,7 @@ export default function MatchArena({
     addedTimePopup,
     pendingPlay,
     isShotAnimating,
-    fastMode,
+    gameSpeed,
     executeDefense,
     executeShoot,
     executePass,
@@ -1138,6 +1166,7 @@ export default function MatchArena({
     carrierActor && carrierPaInfo
       ? getStrikerPaShotMult(carrierActor, carrierPaInfo)
       : 1.0;
+  const onlyGkInRivalPa = isAttack && isOnlyGkInPa(match.awayActors, "AWAY");
   const passTargets = isAttack ? getAllPassTargets(match) : [];
   const dribbleEval = isAttack ? evaluateDribbleThreat(match) : null;
   const homeGoals = match.goalEvents.filter((g) => g.side === "HOME");
@@ -1253,7 +1282,6 @@ export default function MatchArena({
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            title={`Each individual Ult can be used ONCE per Half (resets at Halftime)`}
             className={`px-2.5 py-1.5 border font-mono text-[10px] font-bold uppercase tracking-wider ${
               ultsRemaining === 0
                 ? "border-rose-500/70 bg-rose-500/15 text-rose-300"
@@ -1262,7 +1290,7 @@ export default function MatchArena({
                 : "border-ego-cyan/60 bg-ego-cyan/10 text-ego-cyan"
             }`}
           >
-            ULTS LEFT {ultsRemaining}/{totalUltsCapacity} (1×/HALF)
+            ULTS {ultsRemaining}/{totalUltsCapacity}
           </div>
 
           <button
@@ -1280,17 +1308,32 @@ export default function MatchArena({
             {flowArmed ? "FLOW ARMED (+35%!)" : `FLOW ${match.flowGauge}%`}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setFastMode((v) => !v)}
-            className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase ${
-              fastMode
-                ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
-                : "border-manga-white/20 text-manga-white/60"
-            }`}
+          <div
+            role="group"
+            aria-label="Match Playback Speed"
+            title="Match playback speed: 0.5x Slow, 1x Normal, 2x Fast"
+            className="inline-flex items-center border border-manga-white/25 bg-pitch"
           >
-            {fastMode ? "2x FAST" : "1x CUT-IN"}
-          </button>
+            {GAME_SPEED_OPTIONS.map((spd) => {
+              const active = gameSpeed === spd;
+              return (
+                <button
+                  key={`spd-${spd}`}
+                  type="button"
+                  onClick={() => setGameSpeed(spd)}
+                  className={`px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase transition-colors border-r last:border-r-0 border-manga-white/15 ${
+                    active
+                      ? spd === 0.5
+                        ? "bg-amber-400 text-pitch"
+                        : "bg-ego-cyan text-pitch"
+                      : "text-manga-white/65 hover:text-manga-white hover:bg-manga-white/10"
+                  }`}
+                >
+                  {spd}x
+                </button>
+              );
+            })}
+          </div>
 
           <button
             type="button"
@@ -1303,6 +1346,23 @@ export default function MatchArena({
             }`}
           >
             {autoPlay ? "AUTO: ON" : "AUTO"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = arenaAudio.toggle();
+              setSfxEnabled(next);
+              onAudioChange?.(next);
+            }}
+            aria-pressed={sfxEnabled}
+            className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase ${
+              sfxEnabled
+                ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
+                : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
+            }`}
+          >
+            {sfxEnabled ? "SFX: ON" : "SFX: OFF"}
           </button>
         </div>
       </div>
@@ -1357,13 +1417,10 @@ export default function MatchArena({
               )}
               {match.dribbleBonusPct > 0 && (
                 <span className="text-amber-300">
-                  BUILD-UP (PASS/DRIBBLE): +{Math.round(match.dribbleBonusPct * 100)}% ATK
+                  BUILD-UP: +{Math.round(match.dribbleBonusPct * 100)}% ATK
                 </span>
               )}
             </div>
-            <span className="text-manga-white/65 text-[10px]">
-              APPLIES TO YOUR NEXT SHOT / ULT
-            </span>
           </div>
         )}
 
@@ -1398,7 +1455,7 @@ export default function MatchArena({
                 ? "INSIDE YOUR PA"
                 : match.incomingThreat.paInfo.zone === "EDGE_PA"
                 ? "EDGE OF YOUR PA"
-                : "BUILDING UP — NOT IN PA YET"}
+                : "MIDFIELD"}
             </span>
             {match.incomingThreat.intent === "SHOOT" &&
               getStrikerPaShotMult(
@@ -1423,7 +1480,7 @@ export default function MatchArena({
             )}
           </div>
           <div className="text-rose-300 font-bold">
-            RIVAL PWR: {match.incomingThreat.threatAttackPower} // 2-DEF ×0.75 · 3-DEF ×0.55
+            RIVAL PWR: {match.incomingThreat.threatAttackPower}
           </div>
         </div>
       )}
@@ -1439,6 +1496,7 @@ export default function MatchArena({
         passUltActive={Boolean(armedPassUltId)}
         passTargets={passTargets}
         shotFx={shotFx}
+        gameSpeed={gameSpeed}
         onSelectPlayer={togglePlayerSelection}
       />
 
@@ -1517,18 +1575,18 @@ export default function MatchArena({
                           : "bg-rose-500/30 border border-rose-400 text-rose-200"
                       }`}
                     >
-                      {carrierPaInfo?.label} · SHOT RANGE{" "}
-                      {Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%
+                      {carrierPaInfo?.label}
                     </span>
                     {carrierStrikerPaMult > 1 ? (
                       <span className="px-2 py-0.5 text-[9px] font-black uppercase bg-amber-400 text-pitch animate-pulse">
-                        🔥 {carrierActor.slotLabel} INSIDE PA ×{carrierStrikerPaMult.toFixed(2)}!!
-                      </span>
-                    ) : carrierStrikerPaMult < 1 ? (
-                      <span className="px-2 py-0.5 text-[9px] font-bold uppercase bg-rose-500/20 border border-rose-400/60 text-rose-200">
-                        OUTSIDE PA ×{carrierStrikerPaMult.toFixed(2)}
+                        🔥 {carrierActor.slotLabel} ×{carrierStrikerPaMult.toFixed(2)}
                       </span>
                     ) : null}
+                    {onlyGkInRivalPa && carrierPaInfo?.isNearPa && (
+                      <span className="px-2 py-0.5 text-[9px] font-black uppercase bg-emerald-400 text-pitch">
+                        ⚡ 1v1 VS GK
+                      </span>
+                    )}
                   </div>
                   <div className="font-impact text-2xl font-black uppercase text-manga-white leading-tight mt-0.5">
                     {carrierActor.card.name}{" "}
@@ -1539,10 +1597,10 @@ export default function MatchArena({
                 </div>
               </div>
 
-              {/* Normal Football Actions (locked during mandatory 100% Kickoff Pass!) */}
+              {/* Normal Football Actions (locked during mandatory Kickoff Pass) */}
               {match.isKickoffPass ? (
                 <div className="px-3.5 py-2 border border-emerald-400/75 bg-emerald-400/15 font-mono text-[11px] font-black uppercase tracking-wider text-emerald-300">
-                  KICKOFF RESTART // MUST PASS TO OWN MIDFIELDER (100% GUARANTEED)
+                  KICKOFF — PASS TO MIDFIELD
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -1689,19 +1747,7 @@ export default function MatchArena({
                         {ult.name}
                       </div>
                       <div className="text-[10px] text-manga-white/65 truncate">
-                        {ult.category === "PASS"
-                          ? "Pass to any teammate & immediately chain their Pass/Dribble/Shoot Ult!"
-                          : ult.category === "DRIBBLE"
-                          ? "Break past defenders directly in front of the PA & chain into Shoot/Pass Ult!"
-                          : ult.category === "SHOOT"
-                          ? carrierPaInfo?.isNearPa
-                            ? `High PA range (${Math.round(
-                                (carrierPaInfo?.distanceMult ?? 1) * 100
-                              )}%) — fire to break the keeper!`
-                            : `Far from PA (${Math.round(
-                                (carrierPaInfo?.distanceMult ?? 0.3) * 100
-                              )}%) — pass or dribble closer first!`
-                          : "Available during Defense phase."}
+                        {ult.subtitle}
                       </div>
                     </div>
 
@@ -1740,15 +1786,10 @@ export default function MatchArena({
                   }
                 >
                   {match.isKickoffPass
-                    ? "⚽ MANDATORY KICKOFF PASS — PICK YOUR OWN MIDFIELDER TO START PLAY (100% SAFE)"
+                    ? "⚽ KICKOFF PASS — SELECT MIDFIELDER"
                     : armedPassUltId
-                    ? "⚡ SELECT PASS ULT RECEIVER (CLICK TEAMMATE TO CHAIN ULT!)"
-                    : "PASS TO TEAMMATE (HIGHER % = FEWER HIGH-DEF DEFENDERS AROUND)"}
-                </span>
-                <span className="text-manga-white/45">
-                  {match.isKickoffPass
-                    ? "OTHER ACTIONS LOCKED UNTIL KICKOFF PASS"
-                    : "★PA = INSIDE/NEAR PENALTY AREA"}
+                    ? "⚡ SELECT PASS ULT TARGET"
+                    : "PASS TARGETS"}
                 </span>
               </div>
 
@@ -1851,17 +1892,16 @@ export default function MatchArena({
           <div className="border border-emerald-400/50 bg-pitch/95 p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="font-mono space-y-1">
               <div className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">
-                KICKOFF RESTART // RIVAL BALL (100% SAFE OPENING PASS)
+                RIVAL KICKOFF
               </div>
               <div className="text-xs text-manga-white/80">
                 <strong className="text-manga-white">
                   {match.incomingThreat.card.shortName}
                 </strong>{" "}
-                taps kickoff back to{" "}
+                &rarr;{" "}
                 <strong className="text-rose-300">
                   {match.incomingThreat.targetShortName}
-                </strong>{" "}
-                to start play — no Defense Ult or defender stamina is spent.
+                </strong>
               </div>
             </div>
             <button
@@ -2412,7 +2452,7 @@ export default function MatchArena({
                 KICK OFF!!
               </div>
               <div className="font-mono text-[10px] tracking-[0.26em] uppercase text-manga-white/75 mt-2">
-                EACH ULT USABLE ONCE PER HALF · {kickoffBanner.phase === "ATTACK" ? "CENTER KICKOFF — YOU ATTACK!" : "DEFEND FIRST"}
+                {kickoffBanner.phase === "ATTACK" ? "BLUE LOCK ATTACK" : "BLUE LOCK DEFENSE"}
               </div>
             </div>
           </div>
@@ -2533,7 +2573,7 @@ export default function MatchArena({
                   <div className="border border-ego-cyan/55 bg-ego-cyan/10 p-3.5 flex items-center justify-between sm:col-span-2">
                     <div>
                       <div className="text-[10px] text-ego-cyan uppercase tracking-widest">
-                        EGO GEMS (FOR SCOUT &amp; LIMIT BREAK DUPES)
+                        EGO GEMS
                       </div>
                       <div className="font-impact text-3xl text-manga-white leading-none mt-1">
                         +◆ {claimedReward.gems.toLocaleString()}
@@ -2623,6 +2663,7 @@ export default function MatchArena({
           resolution={activeCutIn}
           clash={activeCutIn.ultVsClash}
           deferGoalCelebration={true}
+          gameSpeed={gameSpeed}
           onDismiss={handleDismissPreFlightUlt}
         />
       ) : activeCutIn && activeCutIn.rivalUltShowcase?.isUlt ? (
@@ -2630,12 +2671,14 @@ export default function MatchArena({
           resolution={activeCutIn}
           rivalUlt={activeCutIn.rivalUltShowcase}
           deferGoalCelebration={true}
+          gameSpeed={gameSpeed}
           onDismiss={handleDismissPreFlightUlt}
         />
       ) : activeCutIn && activeCutIn.shouldShowCutIn ? (
         <UltCutInOverlay
           resolution={activeCutIn}
           preFlight={true}
+          gameSpeed={gameSpeed}
           onDismiss={handleDismissPreFlightUlt}
         />
       ) : null}
@@ -2692,8 +2735,8 @@ export default function MatchArena({
                 {addedTimePopup.minutes === 1 ? "minute" : "minutes"}
               </strong> of{" "}
               {addedTimePopup.half === 1 ? "first-half stoppage time" : "extra / added time"}!{" "}
-              Once the +{addedTimePopup.minutes}&apos; runs out, the{" "}
-              {addedTimePopup.half === 1 ? "halftime" : "final"} whistle blows!
+              If a <strong className="text-emerald-300">GOAL</strong> is scored — or once the +{addedTimePopup.minutes}&apos; runs out — the{" "}
+              {addedTimePopup.half === 1 ? "halftime" : "final"} whistle blows immediately!
             </p>
 
             <button

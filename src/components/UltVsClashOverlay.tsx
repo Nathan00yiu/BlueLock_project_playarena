@@ -7,21 +7,27 @@ import {
   type RoundResolution,
   type UltVsClashData,
 } from "@/engine/matchEngine";
+import {
+  buildClashUltSummary,
+  evaluateRivalUltVerdict,
+  getPlayerPortraitImage,
+  scaleByGameSpeed,
+  ULT_TYPE_META,
+  type GameSpeed,
+} from "@/engine/ultPresentation";
+import { FacilityPortrait } from "./FifaCard";
 
 interface UltVsClashOverlayProps {
   resolution: RoundResolution;
   clash: UltVsClashData;
   /** When true, dismisses after Clash verdict so the 2D pitch plays ball flight -> net impact -> GoalCelebrationOverlay! */
   deferGoalCelebration?: boolean;
+  gameSpeed?: GameSpeed;
   onDismiss: () => void;
 }
 
-const CAT_BADGE: Record<string, string> = {
-  SHOOT: "SHOOT ULT",
-  PASS: "PASS ULT",
-  DRIBBLE: "DRIBBLE ULT",
-  DEFENSE: "DEFENSE ULT",
-};
+const CLASH_INTRO_MS = 1150;
+const RIVAL_INTRO_MS = 1050;
 
 /**
  * Standalone Goal Celebration Popup — shown RIGHT AFTER the ball visibly hits the net!
@@ -55,8 +61,10 @@ export function GoalCelebrationOverlay({
 
   const hasScoreData =
     nextHomeScore !== undefined && nextAwayScore !== undefined;
-  const oldHome = prevHomeScore ?? Math.max(0, (nextHomeScore ?? 0) - (isHomeGoal ? 1 : 0));
-  const oldAway = prevAwayScore ?? Math.max(0, (nextAwayScore ?? 0) - (isHomeGoal ? 0 : 1));
+  const oldHome =
+    prevHomeScore ?? Math.max(0, (nextHomeScore ?? 0) - (isHomeGoal ? 1 : 0));
+  const oldAway =
+    prevAwayScore ?? Math.max(0, (nextAwayScore ?? 0) - (isHomeGoal ? 0 : 1));
   const newHome = nextHomeScore ?? oldHome + (isHomeGoal ? 1 : 0);
   const newAway = nextAwayScore ?? oldAway + (isHomeGoal ? 0 : 1);
 
@@ -76,7 +84,8 @@ export function GoalCelebrationOverlay({
 
   const winningUltName = isHomeGoal
     ? resolution.ultVsClash?.homeSide.ultName ??
-      resolution.ultParticipants[resolution.ultParticipants.length - 1]?.actionName ??
+      resolution.ultParticipants[resolution.ultParticipants.length - 1]
+        ?.actionName ??
       resolution.participants[resolution.participants.length - 1]?.actionName ??
       scorerActor.card.attackUlt.name
     : resolution.ultVsClash?.awaySide.ultName ??
@@ -85,7 +94,8 @@ export function GoalCelebrationOverlay({
 
   const winningPanel = isHomeGoal
     ? resolution.ultVsClash?.homeSide.panelImage ||
-      resolution.ultParticipants[resolution.ultParticipants.length - 1]?.panelImage ||
+      resolution.ultParticipants[resolution.ultParticipants.length - 1]
+        ?.panelImage ||
       resolution.ultPanelImage ||
       scorerActor.card.panelImage
     : resolution.ultVsClash?.awaySide.panelImage ||
@@ -267,7 +277,8 @@ export function GoalCelebrationOverlay({
                         scoreFlipped && !isHomeGoal ? "animate-score-flip" : ""
                       }`}
                       style={{
-                        color: !isHomeGoal && scoreFlipped ? "#FF1E56" : "#FB7185",
+                        color:
+                          !isHomeGoal && scoreFlipped ? "#FF1E56" : "#FB7185",
                         textShadow:
                           !isHomeGoal && scoreFlipped
                             ? "0 0 36px rgba(255,30,86,0.9)"
@@ -306,24 +317,46 @@ export function GoalCelebrationOverlay({
 }
 
 /**
- * Dramatic ULT vs ULT Manga Clash Window (plays BEFORE ball flight so the player watches the clash,
- * then sees the winning ball shoot/pass/block on the pitch!).
+ * Two-Step Dramatic ULT vs ULT Manga Clash Window:
+ * - STEP 1 (INTRO): Displays BOTH players' Name, Ult Name, and Ult Type
+ *   (PASS / DRIBBLE / DEFENSE / SHOOTING ULT) colliding around VS.
+ * - STEP 2 (REVEALED): Shows BOTH uncropped Ult images side-by-side +
+ *   unmistakable SUCCESS!! / FAILED stamps and clash verdict!
  */
 export default function UltVsClashOverlay({
   resolution,
   clash,
   deferGoalCelebration = false,
+  gameSpeed = 1,
   onDismiss,
 }: UltVsClashOverlayProps) {
   const isGoal =
     resolution.outcome === "HOME_GOAL" || resolution.outcome === "AWAY_GOAL";
-  const homeWon = clash.winner === "HOME";
-  const winningSide = homeWon ? clash.homeSide : clash.awaySide;
+  const summary = buildClashUltSummary(resolution, clash);
+  const {
+    homeMeta,
+    awayMeta,
+    homePlayerImage,
+    awayPlayerImage,
+    homeWon,
+    homeVerdict,
+    awayVerdict,
+  } = summary;
+  const timeLabel = formatMatchMinute(
+    resolution.matchMinute,
+    resolution.matchAddedMinute
+  );
 
-  const [stage, setStage] = useState<"CLASH" | "REVEALED" | "GOAL_CELEBRATION">("CLASH");
+  const [stage, setStage] = useState<"INTRO" | "REVEALED" | "GOAL_CELEBRATION">(
+    "INTRO"
+  );
+
+  useEffect(() => {
+    setStage("INTRO");
+  }, [resolution]);
 
   const handleAdvance = useCallback(() => {
-    if (stage === "CLASH") {
+    if (stage === "INTRO") {
       setStage("REVEALED");
       return;
     }
@@ -335,16 +368,22 @@ export default function UltVsClashOverlay({
   }, [stage, isGoal, deferGoalCelebration, onDismiss]);
 
   useEffect(() => {
-    if (stage !== "CLASH") return;
-    const t = window.setTimeout(() => setStage("REVEALED"), 560);
+    if (stage !== "INTRO") return;
+    const t = window.setTimeout(
+      () => setStage("REVEALED"),
+      Math.round(scaleByGameSpeed(CLASH_INTRO_MS, gameSpeed))
+    );
     return () => window.clearTimeout(t);
-  }, [stage]);
+  }, [stage, gameSpeed]);
 
   useEffect(() => {
     if (stage !== "REVEALED" || !isGoal || deferGoalCelebration) return;
-    const t = window.setTimeout(() => setStage("GOAL_CELEBRATION"), 1150);
+    const t = window.setTimeout(
+      () => setStage("GOAL_CELEBRATION"),
+      Math.round(scaleByGameSpeed(1400, gameSpeed))
+    );
     return () => window.clearTimeout(t);
-  }, [stage, isGoal, deferGoalCelebration]);
+  }, [stage, isGoal, deferGoalCelebration, gameSpeed]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -360,49 +399,239 @@ export default function UltVsClashOverlay({
   }, [handleAdvance, onDismiss]);
 
   if (stage === "GOAL_CELEBRATION" && isGoal) {
-    return <GoalCelebrationOverlay resolution={resolution} onDismiss={onDismiss} />;
+    return (
+      <GoalCelebrationOverlay resolution={resolution} onDismiss={onDismiss} />
+    );
   }
 
-  const revealed = stage === "REVEALED";
+  // =========================================================================
+  // STEP 1 (INTRO): BOTH PLAYERS' NAME, ULT NAME & ULT TYPE COLLISION BANNER
+  // =========================================================================
+  if (stage === "INTRO") {
+    return (
+      <div
+        role="dialog"
+        aria-label="Ult vs Ult Activation"
+        onClick={handleAdvance}
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer overflow-hidden"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 speed-lines-bg opacity-65"
+        />
+
+        <div className="relative w-full max-w-5xl border-y-4 border-x-2 border-amber-300 bg-pitch/95 overflow-hidden animate-ult-intro-reveal shadow-[0_0_95px_rgba(245,196,81,0.45)]">
+          {/* Top Header */}
+          <div className="border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+            <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black">
+              ⚡ ULT vs ULT CLASH ACTIVATED!!
+            </span>
+            <span className="text-manga-white/75">
+              {homeMeta.label} VS {awayMeta.label} · {timeLabel}
+            </span>
+            <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
+              STEP 1 / 2 · CLICK TO REVEAL &raquo;
+            </span>
+          </div>
+
+          {/* Split Activation Callout with Large Player Portrait Images */}
+          <div className="relative grid grid-cols-1 md:grid-cols-2">
+            {/* LEFT: BLUE LOCK PLAYER */}
+            <div className="relative p-5 sm:p-7 border-b md:border-b-0 md:border-r border-manga-white/20 bg-gradient-to-br from-ego-cyan/15 via-pitch to-pitch flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+              {/* Home Player Portrait */}
+              <div
+                className="relative w-32 h-40 sm:w-36 sm:h-48 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-xl"
+                style={{
+                  borderColor: clash.homeSide.actor.card.accentColor,
+                  boxShadow: `0 0 32px ${clash.homeSide.actor.card.accentColor}55`,
+                }}
+              >
+                {homePlayerImage ? (
+                  <img
+                    src={homePlayerImage}
+                    alt={clash.homeSide.actor.card.name}
+                    className="relative z-10 w-full h-full object-contain object-bottom drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)]"
+                  />
+                ) : (
+                  <div className="relative z-10 w-full h-full p-2">
+                    <FacilityPortrait card={clash.homeSide.actor.card} />
+                  </div>
+                )}
+                <span className="absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 bg-ego-cyan text-pitch font-mono text-[8px] font-black uppercase">
+                  {clash.homeSide.actor.card.rarity} · {clash.homeSide.actor.slotLabel}
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center sm:items-start text-center sm:text-left justify-center gap-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+                  <span className="px-2 py-0.5 bg-ego-cyan text-pitch font-black">
+                    BLUE LOCK XI
+                  </span>
+                  <span
+                    className="px-2.5 py-0.5 font-black text-pitch"
+                    style={{ backgroundColor: homeMeta.color }}
+                  >
+                    {homeMeta.label}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
+                    PLAYER
+                  </div>
+                  <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-ego-cyan leading-none mt-0.5">
+                    {clash.homeSide.actor.card.name}
+                  </div>
+                  {clash.homeSide.chainNames.length > 1 && (
+                    <div className="font-mono text-[10px] text-amber-300 mt-1 uppercase">
+                      CHAIN: {clash.homeSide.chainNames.join(" → ")}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
+                    ULTIMATE TECHNIQUE
+                  </div>
+                  <div
+                    className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95] mt-0.5"
+                    style={{ textShadow: `0 0 26px ${homeMeta.color}99` }}
+                  >
+                    {clash.homeSide.ultName}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* CENTER VS EMBLEM */}
+            <div className="hidden md:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-16 h-16 rounded-full bg-pitch border-2 border-amber-300 items-center justify-center shadow-[0_0_40px_rgba(245,196,81,0.9)] pointer-events-none">
+              <span className="font-impact text-3xl font-black text-amber-300">
+                VS
+              </span>
+            </div>
+
+            {/* RIGHT: RIVAL PLAYER */}
+            <div className="relative p-5 sm:p-7 bg-gradient-to-bl from-rose-500/15 via-pitch to-pitch flex flex-col-reverse sm:flex-row items-center justify-end gap-4 sm:gap-5">
+              <div className="flex flex-col items-center sm:items-end text-center sm:text-right justify-center gap-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+                  <span
+                    className="px-2.5 py-0.5 font-black text-pitch"
+                    style={{ backgroundColor: awayMeta.color }}
+                  >
+                    {awayMeta.label}
+                  </span>
+                  <span className="px-2 py-0.5 bg-rose-500 text-manga-white font-black">
+                    RIVAL XI
+                  </span>
+                </div>
+
+                <div>
+                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
+                    PLAYER
+                  </div>
+                  <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-rose-400 leading-none mt-0.5">
+                    {clash.awaySide.actor.card.name}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
+                    ULTIMATE TECHNIQUE
+                  </div>
+                  <div
+                    className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95] mt-0.5"
+                    style={{ textShadow: `0 0 26px ${awayMeta.color}99` }}
+                  >
+                    {clash.awaySide.ultName}
+                  </div>
+                </div>
+              </div>
+
+              {/* Rival Player Portrait */}
+              <div
+                className="relative w-32 h-40 sm:w-36 sm:h-48 shrink-0 border-2 border-rose-500 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-[0_0_32px_rgba(244,63,94,0.45)]"
+              >
+                {awayPlayerImage ? (
+                  <img
+                    src={awayPlayerImage}
+                    alt={clash.awaySide.actor.card.name}
+                    className="relative z-10 w-full h-full object-contain object-bottom drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)]"
+                  />
+                ) : (
+                  <div className="relative z-10 w-full h-full p-2">
+                    <FacilityPortrait card={clash.awaySide.actor.card} />
+                  </div>
+                )}
+                <span className="absolute top-1.5 right-1.5 z-20 px-1.5 py-0.5 bg-rose-500 text-manga-white font-mono text-[8px] font-black uppercase">
+                  {clash.awaySide.actor.card.rarity} · {clash.awaySide.actor.slotLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
+            <span>REVEALING CLASH PANELS &amp; RESULT...</span>
+            <span className="text-amber-300 font-bold">
+              CLICK / SPACE TO REVEAL &rarr;
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STEP 2 (REVEALED): BOTH ULT IMAGES + CLEAR SUCCESS / FAILED VERDICT
+  // =========================================================================
   const totalPower = Math.max(1, clash.homeSide.power + clash.awaySide.power);
   const homeBarPct = Math.max(
     18,
     Math.min(82, Math.round((clash.homeSide.power / totalPower) * 100))
   );
+  const homePanelImg =
+    clash.homeSide.panelImage ||
+    clash.homeSide.actor.card.panelImage ||
+    clash.homeSide.actor.card.cutoutImage ||
+    "";
+  const awayPanelImg =
+    clash.awaySide.panelImage ||
+    clash.awaySide.actor.card.panelImage ||
+    clash.awaySide.actor.card.cutoutImage ||
+    "";
 
   return (
     <div
       role="dialog"
-      aria-label="Ult vs Ult Clash"
+      aria-label="Ult vs Ult Clash Result"
       onClick={handleAdvance}
       className="fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer"
     >
       <div
         className="relative w-full max-w-5xl max-h-[92vh] border-2 bg-pitch flex flex-col overflow-hidden shadow-[0_0_90px_rgba(0,209,255,0.45)] animate-cutin-slam"
         style={{
-          borderColor: revealed
-            ? homeWon
-              ? "#00FFA3"
-              : "#FF1E56"
-            : "#F5C451",
+          borderColor: homeWon ? "#00FFA3" : "#FF1E56",
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Clash Header */}
         <div className="shrink-0 bg-pitch/95 border-b border-manga-white/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-          <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black">
-            ULT vs ULT CLASH!!
-          </span>
-          <span className="text-manga-white/75">
-            {clash.clashType.replace(/_/g, " ")} · {resolution.matchMinute}&apos;
-          </span>
-          <button
-            type="button"
-            onClick={handleAdvance}
-            className="px-2.5 py-0.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black">
+              ULT vs ULT CLASH
+            </span>
+            <span className="text-manga-white/75">
+              {homeMeta.label} VS {awayMeta.label} · {timeLabel}
+            </span>
+          </div>
+          <span
+            className="px-2.5 py-0.5 font-black"
+            style={{
+              backgroundColor: homeVerdict.accentColor,
+              color: homeWon ? "#050507" : "#F5F5F5",
+            }}
           >
-            WATCH PLAY &rarr;
-          </button>
+            YOUR ULT: {homeVerdict.shortStatus}
+          </span>
         </div>
 
         {/* Split Manga Panels: HOME ULT vs RIVAL ULT */}
@@ -410,27 +639,33 @@ export default function UltVsClashOverlay({
           {/* LEFT: HOME ULT */}
           <div
             className={`relative flex flex-col items-center justify-between p-3 sm:p-4 border-b md:border-b-0 md:border-r border-manga-white/20 transition-all duration-300 ${
-              revealed
-                ? homeWon
-                  ? "bg-ego-cyan/10 ring-2 ring-inset ring-emerald-400"
-                  : "opacity-45 grayscale"
-                : "bg-ego-cyan/5"
+              homeWon
+                ? "bg-emerald-500/10 ring-2 ring-inset ring-emerald-400"
+                : "opacity-60 grayscale-[35%]"
             }`}
           >
             <div className="w-full flex items-center justify-between gap-2 font-mono text-[10px] uppercase mb-2">
-              <span className="px-2 py-0.5 bg-ego-cyan text-pitch font-black">
-                BLUE LOCK // {CAT_BADGE[clash.homeSide.ultCategory] ?? "ULT"}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 bg-ego-cyan text-pitch font-black">
+                  BLUE LOCK
+                </span>
+                <span
+                  className="px-2 py-0.5 font-black text-pitch"
+                  style={{ backgroundColor: homeMeta.color }}
+                >
+                  {homeMeta.label}
+                </span>
+              </div>
               <span className="font-impact text-2xl text-ego-cyan leading-none">
                 {clash.homeSide.power}
               </span>
             </div>
 
             <div className="relative w-full flex items-center justify-center bg-black/90 border border-ego-cyan/40 overflow-hidden">
-              {clash.homeSide.panelImage ? (
+              {homePanelImg ? (
                 <img
-                  src={clash.homeSide.panelImage}
-                  alt={clash.homeSide.actor.card.name}
+                  src={homePanelImg}
+                  alt={`${clash.homeSide.actor.card.name} — ${clash.homeSide.ultName}`}
                   className="max-h-[42vh] w-full object-contain"
                 />
               ) : (
@@ -438,21 +673,42 @@ export default function UltVsClashOverlay({
                   {clash.homeSide.actor.card.shortName}
                 </div>
               )}
-              {revealed && homeWon && (
-                <div className="absolute top-2 left-2 px-3 py-1 bg-emerald-400 text-pitch font-impact text-xl uppercase tracking-wider shadow-[0_0_24px_rgba(52,211,153,0.9)]">
-                  WINNER!!
-                </div>
-              )}
+              <div
+                className="animate-ult-verdict-stamp absolute top-2 left-2 px-3 py-1 font-impact text-xl sm:text-2xl uppercase tracking-wider shadow-xl"
+                style={{
+                  backgroundColor: homeVerdict.accentColor,
+                  color: homeWon ? "#050507" : "#F5F5F5",
+                }}
+              >
+                {homeVerdict.statusLabel}
+              </div>
             </div>
 
-            <div className="w-full mt-2 text-left">
-              <div className="font-mono text-[10px] text-ego-cyan uppercase tracking-wider">
-                {clash.homeSide.chainNames.length > 1
-                  ? `CHAIN: ${clash.homeSide.chainNames.join(" → ")}`
-                  : clash.homeSide.actor.card.name}
+            <div className="w-full mt-2 flex items-center gap-2.5 text-left">
+              <div
+                className="w-10 h-10 rounded-full border-2 overflow-hidden bg-pitch shrink-0"
+                style={{ borderColor: clash.homeSide.actor.card.accentColor }}
+              >
+                {homePlayerImage ? (
+                  <img
+                    src={homePlayerImage}
+                    alt={clash.homeSide.actor.card.name}
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <FacilityPortrait card={clash.homeSide.actor.card} />
+                )}
               </div>
-              <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-manga-white leading-tight">
-                {clash.homeSide.ultName}
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] text-ego-cyan uppercase tracking-wider font-bold truncate">
+                  {clash.homeSide.actor.card.name}
+                  {clash.homeSide.chainNames.length > 1
+                    ? ` · CHAIN: ${clash.homeSide.chainNames.join(" → ")}`
+                    : ""}
+                </div>
+                <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-manga-white leading-tight truncate">
+                  {clash.homeSide.ultName}
+                </div>
               </div>
             </div>
           </div>
@@ -467,27 +723,33 @@ export default function UltVsClashOverlay({
           {/* RIGHT: RIVAL ULT */}
           <div
             className={`relative flex flex-col items-center justify-between p-3 sm:p-4 transition-all duration-300 ${
-              revealed
-                ? !homeWon
-                  ? "bg-rose-500/15 ring-2 ring-inset ring-rose-500"
-                  : "opacity-45 grayscale"
-                : "bg-rose-500/5"
+              !homeWon
+                ? "bg-rose-500/15 ring-2 ring-inset ring-rose-500"
+                : "opacity-60 grayscale-[35%]"
             }`}
           >
             <div className="w-full flex items-center justify-between gap-2 font-mono text-[10px] uppercase mb-2">
               <span className="font-impact text-2xl text-rose-400 leading-none">
                 {clash.awaySide.power}
               </span>
-              <span className="px-2 py-0.5 bg-rose-500 text-manga-white font-black">
-                RIVAL // {CAT_BADGE[clash.awaySide.ultCategory] ?? "ULT"}
-              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <span
+                  className="px-2 py-0.5 font-black text-pitch"
+                  style={{ backgroundColor: awayMeta.color }}
+                >
+                  {awayMeta.label}
+                </span>
+                <span className="px-2 py-0.5 bg-rose-500 text-manga-white font-black">
+                  RIVAL
+                </span>
+              </div>
             </div>
 
             <div className="relative w-full flex items-center justify-center bg-black/90 border border-rose-500/40 overflow-hidden">
-              {clash.awaySide.panelImage ? (
+              {awayPanelImg ? (
                 <img
-                  src={clash.awaySide.panelImage}
-                  alt={clash.awaySide.actor.card.name}
+                  src={awayPanelImg}
+                  alt={`${clash.awaySide.actor.card.name} — ${clash.awaySide.ultName}`}
                   className="max-h-[42vh] w-full object-contain"
                 />
               ) : (
@@ -495,25 +757,42 @@ export default function UltVsClashOverlay({
                   {clash.awaySide.actor.card.shortName}
                 </div>
               )}
-              {revealed && !homeWon && (
-                <div className="absolute top-2 right-2 px-3 py-1 bg-rose-500 text-manga-white font-impact text-xl uppercase tracking-wider shadow-[0_0_24px_rgba(244,63,94,0.9)]">
-                  WINNER!!
-                </div>
-              )}
+              <div
+                className="animate-ult-verdict-stamp absolute top-2 right-2 px-3 py-1 font-impact text-xl sm:text-2xl uppercase tracking-wider shadow-xl"
+                style={{
+                  backgroundColor: awayVerdict.accentColor,
+                  color: "#F5F5F5",
+                }}
+              >
+                {awayVerdict.statusLabel}
+              </div>
             </div>
 
-            <div className="w-full mt-2 text-right">
-              <div className="font-mono text-[10px] text-rose-400 uppercase tracking-wider">
-                {clash.awaySide.actor.card.name}
+            <div className="w-full mt-2 flex items-center justify-end gap-2.5 text-right">
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] text-rose-400 uppercase tracking-wider font-bold truncate">
+                  {clash.awaySide.actor.card.name}
+                </div>
+                <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-manga-white leading-tight truncate">
+                  {clash.awaySide.ultName}
+                </div>
               </div>
-              <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-manga-white leading-tight">
-                {clash.awaySide.ultName}
+              <div className="w-10 h-10 rounded-full border-2 border-rose-500 overflow-hidden bg-pitch shrink-0">
+                {awayPlayerImage ? (
+                  <img
+                    src={awayPlayerImage}
+                    alt={clash.awaySide.actor.card.name}
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <FacilityPortrait card={clash.awaySide.actor.card} />
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Bottom Power Bar & Winning Ult Verdict */}
+        {/* Bottom Power Bar & Clear Success / Failed Verdict */}
         <div className="shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3.5 space-y-2.5">
           <div className="w-full h-3 bg-rose-500/75 border border-manga-white/25 overflow-hidden flex">
             <div
@@ -526,21 +805,14 @@ export default function UltVsClashOverlay({
             <div>
               <div
                 className={`font-impact text-2xl sm:text-3xl font-black uppercase leading-none ${
-                  !revealed
-                    ? "text-amber-300"
-                    : homeWon
-                    ? "text-emerald-300"
-                    : "text-rose-400"
+                  homeWon ? "text-emerald-300" : "text-rose-400"
                 }`}
               >
-                {!revealed
-                  ? "CLASHING ULTS..."
-                  : `WINNING ULT: ${winningSide.ultName}!!`}
+                {homeMeta.label} {homeVerdict.statusLabel} —{" "}
+                {homeVerdict.detailLabel}
               </div>
               <div className="font-mono text-[11px] text-manga-white/75 mt-1">
-                {revealed
-                  ? "Click to watch the play unfold on the pitch!"
-                  : "Measuring Ego clash power..."}
+                {resolution.subline}
               </div>
             </div>
 
@@ -562,37 +834,220 @@ interface RivalUltOverlayProps {
   resolution: RoundResolution;
   rivalUlt: RivalUltShowcaseData;
   deferGoalCelebration?: boolean;
+  gameSpeed?: GameSpeed;
   onDismiss: () => void;
 }
 
 /**
- * Uncontested Rival Ult Cut-In (plays BEFORE the rival shot flies across the pitch!).
+ * Two-Step Uncontested Rival Ult Cut-In:
+ * - STEP 1 (INTRO): Shows Rival Player Name, Ult Name, and Ult Type
+ *   (PASS ULT / DRIBBLE ULT / DEFENSE ULT / SHOOTING ULT).
+ * - STEP 2 (RESULT): Reveals Rival's uncropped Ult image AND clearly stamps
+ *   whether the Rival Ult SUCCEEDED or FAILED!
  */
 export function RivalUltOverlay({
   resolution,
   rivalUlt,
   deferGoalCelebration = false,
+  gameSpeed = 1,
   onDismiss,
 }: RivalUltOverlayProps) {
+  const ultTypeMeta = ULT_TYPE_META[rivalUlt.ultCategory];
+  const verdict = evaluateRivalUltVerdict(resolution, rivalUlt);
+  const timeLabel = formatMatchMinute(
+    resolution.matchMinute,
+    resolution.matchAddedMinute
+  );
+  const [stage, setStage] = useState<"INTRO" | "RESULT">("INTRO");
+
+  useEffect(() => {
+    setStage("INTRO");
+  }, [resolution]);
+
+  const handleAdvance = useCallback(() => {
+    if (stage === "INTRO") {
+      setStage("RESULT");
+      return;
+    }
+    onDismiss();
+  }, [stage, onDismiss]);
+
+  useEffect(() => {
+    if (stage !== "INTRO") return;
+    const t = window.setTimeout(
+      () => setStage("RESULT"),
+      Math.round(scaleByGameSpeed(RIVAL_INTRO_MS, gameSpeed))
+    );
+    return () => window.clearTimeout(t);
+  }, [stage, gameSpeed]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
-        e.preventDefault();
+      if (e.key === "Escape") {
         onDismiss();
+      } else if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        handleAdvance();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onDismiss]);
+  }, [handleAdvance, onDismiss]);
 
   if (!rivalUlt.isUlt && rivalUlt.scored && !deferGoalCelebration) {
-    return <GoalCelebrationOverlay resolution={resolution} onDismiss={onDismiss} />;
+    return (
+      <GoalCelebrationOverlay resolution={resolution} onDismiss={onDismiss} />
+    );
   }
 
+  const panelImg =
+    rivalUlt.panelImage ||
+    rivalUlt.actor.card.panelImage ||
+    rivalUlt.actor.card.cutoutImage ||
+    "";
+  const portraitImg = getPlayerPortraitImage(rivalUlt.actor.card);
+
+  // =========================================================================
+  // STEP 1 (INTRO): RIVAL PLAYER NAME, ULT NAME & ULT TYPE
+  // =========================================================================
+  if (stage === "INTRO") {
+    return (
+      <div
+        role="dialog"
+        aria-label="Rival Ult Activation"
+        onClick={handleAdvance}
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer overflow-hidden"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 speed-lines-bg opacity-60"
+        />
+
+        <div
+          className="relative w-full max-w-4xl border-y-4 border-x-2 border-rose-500 bg-pitch/95 overflow-hidden animate-ult-intro-reveal shadow-[0_0_95px_rgba(255,30,86,0.5)]"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-20"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 45%, #FF1E56, transparent 68%)",
+            }}
+          />
+
+          <div className="relative z-10 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 bg-rose-500 text-manga-white font-black">
+                RIVAL XI
+              </span>
+              <span
+                className="px-2.5 py-0.5 font-black text-pitch"
+                style={{ backgroundColor: ultTypeMeta.color }}
+              >
+                {ultTypeMeta.label}
+              </span>
+              <span className="text-manga-white/70">{timeLabel}</span>
+            </div>
+            <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
+              STEP 1 / 2 · CLICK TO REVEAL &raquo;
+            </span>
+          </div>
+
+          <div className="relative z-10 px-6 sm:px-10 py-7 sm:py-10 flex flex-col md:flex-row items-center justify-center gap-6 sm:gap-9">
+            {/* Large Recognizable Rival Player Portrait */}
+            <div className="relative w-44 h-56 sm:w-52 sm:h-64 shrink-0 border-2 border-rose-500 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-[0_0_42px_rgba(255,30,86,0.5)]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-30"
+                style={{
+                  background:
+                    "radial-gradient(circle at 50% 35%, #FF1E56, transparent 72%)",
+                }}
+              />
+              {portraitImg ? (
+                <img
+                  src={portraitImg}
+                  alt={rivalUlt.actor.card.name}
+                  className="relative z-10 w-full h-full object-contain object-bottom drop-shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
+                />
+              ) : (
+                <div className="relative z-10 w-full h-full p-2">
+                  <FacilityPortrait card={rivalUlt.actor.card} />
+                </div>
+              )}
+              <div className="absolute top-2 left-2 z-20 flex items-center gap-1 font-mono text-[9px] font-black uppercase">
+                <span className="px-1.5 py-0.5 bg-rose-500 text-manga-white">
+                  {rivalUlt.actor.card.rarity}
+                </span>
+                <span className="px-1.5 py-0.5 bg-pitch/85 border border-manga-white/30 text-manga-white">
+                  {rivalUlt.actor.slotLabel}
+                </span>
+              </div>
+              <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-pitch via-pitch/85 to-transparent px-2.5 py-1.5 text-center">
+                <div className="font-impact text-lg font-black uppercase tracking-wide text-manga-white leading-none truncate">
+                  {rivalUlt.actor.card.shortName}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center md:items-start text-center md:text-left gap-3 max-w-2xl min-w-0">
+              <div
+                className="manga-cut-badge px-5 py-1.5 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-pitch shadow-xl"
+                style={{ backgroundColor: ultTypeMeta.color }}
+              >
+                ⚠️ RIVAL {ultTypeMeta.label} ACTIVATED
+              </div>
+
+              <div>
+                <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.26em] text-manga-white/60">
+                  RIVAL PLAYER
+                </div>
+                <div className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none text-rose-400 mt-0.5">
+                  {rivalUlt.actor.card.name}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-manga-white/55">
+                  ULTIMATE TECHNIQUE
+                </div>
+                <h2
+                  className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
+                  style={{
+                    textShadow:
+                      "0 0 34px rgba(255,30,86,0.75), 0 4px 16px rgba(0,0,0,0.95)",
+                  }}
+                >
+                  {rivalUlt.ultName}
+                </h2>
+                <div
+                  className="font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.24em] pt-0.5"
+                  style={{ color: ultTypeMeta.color }}
+                >
+                  {ultTypeMeta.tagline}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
+            <span>REVEALING RIVAL ULT PANEL &amp; OUTCOME...</span>
+            <span className="text-rose-400 font-bold">
+              CLICK / SPACE TO SKIP &rarr;
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STEP 2 (RESULT): RIVAL ULT IMAGE + CLEAR SUCCESS / FAILED VERDICT
+  // =========================================================================
   return (
     <div
       role="dialog"
-      aria-label="Rival Ult Cut-In"
+      aria-label="Rival Ult Result"
       onClick={onDismiss}
       className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 cursor-pointer"
     >
@@ -602,31 +1057,62 @@ export function RivalUltOverlay({
       />
 
       <div
-        className="relative w-full max-w-5xl max-h-[92vh] border-2 border-rose-500 bg-pitch flex flex-col overflow-hidden animate-cutin-slam shadow-[0_0_90px_rgba(255,30,86,0.5)]"
+        className="relative w-full max-w-5xl max-h-[92vh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slam"
+        style={{
+          borderColor: verdict.accentColor,
+          boxShadow: `0 0 85px ${verdict.accentColor}60`,
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-          <span className="px-2.5 py-0.5 bg-rose-500 text-manga-white font-black">
-            RIVAL {CAT_BADGE[rivalUlt.ultCategory] ?? "ULT"} // {resolution.matchMinute}&apos;
-          </span>
-          <span className="text-manga-white/85 font-bold">
-            {rivalUlt.actor.card.name} — {rivalUlt.ultName}
-          </span>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="px-2.5 py-0.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
-          >
-            {rivalUlt.ultCategory === "SHOOT" ? "WATCH SHOT →" : "WATCH PLAY →"}
-          </button>
+        <div className="shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-9 h-9 rounded-full border-2 border-rose-500 overflow-hidden bg-pitch shrink-0 flex items-center justify-center">
+              {portraitImg ? (
+                <img
+                  src={portraitImg}
+                  alt={rivalUlt.actor.card.name}
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <FacilityPortrait card={rivalUlt.actor.card} />
+              )}
+            </div>
+            <span className="px-2.5 py-0.5 bg-rose-500 text-manga-white font-black">
+              RIVAL
+            </span>
+            <span
+              className="px-2.5 py-0.5 font-black text-pitch"
+              style={{ backgroundColor: ultTypeMeta.color }}
+            >
+              {ultTypeMeta.label}
+            </span>
+            <span className="text-manga-white font-bold">
+              {rivalUlt.actor.card.name} — {rivalUlt.ultName}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-manga-white/60">{timeLabel}</span>
+            <span
+              className="px-2.5 py-0.5 font-black"
+              style={{
+                backgroundColor: verdict.accentColor,
+                color: verdict.succeeded ? "#F5F5F5" : "#050507",
+              }}
+            >
+              RIVAL {verdict.shortStatus}
+            </span>
+          </div>
         </div>
 
         <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden p-2 sm:p-3">
-          {rivalUlt.panelImage ? (
+          {panelImg ? (
             <img
-              src={rivalUlt.panelImage}
-              alt={rivalUlt.actor.card.name}
-              className="max-h-[66vh] w-auto max-w-full object-contain"
+              src={panelImg}
+              alt={`${rivalUlt.actor.card.name} — ${rivalUlt.ultName}`}
+              className={`max-h-[64vh] w-auto max-w-full object-contain ${
+                verdict.succeeded ? "contrast-110" : "opacity-80 grayscale-[28%]"
+              }`}
             />
           ) : (
             <div className="h-64 flex items-center justify-center font-impact text-5xl text-rose-400">
@@ -634,10 +1120,32 @@ export function RivalUltOverlay({
             </div>
           )}
 
+          {/* PROMINENT RIVAL SUCCESS / FAILED STAMP */}
           <div className="pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center text-center px-4">
-            <div className="px-5 py-2 bg-pitch/85 border border-rose-500 backdrop-blur-[2px]">
-              <div className="font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none text-rose-400">
-                {rivalUlt.actor.card.shortName} // {rivalUlt.ultName}!!
+            <div
+              className="animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 bg-pitch/90 border-2 backdrop-blur-sm"
+              style={{
+                borderColor: verdict.accentColor,
+                boxShadow: `0 0 40px ${verdict.accentColor}77, 0 8px 28px rgba(0,0,0,0.92)`,
+              }}
+            >
+              <div className="flex items-center justify-center gap-2 font-mono text-[10px] sm:text-xs font-black uppercase tracking-[0.22em]">
+                <span style={{ color: ultTypeMeta.color }}>
+                  RIVAL {ultTypeMeta.label}
+                </span>
+                <span className="text-manga-white/40">•</span>
+                <span style={{ color: verdict.accentColor }}>
+                  {verdict.detailLabel}
+                </span>
+              </div>
+              <div
+                className="font-impact text-4xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
+                style={{
+                  color: verdict.accentColor,
+                  textShadow: `0 0 26px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
+                }}
+              >
+                {verdict.succeeded ? "RIVAL ULT SUCCESS!!" : "RIVAL ULT FAILED!!"}
               </div>
             </div>
           </div>
@@ -650,7 +1158,7 @@ export function RivalUltOverlay({
             </span>
             <span className="text-manga-white/40 mr-2">vs</span>
             <span className="text-ego-cyan font-bold">
-              YOUR DEF {resolution.homePower}
+              YOUR PWR {resolution.homePower}
             </span>
           </div>
           <button

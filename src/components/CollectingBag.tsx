@@ -20,8 +20,10 @@ interface CollectingBagProps {
 }
 
 type OwnershipFilter = "ALL" | "COLLECTED" | "MISSING";
-type ViewMode = "BY_CHARACTER" | "GRID";
+type ViewMode = "BY_CHARACTER" | "BY_RARITY" | "GRID";
 type BagSortMode = "OVR_DESC" | "OVR_ASC" | "RARITY";
+
+const RARITY_TOKENS = new Set<string>(["ur", "ssr", "sr", "r", "n"]);
 
 export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   const { state, unlockAllCards } = useGameStore();
@@ -29,6 +31,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>("ALL");
   const [rarityFilter, setRarityFilter] = useState<Rarity | "ALL">("ALL");
   const [posFilter, setPosFilter] = useState<Position | "ALL">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [sortMode, setSortMode] = useState<BagSortMode>("OVR_DESC");
   const [viewMode, setViewMode] = useState<ViewMode>("BY_CHARACTER");
   const [inspectedCard, setInspectedCard] = useState<CharacterCard | null>(null);
@@ -45,12 +48,33 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   }, [state.ownedCards]);
 
   const filteredCards = useMemo(() => {
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const raritySearchTokens = tokens.filter((t) => RARITY_TOKENS.has(t));
+    const nameSearchTokens = tokens.filter((t) => !RARITY_TOKENS.has(t));
+
     return COLLECTIBLE_CARDS.filter((card) => {
       const isOwned = Boolean(state.ownedCards[card.id]);
       if (ownershipFilter === "COLLECTED" && !isOwned) return false;
       if (ownershipFilter === "MISSING" && isOwned) return false;
       if (rarityFilter !== "ALL" && card.rarity !== rarityFilter) return false;
       if (posFilter !== "ALL" && card.bestPosition !== posFilter) return false;
+      if (
+        raritySearchTokens.length > 0 &&
+        !raritySearchTokens.includes(card.rarity.toLowerCase())
+      ) {
+        return false;
+      }
+      if (nameSearchTokens.length > 0) {
+        const haystack =
+          `${card.name} ${card.shortName} ${card.japaneseName} ${card.characterKey} ${RARITY_META[card.rarity].fullName}`.toLowerCase();
+        if (!nameSearchTokens.every((t) => haystack.includes(t))) {
+          return false;
+        }
+      }
       return true;
     }).sort((a, b) => {
       if (sortMode === "OVR_DESC" || sortMode === "OVR_ASC") {
@@ -64,7 +88,14 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       if (rDiff !== 0) return rDiff;
       return a.name.localeCompare(b.name);
     });
-  }, [ownershipFilter, rarityFilter, posFilter, sortMode, state.ownedCards]);
+  }, [ownershipFilter, rarityFilter, posFilter, searchQuery, sortMode, state.ownedCards]);
+
+  const filteredByRarityCounts = useMemo(() => {
+    return RARITY_ORDER.map((rarity) => ({
+      rarity,
+      count: filteredCards.filter((c) => c.rarity === rarity).length,
+    }));
+  }, [filteredCards]);
 
   const orderedCharacters = useMemo(() => {
     if (sortMode === "RARITY") return CHARACTER_DIRECTORY;
@@ -120,69 +151,127 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
               UNLOCK ALL ({collectionStats.missing})
             </button>
           )}
-          {collectionStats.byRarity.map(({ rarity, have, total }) => (
-            <div
-              key={rarity}
-              className="px-3 py-2 border bg-pitch/85 font-mono text-xs text-center min-w-[76px]"
-              style={{ borderColor: `${RARITY_META[rarity].borderColor}66` }}
-            >
-              <div
-                className="font-bold tracking-widest text-[11px]"
-                style={{ color: RARITY_META[rarity].color }}
+          {collectionStats.byRarity.map(({ rarity, have, total }) => {
+            const isSelectedRarity = rarityFilter === rarity;
+            return (
+              <button
+                key={rarity}
+                type="button"
+                onClick={() =>
+                  setRarityFilter((prev) => (prev === rarity ? "ALL" : rarity))
+                }
+                className={`px-3 py-2 border font-mono text-xs text-center min-w-[76px] transition-all cursor-pointer ${
+                  isSelectedRarity
+                    ? "bg-manga-white/15 scale-105"
+                    : "bg-pitch/85 hover:bg-manga-white/10"
+                }`}
+                style={{
+                  borderColor: isSelectedRarity
+                    ? RARITY_META[rarity].color
+                    : `${RARITY_META[rarity].borderColor}66`,
+                  boxShadow: isSelectedRarity
+                    ? `0 0 14px ${RARITY_META[rarity].color}55`
+                    : undefined,
+                }}
               >
-                {rarity}
-              </div>
-              <div className="text-manga-white font-bold mt-0.5">
-                {have}/{total}
-              </div>
-            </div>
-          ))}
+                <div
+                  className="font-bold tracking-widest text-[11px]"
+                  style={{ color: RARITY_META[rarity].color }}
+                >
+                  {rarity}
+                </div>
+                <div className="text-manga-white font-bold mt-0.5">
+                  {have}/{total}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Filters Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-manga-white/15 pb-4 font-mono text-[11px]">
-        {/* Ownership Filter */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: "ALL", label: `ALL (${collectionStats.total})` },
-              { id: "COLLECTED", label: `OWNED (${collectionStats.owned})` },
-              { id: "MISSING", label: `LOCKED (${collectionStats.missing})` },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setOwnershipFilter(item.id)}
-              className={`px-3 py-1.5 border uppercase tracking-wider transition-colors ${
-                ownershipFilter === item.id
-                  ? "bg-ego-cyan text-pitch border-ego-cyan font-bold"
-                  : "border-manga-white/20 text-manga-white/70 hover:border-ego-cyan/60"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+        {/* Search Input + Ownership Filter */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="SEARCH NAME OR RARITY (UR/SSR/SR/R/N)..."
+              aria-label="Search player name or rarity in bag"
+              className="w-64 sm:w-72 pl-3 pr-7 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2 text-manga-white/60 hover:text-ego-cyan font-bold text-xs px-1"
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "ALL", label: `ALL (${collectionStats.total})` },
+                { id: "COLLECTED", label: `OWNED (${collectionStats.owned})` },
+                { id: "MISSING", label: `LOCKED (${collectionStats.missing})` },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setOwnershipFilter(item.id)}
+                className={`px-3 py-1.5 border uppercase tracking-wider transition-colors ${
+                  ownershipFilter === item.id
+                    ? "bg-ego-cyan text-pitch border-ego-cyan font-bold"
+                    : "border-manga-white/20 text-manga-white/70 hover:border-ego-cyan/60"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Rarity + Best Position + View Toggle */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
-            {(["ALL", "UR", "SSR", "SR", "R", "N"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRarityFilter(r)}
-                className={`px-2.5 py-1 border uppercase ${
-                  rarityFilter === r
-                    ? "bg-manga-white text-pitch border-manga-white font-bold"
-                    : "border-manga-white/20 text-manga-white/65 hover:text-manga-white"
-                }`}
-              >
-                {r}
-              </button>
-            ))}
+            {(["ALL", "UR", "SSR", "SR", "R", "N"] as const).map((r) => {
+              const active = rarityFilter === r;
+              const matchCount =
+                r === "ALL"
+                  ? filteredCards.length
+                  : filteredByRarityCounts.find((x) => x.rarity === r)?.count ?? 0;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRarityFilter(r)}
+                  style={
+                    active && r !== "ALL"
+                      ? {
+                          backgroundColor: RARITY_META[r].color,
+                          borderColor: RARITY_META[r].color,
+                          color: "#050507",
+                        }
+                      : undefined
+                  }
+                  className={`px-2.5 py-1 border uppercase transition-colors ${
+                    active
+                      ? "bg-manga-white text-pitch border-manga-white font-bold"
+                      : "border-manga-white/20 text-manga-white/70 hover:text-manga-white"
+                  }`}
+                >
+                  {r}
+                  {r !== "ALL" && searchQuery.trim() ? ` (${matchCount})` : ""}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-1">
@@ -237,7 +326,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
               onClick={() => setViewMode("BY_CHARACTER")}
               className={`px-2.5 py-1 border uppercase ${
                 viewMode === "BY_CHARACTER"
-                  ? "border-ego-cyan text-ego-cyan"
+                  ? "border-ego-cyan text-ego-cyan font-bold"
                   : "border-manga-white/20 text-manga-white/60"
               }`}
             >
@@ -245,10 +334,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             </button>
             <button
               type="button"
+              onClick={() => setViewMode("BY_RARITY")}
+              className={`px-2.5 py-1 border uppercase ${
+                viewMode === "BY_RARITY"
+                  ? "border-amber-400 text-amber-300 font-bold"
+                  : "border-manga-white/20 text-manga-white/60"
+              }`}
+            >
+              BY RARITY
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode("GRID")}
               className={`px-2.5 py-1 border uppercase ${
                 viewMode === "GRID"
-                  ? "border-ego-cyan text-ego-cyan"
+                  ? "border-ego-cyan text-ego-cyan font-bold"
                   : "border-manga-white/20 text-manga-white/60"
               }`}
             >
@@ -329,6 +429,67 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             );
           })}
         </div>
+      ) : viewMode === "BY_RARITY" ? (
+        <div className="space-y-6">
+          {RARITY_ORDER.map((rarity) => {
+            const rarityCards = filteredCards.filter((c) => c.rarity === rarity);
+            if (rarityCards.length === 0) return null;
+            const meta = RARITY_META[rarity];
+            const ownedInGroup = rarityCards.filter((c) =>
+              Boolean(state.ownedCards[c.id])
+            ).length;
+
+            return (
+              <div
+                key={`rarity-group-${rarity}`}
+                className="border bg-pitch/85 p-4 md:p-5"
+                style={{ borderColor: `${meta.borderColor}66` }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-manga-white/10">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="font-mono text-xs font-black px-2.5 py-0.5 text-pitch uppercase tracking-widest"
+                      style={{ backgroundColor: meta.color }}
+                    >
+                      {meta.label}
+                    </span>
+                    <h2
+                      className="font-impact text-2xl md:text-3xl font-black uppercase tracking-wide"
+                      style={{ color: meta.color }}
+                    >
+                      {meta.fullName}
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-3 font-mono text-[11px]">
+                    <span className="text-manga-white/70">
+                      {rarityCards.length} {rarityCards.length === 1 ? "CARD" : "CARDS"}
+                    </span>
+                    <span className="px-2 py-0.5 border border-manga-white/20 text-manga-white">
+                      {ownedInGroup}/{rarityCards.length} OWNED
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-4 md:gap-5 pt-1">
+                  {rarityCards.map((card) => {
+                    const owned = state.ownedCards[card.id];
+                    return (
+                      <FifaCard
+                        key={card.id}
+                        card={card}
+                        owned={owned}
+                        locked={!owned}
+                        size="md"
+                        onClick={() => setInspectedCard(card)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div className="flex flex-wrap gap-4 md:gap-5 pt-1 justify-center md:justify-start">
           {filteredCards.map((card) => {
@@ -348,8 +509,21 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       )}
 
       {filteredCards.length === 0 && (
-        <div className="border border-manga-white/15 bg-pitch/80 p-10 text-center font-mono text-sm text-manga-white/60">
-          No cards match the current filter.
+        <div className="border border-manga-white/15 bg-pitch/80 p-10 text-center font-mono text-sm text-manga-white/60 space-y-3">
+          <div>
+            {searchQuery.trim()
+              ? `No players found matching "${searchQuery.trim()}".`
+              : "No cards match the current filter."}
+          </div>
+          {searchQuery.trim() && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="px-3 py-1 border border-ego-cyan text-ego-cyan text-xs uppercase hover:bg-ego-cyan hover:text-pitch transition-colors"
+            >
+              CLEAR SEARCH
+            </button>
+          )}
         </div>
       )}
 

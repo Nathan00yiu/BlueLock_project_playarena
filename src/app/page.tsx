@@ -21,6 +21,7 @@ function EgoArenaShell() {
   const devMode = Boolean(state.devMode);
   const ownedCollectibleCount = COLLECTIBLE_CARDS.filter((c) => Boolean(state.ownedCards[c.id])).length;
   const [activeTab, setActiveTab] = useState<ActiveTab>("MATCH");
+  const [inLiveMatch, setInLiveMatch] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [auraOverride, setAuraOverride] = useState<AuraShaderPreset | null>(null);
 
@@ -69,20 +70,23 @@ function EgoArenaShell() {
         className="pointer-events-none fixed inset-0 z-0 halftone-overlay opacity-20"
       />
 
-      {/* Top Navigation HUD */}
-      <NavigationHud
-        activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setAuraOverride(null);
-          setActiveTab(tab);
-        }}
-        audioEnabled={audioEnabled}
-        onToggleAudio={handleToggleAudio}
-        accentColor={tabPreset.primaryColor}
-      />
+      {/* Top Navigation HUD (hidden inside live 11v11 matches so it never blocks the pitch or scoreboard) */}
+      {!inLiveMatch && (
+        <NavigationHud
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setAuraOverride(null);
+            setInLiveMatch(false);
+            setActiveTab(tab);
+          }}
+          audioEnabled={audioEnabled}
+          onToggleAudio={handleToggleAudio}
+          accentColor={tabPreset.primaryColor}
+        />
+      )}
 
-      {/* Slim Dev Mode Strip (visible only when DEV: ON) */}
-      {devMode && (
+      {/* Slim Dev Mode Strip (visible only when DEV: ON and outside a live match) */}
+      {devMode && !inLiveMatch && (
         <div className="relative z-30 border-b border-emerald-400/40 bg-emerald-950/80 backdrop-blur-sm px-4 md:px-8 py-2">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
             <span className="text-emerald-300 font-bold">
@@ -116,6 +120,7 @@ function EgoArenaShell() {
           <MatchArena
             onAuraOverride={setAuraOverride}
             onAudioChange={setAudioEnabled}
+            onMatchActiveChange={setInLiveMatch}
             onGoToSquad={() => setActiveTab("SQUAD")}
             onGoToScout={() => setActiveTab("SCOUT")}
           />
@@ -124,6 +129,7 @@ function EgoArenaShell() {
           <StoryModeView
             onAuraOverride={setAuraOverride}
             onAudioChange={setAudioEnabled}
+            onMatchActiveChange={setInLiveMatch}
             onGoToSquad={() => setActiveTab("SQUAD")}
             onGoToScout={() => setActiveTab("SCOUT")}
           />

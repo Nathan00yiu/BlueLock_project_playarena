@@ -15,6 +15,7 @@ import FifaCard from "./FifaCard";
 interface StoryModeViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
   onAudioChange?: (enabled: boolean) => void;
+  onMatchActiveChange?: (active: boolean) => void;
   onGoToSquad: () => void;
   onGoToScout: () => void;
 }
@@ -22,6 +23,7 @@ interface StoryModeViewProps {
 export default function StoryModeView({
   onAuraOverride,
   onAudioChange,
+  onMatchActiveChange,
   onGoToSquad,
   onGoToScout,
 }: StoryModeViewProps) {
@@ -84,6 +86,7 @@ export default function StoryModeView({
         }
         onAuraOverride={onAuraOverride}
         onAudioChange={onAudioChange}
+        onMatchActiveChange={onMatchActiveChange}
         onGoToSquad={onGoToSquad}
         onGoToScout={onGoToScout}
       />

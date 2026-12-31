@@ -1,230 +1,294 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import type { RoundResolution } from "@/engine/matchEngine";
+import React, { useCallback, useEffect, useState } from "react";
+import { formatMatchMinute, type RoundResolution } from "@/engine/matchEngine";
+import {
+  buildHomeUltPresentation,
+  getPlayerPortraitImage,
+  resolveUltCategory,
+  scaleByGameSpeed,
+  ULT_TYPE_META,
+  type GameSpeed,
+} from "@/engine/ultPresentation";
+import { FacilityPortrait } from "./FifaCard";
 
 interface UltCutInOverlayProps {
   resolution: RoundResolution;
-  /** When true, plays as the Step-1 pre-flight Ult activation anime BEFORE the ball flies on the pitch (no goal spoiler!). */
+  /** When true, plays before the ball flight on the pitch and prompts the user to watch the play unfold. */
   preFlight?: boolean;
+  gameSpeed?: GameSpeed;
   onDismiss: () => void;
 }
 
+const INTRO_DURATION_MS = 1050;
+
 /**
- * Full-Screen Cinema Single- or Multi-Ult Manga Cut-In Overlay:
- * - Only renders players who ACTUALLY fired an Ult (never shows cooling-down or no-Ult players!).
- * - Uses full viewport (w-screen h-screen) with `object-contain` so the entire manga page spread
- *   is displayed cleanly without ever getting cropped or cut off.
- * - Multi-Ult combos play each player's full-screen manga page in sequence, then reveal a
- *   full-screen side-by-side split showcase!
+ * Two-Step Full-Screen Manga Ult Cut-In Overlay:
+ * - STEP 1 (INTRO): Shows the activated Player Name, Ult Name, and Ult Type
+ *   (PASS ULT / DRIBBLE ULT / DEFENSE ULT / SHOOTING ULT).
+ * - STEP 2 (RESULT): Reveals the full uncropped Ult manga image(s) AND clearly
+ *   displays whether the Ult SUCCEEDED or FAILED!
  */
 export default function UltCutInOverlay({
   resolution,
   preFlight = false,
+  gameSpeed = 1,
   onDismiss,
 }: UltCutInOverlayProps) {
   const ultPlayers = resolution.ultParticipants;
-  const isMultiUlt = ultPlayers.length > 1;
-  const [step, setStep] = useState<number>(isMultiUlt ? 0 : ultPlayers.length);
+  const presentation = buildHomeUltPresentation(resolution);
+  const [stage, setStage] = useState<"INTRO" | "RESULT">("INTRO");
 
-  // Auto-advance multi-ult sequence beats smoothly
+  const handleAdvance = useCallback(() => {
+    if (stage === "INTRO") {
+      setStage("RESULT");
+      return;
+    }
+    onDismiss();
+  }, [stage, onDismiss]);
+
+  // Reset to Step 1 whenever a brand-new resolution is presented
   useEffect(() => {
-    if (!isMultiUlt || step >= ultPlayers.length) return;
+    setStage("INTRO");
+  }, [resolution]);
+
+  // Auto-advance from Step 1 (Player / Ult / Type) -> Step 2 (Ult Image + Success/Fail)
+  useEffect(() => {
+    if (stage !== "INTRO") return;
     const t = window.setTimeout(() => {
-      setStep((s) => s + 1);
-    }, 950);
+      setStage("RESULT");
+    }, Math.round(scaleByGameSpeed(INTRO_DURATION_MS, gameSpeed)));
     return () => window.clearTimeout(t);
-  }, [isMultiUlt, step, ultPlayers.length]);
+  }, [stage, gameSpeed]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
+      if (e.key === "Escape") {
         e.preventDefault();
-        if (isMultiUlt && step < ultPlayers.length) {
-          setStep(ultPlayers.length);
-        } else {
-          onDismiss();
-        }
+        onDismiss();
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleAdvance();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMultiUlt, step, ultPlayers.length, onDismiss]);
+  }, [handleAdvance, onDismiss]);
 
-  if (ultPlayers.length === 0) return null;
+  if (!presentation || ultPlayers.length === 0) return null;
 
-  const isSuperGoal = resolution.shotTier === "SUPER_GOAL";
-  const isSteal = resolution.shotTier === "STEAL";
-  const isSuperClear = resolution.shotTier === "SUPER_CLEAR";
-  const isHomeSuccess =
-    resolution.outcome === "HOME_GOAL" ||
-    resolution.outcome === "HOME_DEFENSE_SAVE";
-  const isGoal =
-    resolution.outcome === "HOME_GOAL" || resolution.outcome === "AWAY_GOAL";
-
-  const bannerColor = preFlight
-    ? resolution.actionType === "PASS_ULT"
-      ? "#A855F7"
-      : resolution.actionType === "DRIBBLE_ULT"
-      ? "#34D399"
-      : resolution.phase === "DEFENSE"
-      ? "#10B981"
-      : "#F5C451"
-    : isSuperGoal
-    ? "#F5C451"
-    : isSteal
-    ? "#00FFA3"
-    : isSuperClear
-    ? "#10B981"
-    : resolution.shotTier === "NORMAL_BLOCK"
-    ? "#38BDF8"
-    : resolution.outcome === "HOME_GOAL"
-    ? "#00D1FF"
-    : resolution.outcome === "HOME_CLOSE_MISS"
-    ? "#F59E0B"
-    : "#FF1E56";
-
-  const tierLabel = preFlight
-    ? resolution.actionType === "PASS_ULT"
-      ? "PASS ULT ACTIVATED!!"
-      : resolution.actionType === "DRIBBLE_ULT"
-      ? "DRIBBLE ULT ACTIVATED!!"
-      : resolution.phase === "DEFENSE"
-      ? "DEFENSE ULT ACTIVATED!!"
-      : "SHOOT ULT ACTIVATED!!"
-    : resolution.actionType === "PASS_ULT"
-    ? resolution.ballRecovered
-      ? "PASS ULT!! CHAIN READY"
-      : "PASS ULT INTERCEPTED"
-    : resolution.actionType === "DRIBBLE_ULT"
-    ? resolution.ballRecovered
-      ? "DRIBBLE ULT!! PA BREACH"
-      : "DRIBBLE STOPPED"
-    : isSuperGoal
-    ? "SUPER GOAL"
-    : resolution.shotTier === "GOAL"
-    ? "GOAL"
-    : isSteal
-    ? "CLEAN STEAL"
-    : isSuperClear
-    ? "SUPER CLEAR"
-    : resolution.shotTier === "NORMAL_BLOCK"
-    ? "NORMAL BLOCK"
-    : resolution.outcome === "HOME_CLOSE_MISS"
-    ? "CROSSBAR // BLOCKED"
-    : resolution.shotTier === "BLOCKED"
-    ? "SHOT BLOCKED"
-    : "CONCEDED";
-
+  const { ultTypeMeta, verdict } = presentation;
+  const timeLabel = formatMatchMinute(
+    resolution.matchMinute,
+    resolution.matchAddedMinute
+  );
   const totalPower = Math.max(1, resolution.homePower + resolution.awayPower);
   const homePct = Math.max(
     18,
     Math.min(82, Math.round((resolution.homePower / totalPower) * 100))
   );
+  const isGoal =
+    resolution.outcome === "HOME_GOAL" || resolution.outcome === "AWAY_GOAL";
+  const isMultiUlt = ultPlayers.length > 1;
 
   // =========================================================================
-  // BEAT 0..N-1: FULL-SCREEN SEQUENTIAL INDIVIDUAL ULT MANGA PAGE
+  // STEP 1: ACTIVATION CALLOUT — PLAYER NAME, ULT NAME & ULT TYPE
   // =========================================================================
-  if (isMultiUlt && step < ultPlayers.length) {
-    const p = ultPlayers[step];
-    const actor = p.actor;
-    const ult =
-      resolution.phase === "ATTACK"
-        ? actor.card.attackUlt
-        : actor.card.defenseUlt;
-    const isFinalUlt = step === ultPlayers.length - 1;
-    const roleBeat =
-      p.ultCategory === "PASS"
-        ? "PASS ULT // CHAIN SETUP"
-        : p.ultCategory === "DRIBBLE"
-        ? "DRIBBLE ULT // PA BREAKTHROUGH"
-        : p.ultCategory === "SHOOT"
-        ? "SHOOT ULT // FINISHER"
-        : p.ultCategory === "DEFENSE"
-        ? "DEFENSE ULT // LOCKDOWN"
-        : resolution.phase === "ATTACK"
-        ? isFinalUlt
-          ? "FINISHING ULT"
-          : "SUPER PASS // SETUP ULT"
-        : isFinalUlt
-        ? "LOCKDOWN ULT"
-        : "PRESSURE // ASSIST ULT";
-
+  if (stage === "INTRO") {
     return (
       <div
-        className="fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
-        onClick={() => setStep((s) => s + 1)}
+        role="dialog"
+        aria-label="Ult Activation"
+        className="fixed inset-0 z-50 bg-pitch/92 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer overflow-hidden"
+        onClick={handleAdvance}
       >
         <div
-          key={`beat-${actor.slotIndex}-${step}`}
-          className="relative w-full max-w-4xl max-h-[88vh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 speed-lines-bg opacity-65"
+        />
+
+        <div
+          className="relative w-full max-w-4xl border-y-4 border-x-2 bg-pitch/95 overflow-hidden animate-ult-intro-reveal"
           style={{
-            borderColor: actor.card.accentColor,
-            boxShadow: `0 0 70px ${actor.card.accentColor}66`,
+            borderColor: ultTypeMeta.color,
+            boxShadow: `0 0 95px ${ultTypeMeta.color}66`,
           }}
         >
-          {/* Uncropped Manga Page Stage */}
-          <div className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-pitch overflow-hidden">
-            {p.panelImage ? (
-              <>
-                <img
-                  src={p.panelImage}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-20 scale-110 pointer-events-none"
-                />
-                <img
-                  src={p.panelImage}
-                  alt={`${actor.card.name} combo Ult`}
-                  className="relative z-10 w-full max-h-[68vh] object-contain pointer-events-none"
-                />
-              </>
-            ) : (
-              <div className="w-full h-[360px] speed-lines-bg opacity-70 pointer-events-none" />
-            )}
+          {/* Ambient radial glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-25"
+            style={{
+              background: `radial-gradient(circle at 50% 45%, ${ultTypeMeta.color}, transparent 68%)`,
+            }}
+          />
 
-            <div className="absolute top-3 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 bg-amber-300 text-pitch font-bold shadow-lg">
-                  COMBO {step + 1} / {ultPlayers.length}
+          {/* Top Metadata Strip */}
+          <div className="relative z-10 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="px-2.5 py-0.5 font-black text-pitch"
+                style={{ backgroundColor: ultTypeMeta.color }}
+              >
+                {ultTypeMeta.label}
+              </span>
+              <span className="text-manga-white/70">
+                BLUE LOCK XI // {timeLabel}
+              </span>
+              {resolution.usedFlow && (
+                <span className="px-2 py-0.5 bg-amber-300 text-pitch font-black">
+                  FLOW +32%!!
                 </span>
+              )}
+            </div>
+            <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
+              STEP 1 / 2 · CLICK TO REVEAL &raquo;
+            </span>
+          </div>
+
+          {/* Main Activation Centerpiece: Big Player Portrait + Player Name / Ult Name / Ult Type */}
+          <div className="relative z-10 px-6 sm:px-10 py-7 sm:py-10 flex flex-col md:flex-row items-center justify-center gap-6 sm:gap-9">
+            {/* Large Recognizable Player Portrait Card */}
+            <div
+              className="relative w-44 h-56 sm:w-52 sm:h-64 shrink-0 border-2 bg-gradient-to-b from-black/75 via-pitch to-black overflow-hidden flex items-end justify-center shadow-2xl"
+              style={{
+                borderColor: presentation.actorAccentColor,
+                boxShadow: `0 0 42px ${presentation.actorAccentColor}55`,
+              }}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-30"
+                style={{
+                  background: `radial-gradient(circle at 50% 35%, ${presentation.actorAccentColor}, transparent 72%)`,
+                }}
+              />
+              {presentation.playerImage ? (
+                <img
+                  src={presentation.playerImage}
+                  alt={presentation.playerName}
+                  className="relative z-10 w-full h-full object-contain object-bottom drop-shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
+                />
+              ) : (
+                <div className="relative z-10 w-full h-full p-2">
+                  <FacilityPortrait card={presentation.playerCard} />
+                </div>
+              )}
+
+              {/* Rarity & Position Corner Badges */}
+              <div className="absolute top-2 left-2 z-20 flex items-center gap-1 font-mono text-[9px] font-black uppercase">
                 <span
-                  className="px-2.5 py-0.5 font-bold text-pitch shadow-lg"
-                  style={{ backgroundColor: actor.card.accentColor }}
+                  className="px-1.5 py-0.5 text-pitch"
+                  style={{ backgroundColor: presentation.actorAccentColor }}
                 >
-                  {roleBeat}
+                  {presentation.playerRarity}
+                </span>
+                <span className="px-1.5 py-0.5 bg-pitch/85 border border-manga-white/30 text-manga-white">
+                  {presentation.playerPosition}
                 </span>
               </div>
-              <span className="font-mono text-[10px] tracking-[0.18em] text-manga-white/85 bg-pitch/80 px-2 py-0.5 border border-manga-white/25">
-                CLICK TO SKIP &raquo;
-              </span>
+              {presentation.playerJerseyNumber && (
+                <span className="absolute top-2 right-2 z-20 px-1.5 py-0.5 bg-pitch/85 border border-manga-white/25 font-mono text-[9px] font-bold text-manga-white/85">
+                  {presentation.playerJerseyNumber}
+                </span>
+              )}
+              <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-pitch via-pitch/85 to-transparent px-2.5 py-1.5 text-center">
+                <div className="font-impact text-lg font-black uppercase tracking-wide text-manga-white leading-none truncate">
+                  {presentation.playerShortName}
+                </div>
+              </div>
+            </div>
+
+            {/* Activation Text Block */}
+            <div className="flex flex-col items-center md:items-start text-center md:text-left gap-3 max-w-2xl min-w-0">
+              {/* Ult Type Pill */}
+              <div
+                className="manga-cut-badge px-5 py-1.5 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-pitch shadow-xl"
+                style={{
+                  backgroundColor: ultTypeMeta.color,
+                  boxShadow: `0 0 30px ${ultTypeMeta.color}88`,
+                }}
+              >
+                ⚡ {ultTypeMeta.label} ACTIVATED
+              </div>
+
+              {/* Player Name */}
+              <div>
+                <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.26em] text-manga-white/60">
+                  PLAYER
+                </div>
+                <div
+                  className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none mt-0.5"
+                  style={{ color: presentation.actorAccentColor }}
+                >
+                  {presentation.playerName}
+                </div>
+                {presentation.playerJapaneseName && (
+                  <div className="font-mono text-[10px] text-manga-white/55 tracking-[0.18em] mt-0.5">
+                    {presentation.playerJapaneseName}
+                  </div>
+                )}
+              </div>
+
+              {/* Huge Ult Name */}
+              <div className="space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-manga-white/55">
+                  ULTIMATE TECHNIQUE
+                </div>
+                <h2
+                  className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
+                  style={{
+                    textShadow: `0 0 34px ${ultTypeMeta.color}aa, 0 4px 16px rgba(0,0,0,0.95)`,
+                  }}
+                >
+                  {presentation.ultName}
+                </h2>
+                <div
+                  className="font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.24em] pt-0.5"
+                  style={{ color: ultTypeMeta.color }}
+                >
+                  {ultTypeMeta.tagline}
+                </div>
+              </div>
             </div>
           </div>
 
-          <div
-            className="relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3 flex flex-wrap items-center justify-between gap-3"
-            style={{ borderColor: actor.card.accentColor }}
-          >
-            <div className="flex items-baseline flex-wrap gap-3">
-              <h2
-                className="font-impact text-3xl md:text-4xl font-black uppercase tracking-tight leading-none"
-                style={{
-                  color: "#F5F5F5",
-                  textShadow: `0 0 20px ${actor.card.accentColor}`,
-                }}
-              >
-                {ult.impactWord}
-              </h2>
-              <span
-                className="font-mono text-xs font-bold uppercase tracking-[0.18em]"
-                style={{ color: actor.card.accentColor }}
-              >
-                {ult.name}
+          {/* Multi-Ult Chain / Combo Breakdown with Player Portraits */}
+          {isMultiUlt && (
+            <div className="relative z-10 mx-6 mb-5 border border-manga-white/20 bg-pitch/85 px-4 py-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] uppercase">
+              <span className="px-2 py-0.5 bg-amber-300 text-pitch font-black">
+                {ultPlayers.length}× ULT COMBO
               </span>
+              {ultPlayers.map((p, idx) => {
+                const cat = resolveUltCategory(resolution, p);
+                const meta = ULT_TYPE_META[cat];
+                const thumb = getPlayerPortraitImage(p.actor.card);
+                return (
+                  <React.Fragment key={`intro-chain-${p.actor.slotIndex}-${idx}`}>
+                    {idx > 0 && <span className="text-manga-white/40">&rarr;</span>}
+                    <span className="px-2 py-1 border border-manga-white/20 bg-black/60 text-manga-white inline-flex items-center gap-1.5">
+                      {thumb && (
+                        <img
+                          src={thumb}
+                          alt={p.actor.card.shortName}
+                          className="w-6 h-6 rounded-full object-cover object-top border border-manga-white/35 bg-pitch shrink-0"
+                        />
+                      )}
+                      <strong style={{ color: meta.color }}>{meta.shortLabel}</strong>{" "}
+                      {p.actor.card.shortName}: {p.actionName}
+                    </span>
+                  </React.Fragment>
+                );
+              })}
             </div>
-            <div className="font-mono text-[11px] text-manga-white/75 tracking-[0.16em] uppercase">
-              {actor.card.name} // {actor.card.japaneseName}
-            </div>
+          )}
+
+          {/* Bottom Progress Bar Hint */}
+          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
+            <span>REVEALING ULT PANEL &amp; OUTCOME...</span>
+            <span style={{ color: ultTypeMeta.color }} className="font-bold">
+              CLICK / SPACE TO SKIP &rarr;
+            </span>
           </div>
         </div>
       </div>
@@ -232,216 +296,258 @@ export default function UltCutInOverlay({
   }
 
   // =========================================================================
-  // FINAL FRAME: FULL-SCREEN SINGLE OR SPLIT-SCREEN MULTI-ULT CELEBRATION
+  // STEP 2: ULT IMAGE + CLEAR SUCCESS / FAILED RESULT VERDICT
   // =========================================================================
-  const leadUlt = ultPlayers[ultPlayers.length - 1];
-  const primaryUltSkill =
-    resolution.phase === "ATTACK"
-      ? leadUlt.actor.card.attackUlt
-      : leadUlt.actor.card.defenseUlt;
-
   return (
     <div
-      className="fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4"
+      role="dialog"
+      aria-label="Ult Result"
+      className="fixed inset-0 z-50 bg-pitch/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 cursor-pointer"
       onClick={onDismiss}
     >
       <div
-        className={`relative w-full max-w-5xl max-h-[90vh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
-          isGoal && !preFlight ? "animate-impact-shake" : ""
+        className={`relative w-full max-w-5xl max-h-[92vh] border-2 bg-pitch flex flex-col overflow-hidden animate-cutin-slide ${
+          isGoal && verdict.succeeded ? "animate-impact-shake" : ""
         }`}
         style={{
-          borderColor: bannerColor,
-          boxShadow:
-            isSuperGoal || isSteal
-              ? `0 0 75px ${bannerColor}77`
-              : `0 0 50px ${bannerColor}55`,
+          borderColor: verdict.accentColor,
+          boxShadow: `0 0 75px ${verdict.accentColor}66`,
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Centered Manga Page Stage (fits entire page with zero cropping!) */}
-        <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-pitch">
-          {ultPlayers.length === 1 ? (
-            <div className="relative w-full flex items-center justify-center bg-pitch">
-              {leadUlt.panelImage ? (
+        {/* Top Identity Bar: Player Portrait + Ult Type + Player Name + Ult Name + Verdict Pill */}
+        <div className="relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="w-9 h-9 rounded-full border-2 overflow-hidden bg-pitch shrink-0 flex items-center justify-center"
+              style={{ borderColor: presentation.actorAccentColor }}
+            >
+              {presentation.playerImage ? (
+                <img
+                  src={presentation.playerImage}
+                  alt={presentation.playerName}
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <FacilityPortrait card={presentation.playerCard} />
+              )}
+            </div>
+            <span
+              className="px-2.5 py-0.5 font-black text-pitch shadow-lg"
+              style={{ backgroundColor: ultTypeMeta.color }}
+            >
+              {ultTypeMeta.label}
+            </span>
+            <span className="font-bold text-manga-white">
+              {presentation.playerName}
+            </span>
+            <span className="text-manga-white/45">//</span>
+            <span
+              className="font-bold"
+              style={{ color: ultTypeMeta.color }}
+            >
+              {presentation.ultName}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-manga-white/60">{timeLabel}</span>
+            {resolution.usedFlow && (
+              <span className="px-2 py-0.5 bg-amber-300 text-pitch font-black">
+                FLOW +32%!!
+              </span>
+            )}
+            <span
+              className="px-2.5 py-0.5 font-black shadow-lg"
+              style={{
+                backgroundColor: verdict.accentColor,
+                color: verdict.succeeded ? "#050507" : "#F5F5F5",
+              }}
+            >
+              {verdict.shortStatus}
+            </span>
+          </div>
+        </div>
+
+        {/* Centered Uncropped Manga Ult Image Stage + Prominent SUCCESS / FAILED Stamp */}
+        <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-black flex items-center justify-center">
+          {!isMultiUlt ? (
+            <div className="relative w-full h-full flex items-center justify-center bg-pitch">
+              {presentation.panelImage ? (
                 <>
                   <img
-                    src={leadUlt.panelImage}
+                    src={presentation.panelImage}
                     alt=""
                     aria-hidden="true"
                     className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-20 scale-110 pointer-events-none"
                   />
                   <img
-                    key={leadUlt.panelImage}
-                    src={leadUlt.panelImage}
-                    alt={`${leadUlt.actor.card.name} — ${tierLabel}`}
-                    className={`relative z-10 w-full max-h-[68vh] object-contain pointer-events-none ${
-                      preFlight || isSuperGoal || isSteal
+                    key={presentation.panelImage}
+                    src={presentation.panelImage}
+                    alt={`${presentation.playerName} — ${presentation.ultName}`}
+                    className={`relative z-10 w-full max-h-[64vh] object-contain pointer-events-none ${
+                      verdict.succeeded
                         ? "contrast-110"
-                        : resolution.shotTier === "BLOCKED" ||
-                          resolution.shotTier === "CONCEDED"
-                        ? "opacity-75 grayscale-[25%]"
-                        : ""
+                        : "opacity-80 grayscale-[28%]"
                     }`}
                   />
                 </>
+              ) : presentation.fallbackPortrait ? (
+                <img
+                  src={presentation.fallbackPortrait}
+                  alt={`${presentation.playerName} — ${presentation.ultName}`}
+                  className={`relative z-10 max-h-[54vh] object-contain pointer-events-none ${
+                    verdict.succeeded ? "" : "opacity-75 grayscale-[25%]"
+                  }`}
+                />
               ) : (
-                <div className="w-full h-[340px] speed-lines-bg opacity-70 pointer-events-none" />
-              )}
-
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-20 z-10"
-                style={{
-                  background:
-                    "linear-gradient(180deg, rgba(5,5,7,0.82) 0%, transparent 100%)",
-                }}
-              />
-
-              <div className="absolute top-3 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className="px-2.5 py-0.5 font-bold text-pitch shadow-lg"
-                    style={{ backgroundColor: leadUlt.actor.card.accentColor }}
-                  >
-                    {resolution.matchMinute}&apos; // {resolution.phase} ULT
-                  </span>
-                  <span
-                    className="px-2.5 py-0.5 font-bold text-pitch shadow-lg"
-                    style={{ backgroundColor: bannerColor }}
-                  >
-                    {tierLabel}
-                  </span>
-                  {!preFlight && resolution.scorerShortName && (
-                    <span className="px-2.5 py-0.5 bg-manga-white text-pitch font-bold shadow-lg">
-                      ⚽ {resolution.scorerShortName} {resolution.matchMinute}&apos;
-                    </span>
-                  )}
-                  {resolution.usedFlow && (
-                    <span className="px-2.5 py-0.5 bg-amber-300 text-pitch font-bold shadow-lg">
-                      FLOW +35%!!
-                    </span>
-                  )}
-                </div>
-
-                <div className="hidden sm:flex items-center gap-2 bg-pitch/80 px-2.5 py-0.5 border border-manga-white/25">
-                  <span
-                    className="font-bold"
-                    style={{ color: leadUlt.actor.card.accentColor }}
-                  >
-                    {primaryUltSkill.name}
-                  </span>
-                  <span className="text-manga-white/60">
-                    // {leadUlt.actor.card.shortName}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* MULTI-ULT SPLIT SHOWCASE (2 or 3 uncropped manga pages side by side!) */
-            <div className="relative w-full flex bg-pitch">
-              {ultPlayers.map((p, idx) => (
-                <div
-                  key={`split-${p.actor.slotIndex}-${idx}`}
-                  className="relative flex-1 min-w-0 overflow-hidden border-r last:border-r-0 border-manga-white/25 flex items-center justify-center bg-pitch"
-                >
-                  {p.panelImage ? (
-                    <>
-                      <img
-                        src={p.panelImage}
-                        alt=""
-                        aria-hidden="true"
-                        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-20 scale-110 pointer-events-none"
-                      />
-                      <img
-                        src={p.panelImage}
-                        alt={p.actor.card.name}
-                        className="relative z-10 w-full max-h-[64vh] object-contain pointer-events-none"
-                      />
-                    </>
-                  ) : (
-                    <div className="w-full h-[320px] speed-lines-bg opacity-70" />
-                  )}
-
-                  <div className="absolute bottom-2.5 left-2.5 z-20 flex flex-col gap-1">
-                    <span
-                      className="self-start px-2 py-0.5 font-mono text-[9px] font-bold text-pitch uppercase tracking-wider shadow-lg"
-                      style={{ backgroundColor: p.actor.card.accentColor }}
-                    >
-                      #{idx + 1} {p.actor.card.shortName}
-                    </span>
-                    <span className="font-mono text-[9px] font-bold uppercase text-manga-white bg-pitch/85 px-2 py-0.5 self-start border border-manga-white/25">
-                      {p.actionName}
-                    </span>
+                <div className="w-full h-[320px] speed-lines-bg opacity-70 flex flex-col items-center justify-center gap-2 pointer-events-none">
+                  <div className="font-impact text-5xl text-manga-white uppercase">
+                    {presentation.impactWord}
+                  </div>
+                  <div className="font-mono text-xs text-manga-white/75 uppercase">
+                    {presentation.playerName} — {presentation.ultName}
                   </div>
                 </div>
-              ))}
+              )}
+            </div>
+          ) : (
+            /* MULTI-ULT SPLIT SHOWCASE (2 or 3 uncropped manga pages side by side) */
+            <div className="relative w-full flex bg-pitch">
+              {ultPlayers.map((p, idx) => {
+                const pCat = resolveUltCategory(resolution, p);
+                const pMeta = ULT_TYPE_META[pCat];
+                const imgSrc =
+                  p.panelImage ||
+                  p.actor.card.panelImage ||
+                  p.actor.card.cutoutImage ||
+                  "";
+                return (
+                  <div
+                    key={`split-${p.actor.slotIndex}-${idx}`}
+                    className="relative flex-1 min-w-0 overflow-hidden border-r last:border-r-0 border-manga-white/25 flex items-center justify-center bg-pitch"
+                  >
+                    {imgSrc ? (
+                      <>
+                        <img
+                          src={imgSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-20 scale-110 pointer-events-none"
+                        />
+                        <img
+                          src={imgSrc}
+                          alt={`${p.actor.card.name} — ${p.actionName}`}
+                          className={`relative z-10 w-full max-h-[60vh] object-contain pointer-events-none ${
+                            verdict.succeeded
+                              ? ""
+                              : "opacity-80 grayscale-[25%]"
+                          }`}
+                        />
+                      </>
+                    ) : (
+                      <div className="w-full h-[300px] speed-lines-bg opacity-70" />
+                    )}
 
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] whitespace-nowrap">
-                <span
-                  className="px-2.5 py-0.5 font-bold text-pitch shadow-xl"
-                  style={{ backgroundColor: bannerColor }}
-                >
-                  {tierLabel} {resolution.matchMinute}&apos;
-                </span>
-                {!preFlight && resolution.scorerShortName && (
-                  <span className="px-2.5 py-0.5 bg-manga-white text-pitch font-bold shadow-xl">
-                    ⚽ {resolution.scorerShortName} {resolution.matchMinute}&apos;
-                  </span>
-                )}
-                {resolution.synergyTitle && (
-                  <span className="px-2.5 py-0.5 bg-pitch/90 border border-amber-300/80 text-amber-200 font-bold shadow-xl">
-                    {resolution.synergyTitle}
-                  </span>
-                )}
-                {resolution.usedFlow && (
-                  <span className="px-2 py-0.5 bg-amber-300 text-pitch font-bold">
-                    FLOW +35%!!
-                  </span>
-                )}
-              </div>
+                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex items-end gap-2">
+                      <div
+                        className="w-10 h-10 rounded-full border-2 overflow-hidden bg-pitch shrink-0 shadow-lg"
+                        style={{ borderColor: p.actor.card.accentColor }}
+                      >
+                        {getPlayerPortraitImage(p.actor.card) ? (
+                          <img
+                            src={getPlayerPortraitImage(p.actor.card)}
+                            alt={p.actor.card.name}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
+                          <FacilityPortrait card={p.actor.card} />
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className="px-2 py-0.5 font-mono text-[9px] font-black text-pitch uppercase tracking-wider shadow-lg"
+                            style={{ backgroundColor: pMeta.color }}
+                          >
+                            {pMeta.label}
+                          </span>
+                          <span className="px-2 py-0.5 font-mono text-[9px] font-bold bg-pitch/90 text-manga-white uppercase border border-manga-white/25">
+                            #{idx + 1} {p.actor.card.name}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[9px] font-bold uppercase text-manga-white bg-pitch/85 px-2 py-0.5 self-start border border-manga-white/25">
+                          {p.actionName}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {resolution.synergyTitle && (
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 bg-pitch/90 border border-amber-300/80 text-amber-200 font-mono text-[10px] font-bold uppercase tracking-[0.18em] shadow-xl whitespace-nowrap">
+                  {resolution.synergyTitle}
+                </div>
+              )}
             </div>
           )}
+
+          {/* PROMINENT SUCCESS / FAILED VERDICT STAMP OVER THE ULT IMAGE */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+            <div
+              className="animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 sm:py-3 bg-pitch/90 border-2 backdrop-blur-sm text-center"
+              style={{
+                borderColor: verdict.accentColor,
+                boxShadow: `0 0 42px ${verdict.accentColor}77, 0 8px 28px rgba(0,0,0,0.92)`,
+              }}
+            >
+              <div className="flex items-center justify-center gap-2 font-mono text-[10px] sm:text-xs font-black uppercase tracking-[0.24em]">
+                <span style={{ color: ultTypeMeta.color }}>
+                  {ultTypeMeta.label}
+                </span>
+                <span className="text-manga-white/40">•</span>
+                <span
+                  style={{ color: verdict.accentColor }}
+                >
+                  {verdict.detailLabel}
+                </span>
+              </div>
+              <div
+                className="font-impact text-4xl sm:text-6xl font-black uppercase tracking-wider leading-none mt-1"
+                style={{
+                  color: verdict.accentColor,
+                  textShadow: `0 0 28px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
+                }}
+              >
+                {verdict.succeeded ? "ULT SUCCESS!!" : "ULT FAILED!!"}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* COMPACT BOTTOM BROADCAST BAR */}
         <div
           className="relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3.5"
-          style={{ borderColor: bannerColor }}
+          style={{ borderColor: verdict.accentColor }}
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="font-impact text-2xl md:text-3xl font-black uppercase tracking-wide leading-none"
-                  style={{ color: bannerColor }}
+                  style={{ color: verdict.accentColor }}
                 >
-                  {preFlight
-                    ? `${leadUlt.actor.card.shortName} — ${leadUlt.actionName}!!`
-                    : resolution.headline}
+                  {resolution.headline}
                 </span>
-                {!preFlight && resolution.scorerName && (
+                {resolution.scorerName && (
                   <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 border border-amber-300/70 bg-amber-400/15 text-amber-200">
-                    ⚽ {resolution.scorerName} ({resolution.matchMinute}&apos;)
-                  </span>
-                )}
-                {!preFlight &&
-                  resolution.phase === "DEFENSE" &&
-                  resolution.ballRecovered !== null && (
-                  <span
-                    className={`font-mono text-[10px] font-bold uppercase px-2 py-0.5 border ${
-                      resolution.ballRecovered
-                        ? "border-emerald-400/70 bg-emerald-400/15 text-emerald-300"
-                        : "border-amber-400/70 bg-amber-400/15 text-amber-300"
-                    }`}
-                  >
-                    {resolution.ballRecovered ? "BALL RECOVERED" : "LOOSE BALL"}
+                    ⚽ {resolution.scorerName} ({timeLabel})
                   </span>
                 )}
               </div>
-              <div className="font-mono text-[11px] text-manga-white/70 mt-0.5 truncate max-w-xl">
-                {preFlight
-                  ? "Click to watch the ball play out on the pitch!"
-                  : resolution.subline}
+              <div className="font-mono text-[11px] text-manga-white/75 mt-1 truncate max-w-xl">
+                {resolution.subline}
               </div>
             </div>
 
@@ -461,9 +567,9 @@ export default function UltCutInOverlay({
                     className="h-full transition-all duration-500"
                     style={{
                       width: `${homePct}%`,
-                      background: isHomeSuccess
-                        ? `linear-gradient(90deg, ${bannerColor}, #F5F5F5)`
-                        : `linear-gradient(90deg, #0066FF, ${bannerColor})`,
+                      background: verdict.succeeded
+                        ? `linear-gradient(90deg, ${verdict.accentColor}, #F5F5F5)`
+                        : `linear-gradient(90deg, #0066FF, ${verdict.accentColor})`,
                     }}
                   />
                 </div>

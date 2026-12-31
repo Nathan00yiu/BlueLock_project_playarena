@@ -34,6 +34,9 @@ import {
 import {
   applyHalftimeSubstitution,
   chooseSmartAutoPassTarget,
+  classifyPassDribbleBlock,
+  classifyPaShotBlock,
+  computePaShotGoalChance,
   computeSoftClashWinChance,
   createMatchState,
   evaluateDribbleThreat,
@@ -48,6 +51,7 @@ import {
   getSelectablePlayers,
   getStrikerPaShotMult,
   getUltsRemaining,
+  isOnlyGkInPa,
   pickAwayThreat,
   HALF_TIME_MINUTE,
   isUltAvailableThisHalf,
@@ -74,6 +78,14 @@ import {
 } from "../pitchMotion.ts";
 import { FORMATIONS } from "../../data/formations.ts";
 import { withBasePath } from "../../lib/assetPath.ts";
+import {
+  buildClashUltSummary,
+  buildHomeUltPresentation,
+  evaluateRivalUltVerdict,
+  GAME_SPEED_OPTIONS,
+  scaleByGameSpeed,
+  ULT_TYPE_META,
+} from "../ultPresentation.ts";
 
 describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
   it("contains exact requested rarity tiers for all 41 Blue Lock characters (87 collectible cards)", () => {
@@ -1258,5 +1270,502 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
     assert.equal(homePostGoalTarget.targetActor.role, "MF");
     assert.equal(homePostGoalTarget.normalSuccessPct, 100);
     assert.equal(homePostGoalTarget.isKickoffTarget, true);
+  });
+
+  it("presents player name, exact ult name, ult type, ult image, and success/fail verdict for Pass, Dribble, Defense, and Shooting ults", () => {
+    const lineup = Array(11).fill("facility_dfc_n");
+    lineup[0] = "aiku_ssr";     // DEFENSE
+    lineup[5] = "sae_ur";       // PASS + SHOOT
+    lineup[8] = "isagi_ur";     // SHOOT + PASS
+    lineup[9] = "rin_ssr";      // SHOOT + DRIBBLE
+    const owned: Record<string, OwnedCardState> = {
+      aiku_ssr: { cardId: "aiku_ssr", level: 30, stars: 3, copies: 4, obtainedAt: 0 },
+      sae_ur: { cardId: "sae_ur", level: 30, stars: 3, copies: 4, obtainedAt: 0 },
+      isagi_ur: { cardId: "isagi_ur", level: 30, stars: 3, copies: 4, obtainedAt: 0 },
+      rin_ssr: { cardId: "rin_ssr", level: 30, stars: 3, copies: 4, obtainedAt: 0 },
+      facility_dfc_n: { cardId: "facility_dfc_n", level: 1, stars: 0, copies: 1, obtainedAt: 0 },
+    };
+
+    const baseState = {
+      ...createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.1),
+      isKickoffPass: false,
+    };
+
+    // 1. PASS ULT (Success & Fail) — verifies Isagi's 2nd Ult shows exact Pass Ult name (not Direct Shot!)
+    const isagiPassUlt = getAvailableUltsForActor(baseState, baseState.homeActors[8], ["PASS"])[0];
+    assert.ok(isagiPassUlt);
+    const passSuccessState = resolveTacticalPass(
+      { ...baseState, ballCarrierSlot: 8 },
+      9,
+      isagiPassUlt.id,
+      false,
+      () => 0.01
+    );
+    const passSuccessPres = buildHomeUltPresentation(passSuccessState.lastResolution!)!;
+    assert.equal(passSuccessPres.playerName, baseState.homeActors[8].card.name);
+    assert.equal(passSuccessPres.ultName, isagiPassUlt.name);
+    assert.equal(passSuccessPres.ultCategory, "PASS");
+    assert.equal(passSuccessPres.ultTypeMeta.label, "PASS ULT");
+    assert.ok(passSuccessPres.playerImage.includes("/cards/isagi_ur.webp"));
+    assert.ok(passSuccessPres.panelImage.length > 0);
+    assert.equal(passSuccessPres.verdict.succeeded, true);
+    assert.equal(passSuccessPres.verdict.shortStatus, "SUCCESS");
+
+    const passFailState = resolveTacticalPass(
+      { ...baseState, ballCarrierSlot: 8 },
+      9,
+      isagiPassUlt.id,
+      false,
+      () => 0.999
+    );
+    const passFailPres = buildHomeUltPresentation(passFailState.lastResolution!)!;
+    assert.equal(passFailPres.ultCategory, "PASS");
+    assert.equal(passFailPres.verdict.succeeded, false);
+    assert.equal(passFailPres.verdict.shortStatus, "FAILED");
+
+    // 2. DRIBBLE ULT (Success & Fail)
+    const rinDribbleUlt = getAvailableUltsForActor(baseState, baseState.homeActors[9], ["DRIBBLE"])[0];
+    assert.ok(rinDribbleUlt);
+    const dribbleSuccessState = resolveTacticalDribble(
+      { ...baseState, ballCarrierSlot: 9 },
+      rinDribbleUlt.id,
+      false,
+      () => 0.01
+    );
+    const dribbleSuccessPres = buildHomeUltPresentation(dribbleSuccessState.lastResolution!)!;
+    assert.equal(dribbleSuccessPres.playerName, baseState.homeActors[9].card.name);
+    assert.equal(dribbleSuccessPres.ultName, rinDribbleUlt.name);
+    assert.equal(dribbleSuccessPres.ultCategory, "DRIBBLE");
+    assert.equal(dribbleSuccessPres.ultTypeMeta.label, "DRIBBLE ULT");
+    assert.ok(dribbleSuccessPres.panelImage.length > 0);
+    assert.equal(dribbleSuccessPres.verdict.succeeded, true);
+
+    const dribbleFailState = resolveTacticalDribble(
+      { ...baseState, ballCarrierSlot: 9 },
+      rinDribbleUlt.id,
+      false,
+      () => 0.999
+    );
+    const dribbleFailPres = buildHomeUltPresentation(dribbleFailState.lastResolution!)!;
+    assert.equal(dribbleFailPres.ultCategory, "DRIBBLE");
+    assert.equal(dribbleFailPres.verdict.succeeded, false);
+
+    // 3. SHOOTING ULT (Success & Fail) + Clash summary
+    const rinShootUlt = getAvailableUltsForActor(baseState, baseState.homeActors[9], ["SHOOT"])[0];
+    assert.ok(rinShootUlt);
+    const shootReady = {
+      ...baseState,
+      ballCarrierSlot: 9,
+      homeActors: baseState.homeActors.map((a) =>
+        a.slotIndex === 9 ? { ...a, pitchX: 88, pitchY: 50 } : a
+      ),
+    };
+    const shootGoalState = resolveTacticalShoot(shootReady, rinShootUlt.id, false, () => 0.01);
+    const shootGoalPres = buildHomeUltPresentation(shootGoalState.lastResolution!)!;
+    assert.equal(shootGoalPres.playerName, baseState.homeActors[9].card.name);
+    assert.equal(shootGoalPres.ultName, rinShootUlt.name);
+    assert.equal(shootGoalPres.ultCategory, "SHOOT");
+    assert.equal(shootGoalPres.ultTypeMeta.label, "SHOOTING ULT");
+    assert.ok(shootGoalPres.panelImage.length > 0);
+    assert.equal(shootGoalPres.verdict.succeeded, true);
+
+    if (shootGoalState.lastResolution?.ultVsClash) {
+      const clashSummary = buildClashUltSummary(
+        shootGoalState.lastResolution,
+        shootGoalState.lastResolution.ultVsClash
+      );
+      assert.equal(clashSummary.homeMeta.label, "SHOOTING ULT");
+      assert.equal(clashSummary.awayMeta.label, "DEFENSE ULT");
+      assert.ok(clashSummary.homePlayerImage.includes("/cards/rin_ssr.webp"));
+      assert.equal(clashSummary.homeVerdict.succeeded, true);
+      assert.equal(clashSummary.awayVerdict.succeeded, false);
+    }
+
+    const shootSavedState = resolveTacticalShoot(shootReady, rinShootUlt.id, false, () => 0.999);
+    const shootSavedPres = buildHomeUltPresentation(shootSavedState.lastResolution!)!;
+    assert.equal(shootSavedPres.ultCategory, "SHOOT");
+    assert.equal(shootSavedPres.verdict.succeeded, false);
+    assert.equal(shootSavedPres.verdict.shortStatus, "FAILED");
+
+    // 4. DEFENSE ULT (Success & Fail) + Rival Ult verdict
+    const rivalShotState = {
+      ...createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.9),
+      isKickoffPass: false,
+    };
+    const awayShooter = rivalShotState.awayActors[9];
+    const defenseThreatState = {
+      ...rivalShotState,
+      incomingThreat: {
+        ...rivalShotState.incomingThreat!,
+        awayActorSlot: 9,
+        card: awayShooter.card,
+        intent: "SHOOT" as const,
+        isKickoffPass: false,
+        ultId: awayShooter.card.ults[0]?.id ?? "ult1",
+        ultCategory: "SHOOT" as const,
+        ultName: awayShooter.card.ults[0]?.name ?? "Rival Shot",
+        threatAttackPower: 220,
+      },
+    };
+    const defSuccessState = resolveTacticalDefense(defenseThreatState, [0], null, false, () => 0.99);
+    const defSuccessPres = buildHomeUltPresentation(defSuccessState.lastResolution!)!;
+    assert.equal(defSuccessPres.playerName, defenseThreatState.homeActors[0].card.name);
+    assert.equal(defSuccessPres.ultCategory, "DEFENSE");
+    assert.equal(defSuccessPres.ultTypeMeta.label, "DEFENSE ULT");
+    assert.ok(defSuccessPres.panelImage.length > 0);
+    assert.equal(defSuccessPres.verdict.succeeded, true);
+
+    const defFailState = resolveTacticalDefense(defenseThreatState, [0], null, false, () => 0.001);
+    const defFailPres = buildHomeUltPresentation(defFailState.lastResolution!)!;
+    assert.equal(defFailPres.ultCategory, "DEFENSE");
+    assert.equal(defFailPres.verdict.succeeded, false);
+    assert.equal(defFailPres.verdict.shortStatus, "FAILED");
+
+    // Rival uncontested Shoot Ult verdict (when Home uses non-Ult defender slot 8)
+    const rivalUncontestedGoal = resolveTacticalDefense(
+      defenseThreatState,
+      [8],
+      null,
+      false,
+      () => 0.001
+    );
+    assert.ok(rivalUncontestedGoal.lastResolution?.rivalUltShowcase);
+    const rivalVerdict = evaluateRivalUltVerdict(
+      rivalUncontestedGoal.lastResolution!,
+      rivalUncontestedGoal.lastResolution!.rivalUltShowcase!
+    );
+    assert.equal(rivalVerdict.succeeded, true);
+    assert.equal(ULT_TYPE_META["SHOOT"].label, "SHOOTING ULT");
+    assert.deepEqual([...GAME_SPEED_OPTIONS], [0.5, 1, 2]);
+    assert.equal(scaleByGameSpeed(1000, 0.5), 2000);
+    assert.equal(scaleByGameSpeed(1000, 1), 1000);
+    assert.equal(scaleByGameSpeed(1000, 2), 500);
+  });
+
+  it("ends the 1st half or 2nd half immediately when a goal is scored during extra/added time", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of [...STARTER_CARD_IDS, "kaiser_ur"]) {
+      owned[id] = { cardId: id, level: 1, stars: 5, copies: 6, obtainedAt: 0 };
+    }
+    const lineup = [...DEFAULT_STARTER_LINEUP];
+    lineup[9] = "kaiser_ur";
+
+    const baseHomeAtk = createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.1);
+    const homePaShooter = {
+      ...baseHomeAtk,
+      isKickoffPass: false,
+      ballCarrierSlot: 9,
+      homeActors: baseHomeAtk.homeActors.map((a) =>
+        a.slotIndex === 9 ? { ...a, pitchX: 88, pitchY: 50 } : a
+      ),
+    };
+
+    // 1. 1st half extra time (45+0' of +8') + HOME GOAL -> ends 1st half (isHalftime=true) immediately!
+    const h1HomeGoal = resolveTacticalShoot(
+      { ...homePaShooter, half: 1, minute: HALF_TIME_MINUTE, inAddedTime: true, addedTimeMinutes: 8, addedTimeElapsed: 0 },
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(h1HomeGoal.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(h1HomeGoal.isHalftime, true);
+    assert.equal(h1HomeGoal.isFinished, false);
+    assert.equal(h1HomeGoal.isKickoffPass, false);
+
+    // 2. 1st half extra time (45+0' of +8') + HOME SAVED (no goal) -> 1st half continues!
+    const h1NoGoal = resolveTacticalShoot(
+      { ...homePaShooter, half: 1, minute: HALF_TIME_MINUTE, inAddedTime: true, addedTimeMinutes: 8, addedTimeElapsed: 0 },
+      null,
+      false,
+      () => 0.999
+    );
+    assert.notEqual(h1NoGoal.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(h1NoGoal.isHalftime, false);
+    assert.equal(h1NoGoal.addedTimeElapsed, 3);
+
+    // 3. 2nd half extra time (90+0' of +8') + HOME GOAL -> ends match (isFinished=true) immediately!
+    const h2HomeGoal = resolveTacticalShoot(
+      { ...homePaShooter, half: 2, minute: MATCH_MINUTES, inAddedTime: true, addedTimeMinutes: 8, addedTimeElapsed: 0 },
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(h2HomeGoal.lastResolution?.outcome, "HOME_GOAL");
+    assert.equal(h2HomeGoal.isFinished, true);
+    assert.equal(h2HomeGoal.isKickoffPass, false);
+
+    // 4. 1st half & 2nd half extra time + RIVAL GOAL -> ends that half immediately!
+    const baseDef = createMatchState(RIVAL_STAGES[RIVAL_STAGES.length - 1], lineup, owned, "3-4-3", [], () => 0.9);
+    const awayShooter = baseDef.awayActors[9];
+    const rivalShotBase = {
+      ...baseDef,
+      isKickoffPass: false,
+      inAddedTime: true,
+      addedTimeMinutes: 8,
+      addedTimeElapsed: 0,
+      incomingThreat: {
+        ...baseDef.incomingThreat!,
+        awayActorSlot: 9,
+        card: awayShooter.card,
+        intent: "SHOOT" as const,
+        isKickoffPass: false,
+        timeCost: 3,
+        threatAttackPower: 500,
+      },
+    };
+
+    const h1RivalGoal = resolveTacticalDefense(
+      { ...rivalShotBase, half: 1, minute: HALF_TIME_MINUTE },
+      [0],
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(h1RivalGoal.lastResolution?.outcome, "AWAY_GOAL");
+    assert.equal(h1RivalGoal.isHalftime, true);
+    assert.equal(h1RivalGoal.isFinished, false);
+
+    const h2RivalGoal = resolveTacticalDefense(
+      { ...rivalShotBase, half: 2, minute: MATCH_MINUTES },
+      [0],
+      null,
+      false,
+      () => 0.01
+    );
+    assert.equal(h2RivalGoal.lastResolution?.outcome, "AWAY_GOAL");
+    assert.equal(h2RivalGoal.isFinished, true);
+  });
+
+  it("boosts GK passing accuracy, increases PA shooting rate vs GK-only PA, and separates perfect GK blocks from deflected random rebounds", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of [...STARTER_CARD_IDS, "kaiser_ur", "aiku_ssr", "gagamaru_ssr"]) {
+      owned[id] = { cardId: id, level: 1, stars: 3, copies: 4, obtainedAt: 0 };
+    }
+    const lineup = [...DEFAULT_STARTER_LINEUP];
+    lineup[0] = "gagamaru_ssr";
+    lineup[9] = "kaiser_ur";
+
+    const base = {
+      ...createMatchState(RIVAL_STAGES[0], lineup, owned, "3-4-3", [], () => 0.1),
+      isKickoffPass: false,
+    };
+
+    // 1. GK passing success rate is boosted (>= 76% to DF/MF outlets)
+    const gkPassState = { ...base, phase: "ATTACK" as const, ballCarrierSlot: 0 };
+    const gkToDf = evaluatePassTarget(gkPassState, 2)!;
+    const gkToMf = evaluatePassTarget(gkPassState, 5)!;
+    assert.ok(gkToDf.normalSuccessPct >= 76, `Expected GK->DF >= 76%, got ${gkToDf.normalSuccessPct}%`);
+    assert.ok(gkToMf.normalSuccessPct >= 76, `Expected GK->MF >= 76%, got ${gkToMf.normalSuccessPct}%`);
+
+    // 2. Shooting success rate increases significantly when ONLY the GK is defending inside the PA
+    //    AND when unleashing a Shooting Ult inside the PA!
+    const normalChance = computePaShotGoalChance(100, 100, false, true, false);
+    const onlyGkChance = computePaShotGoalChance(100, 100, true, true, false);
+    const insidePaUltChance = computePaShotGoalChance(100, 100, false, true, true);
+    const insidePaUltVsGkOnlyChance = computePaShotGoalChance(100, 100, true, true, true);
+    assert.ok(
+      onlyGkChance >= normalChance + 0.15,
+      `Expected 1v1 GK-only PA chance (${onlyGkChance}) to exceed normal (${normalChance}) by >= 15%`
+    );
+    assert.ok(
+      insidePaUltChance >= normalChance + 0.15,
+      `Expected inside-PA Shooting Ult chance (${insidePaUltChance}) to exceed normal (${normalChance}) by >= 15%`
+    );
+    assert.ok(
+      insidePaUltVsGkOnlyChance > insidePaUltChance && insidePaUltVsGkOnlyChance >= 0.88,
+      `Expected inside-PA Shooting Ult vs GK-only (${insidePaUltVsGkOnlyChance}) to be very high (>= 88%)`
+    );
+
+    const awayOnlyGkActors = base.awayActors.map((a) =>
+      a.role === "GK" ? { ...a, pitchX: 94, pitchY: 50 } : { ...a, pitchX: 60, pitchY: 50 }
+    );
+    assert.equal(isOnlyGkInPa(awayOnlyGkActors, "AWAY"), true);
+    const awayWithCbInPa = base.awayActors.map((a) =>
+      a.slotIndex === 2 ? { ...a, pitchX: 88, pitchY: 50 } : a
+    );
+    assert.equal(isOnlyGkInPa(awayWithCbInPa, "AWAY"), false);
+
+    // 3. PA Shot Outcomes:
+    //    (a) attack << defense -> PERFECT_BLOCK_TO_GK -> ball goes cleanly to defending GK!
+    assert.equal(classifyPaShotBlock(60, 120), "PERFECT_BLOCK_TO_GK");
+    assert.equal(classifyPaShotBlock(100, 105), "DEFLECTED_REBOUND");
+
+    const weakShooterPaState = {
+      ...base,
+      ballCarrierSlot: 2, // Weak N-rarity CB shooting vs strong Rival stopper
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 2
+          ? {
+              ...a,
+              pitchX: 86,
+              pitchY: 50,
+              computed: { ...a.computed, baseAttackPower: 40 },
+            }
+          : a
+      ),
+      awayActors: base.awayActors.map((a) =>
+        a.role === "DF" || a.role === "GK"
+          ? { ...a, computed: { ...a.computed, baseDefensePower: 220 } }
+          : a
+      ),
+    };
+    const perfectBlockRes = resolveTacticalShoot(weakShooterPaState, null, false, () => 0.999);
+    assert.equal(perfectBlockRes.lastResolution?.outcome, "HOME_SAVED");
+    assert.equal(perfectBlockRes.phase, "DEFENSE");
+    const awayGkSlot = perfectBlockRes.awayActors.find((a) => a.role === "GK")!.slotIndex;
+    assert.equal(
+      perfectBlockRes.awayBallCarrierSlot,
+      awayGkSlot,
+      "Perfect block (attack << defense) must send the ball cleanly to the defending GK!"
+    );
+
+    //    (b) attack similar to defense -> DEFLECTED_REBOUND -> loose ball randomly goes to nearby outfield players around the PA!
+    const evenMatchPaState = {
+      ...base,
+      ballCarrierSlot: 9,
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 9
+          ? {
+              ...a,
+              pitchX: 86,
+              pitchY: 50,
+              computed: { ...a.computed, baseAttackPower: 110 },
+            }
+          : a.slotIndex === 8
+          ? { ...a, pitchX: 84, pitchY: 42 }
+          : a
+      ),
+      awayActors: base.awayActors.map((a) =>
+        a.role === "DF" || a.role === "GK"
+          ? { ...a, computed: { ...a.computed, baseDefensePower: 150 } }
+          : a
+      ),
+    };
+    const deflectedRes = resolveTacticalShoot(evenMatchPaState, null, false, () => 0.999);
+    assert.equal(deflectedRes.lastResolution?.outcome, "HOME_CLOSE_MISS");
+    assert.notEqual(
+      deflectedRes.awayActors[deflectedRes.awayBallCarrierSlot]?.role === "GK" &&
+        deflectedRes.phase === "DEFENSE",
+      true,
+      "Deflected block (attack similar to defense) should bounce to a nearby outfield player rather than clean GK catch!"
+    );
+
+    //    (c) Goal scored -> HOME_GOAL!
+    const goalRes = resolveTacticalShoot(evenMatchPaState, null, false, () => 0.01);
+    assert.equal(goalRes.lastResolution?.outcome, "HOME_GOAL");
+
+    // 4. Far-away passes drop sharply in success rate compared to short/mid passes
+    const farPassState = {
+      ...base,
+      ballCarrierSlot: 2,
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 2
+          ? { ...a, pitchX: 18, pitchY: 50 }
+          : a.slotIndex === 5
+          ? { ...a, pitchX: 36, pitchY: 50 } // short pass (dist 18)
+          : a.slotIndex === 9
+          ? { ...a, pitchX: 88, pitchY: 50 } // far pass (dist 70)
+          : a
+      ),
+      awayActors: base.awayActors.map((a) => ({ ...a, pitchX: 95, pitchY: 10 })),
+    };
+    const shortPassEval = evaluatePassTarget(farPassState, 5)!;
+    const farPassEval = evaluatePassTarget(farPassState, 9)!;
+    assert.equal(farPassEval.distanceLabel, "LONG");
+    assert.ok(
+      farPassEval.normalSuccessPct <= 38,
+      `Expected far-away pass (dist 70) to have low success rate (<= 38%), got ${farPassEval.normalSuccessPct}%`
+    );
+    assert.ok(
+      shortPassEval.normalSuccessPct - farPassEval.normalSuccessPct >= 40,
+      `Expected short pass (${shortPassEval.normalSuccessPct}%) to vastly beat far pass (${farPassEval.normalSuccessPct}%)`
+    );
+
+    // 5. Blocked Pass & Dribble with similar offense vs defense can bounce loose to ANY nearby player
+    //    (not 100% to the defender), whereas offense << defense is a clean steal to the defender!
+    assert.equal(classifyPassDribbleBlock(50, 120), "CLEAN_STEAL");
+    assert.equal(classifyPassDribbleBlock(95, 100), "LOOSE_DEFLECTION");
+
+    // Similar stats on a failed Pass -> across RNG samples, both Home and Away nearby players can grab the loose ball!
+    const evenPassFailState = {
+      ...base,
+      ballCarrierSlot: 5,
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 5
+          ? { ...a, pitchX: 50, pitchY: 50, computed: { ...a.computed, stats: { ...a.computed.stats, pas: 80, dri: 80 } } }
+          : a.slotIndex === 8
+          ? { ...a, pitchX: 65, pitchY: 48 }
+          : a
+      ),
+      awayActors: base.awayActors.map((a, idx) =>
+        idx === 5
+          ? {
+              ...a,
+              pitchX: 64,
+              pitchY: 50,
+              computed: { ...a.computed, baseDefensePower: 80, stats: { ...a.computed.stats, def: 80 } },
+            }
+          : a
+      ),
+    };
+    let passLooseHomeHits = 0;
+    let passLooseAwayHits = 0;
+    for (let i = 0; i < 40; i++) {
+      const sample = (i + 0.5) / 40;
+      let calls = 0;
+      const rng = () => {
+        calls += 1;
+        // Force pass failure on the success roll (3rd rng call in normal pass), then sweep loose-ball roll!
+        return calls <= 3 ? 0.99 : sample;
+      };
+      const res = resolveTacticalPass(evenPassFailState, 8, null, false, rng);
+      assert.equal(res.lastResolution?.outcome, "PASS_FAIL");
+      if (res.phase === "ATTACK") passLooseHomeHits += 1;
+      else passLooseAwayHits += 1;
+    }
+    assert.ok(passLooseHomeHits > 0, "Blocked pass with similar stats should sometimes bounce loose to a nearby Home player!");
+    assert.ok(passLooseAwayHits > 0, "Blocked pass with similar stats should also sometimes bounce loose to an Away player!");
+
+    // Similar stats on a failed Dribble -> across RNG samples, both Home and Away nearby players can grab the loose ball!
+    const evenDribbleFailState = {
+      ...base,
+      ballCarrierSlot: 5,
+      usedUltKeysThisHalf: base.awayActors.flatMap((a) =>
+        a.card.ults.map((u) => `AWAY:${a.slotIndex}:${u.id}`)
+      ),
+      homeActors: base.homeActors.map((a) =>
+        a.slotIndex === 5
+          ? { ...a, pitchX: 50, pitchY: 50, computed: { ...a.computed, stats: { ...a.computed.stats, dri: 82, pac: 82, phy: 80 } } }
+          : a.slotIndex === 6
+          ? { ...a, pitchX: 53, pitchY: 52 }
+          : a
+      ),
+      awayActors: base.awayActors.map((a, idx) =>
+        idx === 5
+          ? {
+              ...a,
+              pitchX: 54,
+              pitchY: 50,
+              computed: { ...a.computed, baseDefensePower: 82, stats: { ...a.computed.stats, def: 82, phy: 80 } },
+            }
+          : { ...a, pitchX: 90, pitchY: 10 }
+      ),
+    };
+    let dribLooseHomeHits = 0;
+    let dribLooseAwayHits = 0;
+    for (let i = 0; i < 40; i++) {
+      const sample = (i + 0.5) / 40;
+      let calls = 0;
+      const rng = () => {
+        calls += 1;
+        return calls <= 3 ? 0.99 : sample;
+      };
+      const res = resolveTacticalDribble(evenDribbleFailState, null, false, rng);
+      assert.equal(res.lastResolution?.outcome, "DRIBBLE_FAIL");
+      if (res.phase === "ATTACK") dribLooseHomeHits += 1;
+      else dribLooseAwayHits += 1;
+    }
+    assert.ok(dribLooseHomeHits > 0, "Blocked dribble with similar stats should sometimes bounce loose to a nearby Home player!");
+    assert.ok(dribLooseAwayHits > 0, "Blocked dribble with similar stats should also sometimes bounce loose to an Away player!");
   });
 });

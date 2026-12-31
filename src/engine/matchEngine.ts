@@ -372,6 +372,133 @@ export const ST_INSIDE_PA_MULT = 2.0;
 export const FW_WING_INSIDE_PA_MULT = 1.45;
 /** Shots taken outside the Penalty Area suffer a ×0.8 stat multiplier! */
 export const OUTSIDE_PA_SHOT_MULT = 0.8;
+/** Extra goal probability bonus when only the GK is defending inside the Penalty Area (no outfield defenders in PA). */
+export const ONLY_GK_IN_PA_GOAL_BONUS = 0.16;
+/** Extra goal probability bonus when firing a Shooting Ult from INSIDE the Penalty Area. */
+export const INSIDE_PA_SHOOT_ULT_GOAL_BONUS = 0.16;
+/** If attackPower <= defensePower * 0.78 on a blocked shot, it is a PERFECT BLOCK (ball goes cleanly to GK); otherwise a deflected rebound bounces randomly to any nearby player! */
+export const PERFECT_BLOCK_ATTACK_RATIO = 0.78;
+/** GK distribution passing accuracy boost. */
+export const GK_PASS_SUCCESS_BONUS = 14;
+
+/**
+ * Computes progressive distance penalty for passes:
+ * - Short passes (<= 20): 0% penalty
+ * - Mid passes (21..42): 0.72% per unit
+ * - Far / long passes (> 42): steep +1.35% per extra unit so far-away passes have much lower success rate!
+ * - GK short/mid distribution (<= 44) keeps a softer 0.55x penalty; far GK bombs (> 44) take full long-pass decay.
+ */
+export function computePassDistancePenalty(
+  passDistance: number,
+  isGkCarrier: boolean,
+  paTightPenalty = 0
+): number {
+  const midUnits = Math.max(0, Math.min(passDistance, 42) - 20);
+  const farUnits = Math.max(0, passDistance - 42);
+  const baseMidPenalty = midUnits * 0.72;
+  const baseFarPenalty = farUnits * 1.35;
+
+  if (isGkCarrier && passDistance <= 44) {
+    return Math.round((baseMidPenalty + baseFarPenalty) * 0.55) + paTightPenalty;
+  }
+  const gkMidRelief = isGkCarrier ? baseMidPenalty * 0.55 : baseMidPenalty;
+  return Math.round(gkMidRelief + baseFarPenalty) + paTightPenalty;
+}
+
+/**
+ * Returns true when NO outfield (non-GK) defenders are positioned inside the defending Penalty Area
+ * (Away PA: x >= 82, y in [18..82]; Home PA: x <= 18, y in [18..82]) — i.e., only the GK is defending in the PA!
+ */
+export function isOnlyGkInPa(
+  defendingActors: MatchActor[],
+  defendingSide: "HOME" | "AWAY"
+): boolean {
+  const outfieldInPa = defendingActors.filter((a) => {
+    if (a.role === "GK") return false;
+    if (defendingSide === "AWAY") {
+      return a.pitchX >= 82 && a.pitchY >= 18 && a.pitchY <= 82;
+    }
+    return a.pitchX <= 18 && a.pitchY >= 18 && a.pitchY <= 82;
+  });
+  return outfieldInPa.length === 0;
+}
+
+/**
+ * Computes shooting success probability inside/near the Penalty Area.
+ * When only the GK is defending in the PA (no outfield defenders inside PA), shooting success rate increases significantly.
+ */
+export function computePaShotGoalChance(
+  attackPower: number,
+  defensePower: number,
+  onlyGkInPa: boolean,
+  isHomeAttack = true,
+  isInsidePaShootUlt = false
+): number {
+  const baseEdge = isHomeAttack ? 1.12 : 1.04;
+  const baseMin = isHomeAttack ? 0.22 : 0.2;
+  const baseMax = isHomeAttack ? 0.9 : 0.88;
+  const edge =
+    baseEdge *
+    (onlyGkInPa ? 1.25 : 1.0) *
+    (isInsidePaShootUlt ? (isHomeAttack ? 1.24 : 1.12) : 1.0);
+  const baseChance = computeSoftClashWinChance(
+    attackPower,
+    defensePower,
+    edge,
+    baseMin,
+    baseMax
+  );
+  let bonus = 0;
+  if (onlyGkInPa) bonus += ONLY_GK_IN_PA_GOAL_BONUS;
+  if (isInsidePaShootUlt) {
+    const heavilyOutmatched = attackPower <= defensePower * 0.5;
+    bonus += heavilyOutmatched
+      ? 0.06
+      : isHomeAttack
+      ? INSIDE_PA_SHOOT_ULT_GOAL_BONUS
+      : INSIDE_PA_SHOOT_ULT_GOAL_BONUS * 0.5;
+  }
+  if (bonus === 0) return baseChance;
+  const maxCap = isInsidePaShootUlt ? 0.97 : 0.96;
+  const minFloor = isInsidePaShootUlt && isHomeAttack ? 0.34 : 0.36;
+  return clamp(baseChance + bonus, onlyGkInPa ? 0.36 : minFloor, maxCap);
+}
+
+export type PaShotBlockType = "PERFECT_BLOCK_TO_GK" | "DEFLECTED_REBOUND";
+
+/**
+ * Classifies a blocked PA shot:
+ * - attack << defense (attackPower <= defensePower * PERFECT_BLOCK_ATTACK_RATIO):
+ *   PERFECT BLOCK by GK or defender -> ball goes cleanly to the defending GK.
+ * - attack similar to (or stronger than) defense:
+ *   DEFLECTED REBOUND -> loose ball bounces randomly to any nearby player around the PA!
+ */
+export function classifyPaShotBlock(
+  attackPower: number,
+  defensePower: number
+): PaShotBlockType {
+  return attackPower <= Math.round(defensePower * PERFECT_BLOCK_ATTACK_RATIO)
+    ? "PERFECT_BLOCK_TO_GK"
+    : "DEFLECTED_REBOUND";
+}
+
+export type PassDribbleBlockType = "CLEAN_STEAL" | "LOOSE_DEFLECTION";
+
+/**
+ * Classifies a blocked/unsuccessful Pass or Dribble:
+ * - offense << defense (offensePower <= defensePower * PERFECT_BLOCK_ATTACK_RATIO):
+ *   CLEAN_STEAL -> ball goes cleanly to the defender.
+ * - offense similar to (or stronger than) defense:
+ *   LOOSE_DEFLECTION -> ball does NOT 100% go to the defender; it randomly bounces loose to any nearby player!
+ */
+export function classifyPassDribbleBlock(
+  offensePower: number,
+  defensePower: number
+): PassDribbleBlockType {
+  return offensePower <= Math.round(defensePower * PERFECT_BLOCK_ATTACK_RATIO)
+    ? "CLEAN_STEAL"
+    : "LOOSE_DEFLECTION";
+}
 
 export function isCenterStrikerSlot(slotLabel: string): boolean {
   return slotLabel === "ST" || slotLabel === "LST" || slotLabel === "RST";
@@ -499,7 +626,7 @@ export function getPaShotInfo(x: number, y: number): PaShotInfo {
     const distanceMult = Number((1.06 + closeness * 0.1 + centerBonus).toFixed(2));
     return {
       zone: "INSIDE_PA",
-      label: "INSIDE PA (HIGH GOAL CHANCE)",
+      label: "INSIDE PA",
       distanceMult,
       isNearPa: true,
       distToGoal: Math.round(distToGoal),
@@ -511,7 +638,7 @@ export function getPaShotInfo(x: number, y: number): PaShotInfo {
     const distanceMult = Number((0.72 + t * 0.26).toFixed(2));
     return {
       zone: "EDGE_PA",
-      label: "EDGE OF PA (GOOD RANGE)",
+      label: "EDGE OF PA",
       distanceMult,
       isNearPa: true,
       distToGoal: Math.round(distToGoal),
@@ -523,7 +650,7 @@ export function getPaShotInfo(x: number, y: number): PaShotInfo {
     const distanceMult = Number((0.32 + t * 0.26).toFixed(2));
     return {
       zone: "MIDFIELD",
-      label: "MIDFIELD (LOW CHANCE — MOVE TO PA)",
+      label: "MIDFIELD",
       distanceMult,
       isNearPa: false,
       distToGoal: Math.round(distToGoal),
@@ -534,7 +661,7 @@ export function getPaShotInfo(x: number, y: number): PaShotInfo {
   const distanceMult = Number((0.12 + t * 0.14).toFixed(2));
   return {
     zone: "OWN_HALF",
-    label: "FAR FROM PA (NEARLY IMPOSSIBLE)",
+    label: "OWN HALF",
     distanceMult,
     isNearPa: false,
     distToGoal: Math.round(distToGoal),
@@ -643,7 +770,8 @@ export function pickLooseBallRecipient(
   blockX: number,
   blockY: number,
   rng: () => number = Math.random,
-  homeWeightBias = 1.0
+  homeWeightBias = 1.0,
+  excludeGks = false
 ): LooseBallRecipient {
   const candidates: {
     side: "HOME" | "AWAY";
@@ -653,12 +781,14 @@ export function pickLooseBallRecipient(
   }[] = [];
 
   for (const actor of homeActors) {
+    if (excludeGks && actor.role === "GK") continue;
     const dist = Math.hypot(actor.pitchX - blockX, actor.pitchY - blockY);
     const gkFactor = actor.role === "GK" && dist > 18 ? 0.14 : 1.0;
     const weight = (1 / Math.pow(dist + 8, 1.85)) * gkFactor * homeWeightBias;
     candidates.push({ side: "HOME", actor, distance: Math.round(dist), weight });
   }
   for (const actor of awayActors) {
+    if (excludeGks && actor.role === "GK") continue;
     const dist = Math.hypot(actor.pitchX - blockX, actor.pitchY - blockY);
     const gkFactor = actor.role === "GK" && dist > 18 ? 0.14 : 1.0;
     const weight = (1 / Math.pow(dist + 8, 1.85)) * gkFactor;
@@ -817,47 +947,75 @@ export function evaluatePassTarget(
     };
   }
 
-  // Smooth distance decay: short passes (<=20) have 0% penalty; long cross-field bombs drop gradually
+  // Progressive distance decay: short passes (<=20) have 0% penalty; far-away passes (>42) drop sharply!
+  // Goalkeepers distribute cleanly to nearby DF/MF outlets (<=44), while far-away bombs still take steep distance decay.
+  const isGkCarrier = carrier.role === "GK";
+  const isLongPass = passDistance > 42;
   const paTightPenalty = paInfo.zone === "INSIDE_PA" ? 5 : 0;
-  const distancePenaltyPct =
-    Math.round(Math.max(0, passDistance - 20) * 0.54) + paTightPenalty;
+  const distancePenaltyPct = computePassDistancePenalty(
+    passDistance,
+    isGkCarrier,
+    paTightPenalty
+  );
   const distanceLabel: "SHORT" | "MID" | "LONG" =
     passDistance <= 22 ? "SHORT" : passDistance <= 42 ? "MID" : "LONG";
 
-  // Compressed stat-gap defender drop: high-DEF markers still matter, but huge stat gaps won't crush passes to 10%!
+  // Compressed stat-gap defender drop: high-DEF markers still matter, but huge stat gaps won't crush short/mid passes!
   const baseOpenPct = clamp(
-    Math.round(86 + (carrierPassSkill - 70) * 0.25),
-    76,
-    96
+    Math.round(
+      86 + (carrierPassSkill - 70) * 0.25 + (isGkCarrier ? GK_PASS_SUCCESS_BONUS : 0)
+    ),
+    isGkCarrier ? 88 : 76,
+    isGkCarrier ? 98 : 96
   );
   const rawThreatRatio =
     defenseThreat / Math.max(55, carrierPassSkill * 1.25);
-  const defenderDropPct = Math.min(
+  const rawDefenderDrop = Math.min(
     28,
     Math.round(Math.pow(Math.max(0, rawThreatRatio), 0.72) * 24)
   );
+  const defenderDropPct = isGkCarrier && !isLongPass
+    ? Math.round(rawDefenderDrop * 0.65)
+    : rawDefenderDrop;
 
-  // Overall midfield passes always have at least 50% success rate!
+  // Short/midfield passes keep a >= 50% floor (GK safe DF/MF outlets >= 76%),
+  // while far-away LONG passes (>42) drop cleanly down to 14% (34% for Pass Ult)!
   const isMidfieldPass =
-    target.role === "MF" || (!paInfo.isNearPa && target.pitchX <= 72);
-  const normalFloor = isMidfieldPass ? 50 : 28;
-  const ultFloor = isMidfieldPass ? 72 : 50;
+    !isLongPass &&
+    (target.role === "MF" || (!paInfo.isNearPa && target.pitchX <= 72));
+  const isGkSafeOutlet =
+    isGkCarrier && passDistance <= 44 && (target.role === "DF" || target.role === "MF");
+  const normalFloor = isGkSafeOutlet
+    ? 76
+    : isLongPass
+    ? 14
+    : isMidfieldPass
+    ? 50
+    : 28;
+  const ultFloor = isGkSafeOutlet
+    ? 86
+    : isLongPass
+    ? 34
+    : isMidfieldPass
+    ? 72
+    : 50;
 
   const normalSuccessPct = clamp(
     baseOpenPct - distancePenaltyPct - defenderDropPct,
     normalFloor,
-    96
+    isGkCarrier ? 98 : 96
   );
 
+  const ultDistMult = isLongPass ? 0.62 : 0.42;
   const ultSuccessPct = clamp(
     Math.round(
       baseOpenPct +
         12 -
-        distancePenaltyPct * 0.42 -
+        distancePenaltyPct * ultDistMult -
         defenderDropPct * 0.48
     ),
     ultFloor,
-    98
+    99
   );
 
   const threatLevel: "OPEN" | "GUARDED" | "HEAVY" =
@@ -1526,12 +1684,15 @@ export function pickAwayThreat(
   // Mirrors Home pass-success math so Rival GK & DF build out through high-percentage Midfielders
   // instead of constantly bombing low-chance long passes to ST and turning the ball over!
   const isRivalBackline = carrier.role === "GK" || carrier.role === "DF";
+  const isRivalGk = carrier.role === "GK";
   const carrierPassSkill =
     carrier.computed.stats.pas * 0.7 + carrier.computed.stats.dri * 0.3;
   const baseOpenPct = clamp(
-    Math.round(80 + (carrierPassSkill - 70) * 0.35),
-    68,
-    95
+    Math.round(
+      80 + (carrierPassSkill - 70) * 0.35 + (isRivalGk ? GK_PASS_SUCCESS_BONUS : 0)
+    ),
+    isRivalGk ? 86 : 68,
+    isRivalGk ? 98 : 95
   );
 
   const rawPassPool = awayActors.filter(
@@ -1596,22 +1757,28 @@ export function pickAwayThreat(
         28,
         Math.round(Math.pow(Math.max(0, rawAwayRatio), 0.72) * 24)
       );
+      const awayDistPenalty = computePassDistancePenalty(
+        passDist,
+        isRivalGk,
+        candPa.zone === "INSIDE_PA" ? 5 : 0
+      );
       const isRivalMidPass =
-        cand.role === "MF" || (!candPa.isNearPa && cand.pitchX >= 28);
+        !isLongPass &&
+        (cand.role === "MF" || (!candPa.isNearPa && cand.pitchX >= 28));
       const estNormalPct = clamp(
-        baseOpenPct - Math.round(Math.max(0, passDist - 20) * 0.54) - defenderDropPct,
-        isRivalMidPass ? 50 : 28,
-        96
+        baseOpenPct - awayDistPenalty - defenderDropPct,
+        isLongPass ? 14 : isRivalMidPass ? 50 : 28,
+        isRivalGk ? 98 : 96
       );
       const estUltPct = clamp(
         Math.round(
           baseOpenPct +
             12 -
-            Math.round(Math.max(0, passDist - 20) * 0.54) * 0.42 -
+            awayDistPenalty * (isLongPass ? 0.62 : 0.42) -
             defenderDropPct * 0.48
         ),
-        isRivalMidPass ? 72 : 50,
-        98
+        isLongPass ? 34 : isRivalMidPass ? 72 : 50,
+        99
       );
       const effectivePct = unusedPassUlt ? estUltPct : estNormalPct;
 
@@ -1766,25 +1933,35 @@ export function pickAwayThreat(
       target.pitchX - carrier.pitchX,
       target.pitchY - carrier.pitchY
     );
-    // Longer rival passes are also riskier & easier for nearby Home defenders to intercept!
-    const longPassFactor = 1 - clamp((rivalPassDist - 22) * 0.0065, 0, 0.28);
+    // Longer / far-away rival passes are significantly riskier & easier for nearby Home defenders to intercept!
+    const longPassFactor =
+      1 -
+      clamp(
+        Math.max(0, rivalPassDist - 22) * 0.0085 +
+          Math.max(0, rivalPassDist - 42) * 0.0075,
+        0,
+        0.44
+      );
     // Smart AI: fires PASS ULT to suppress tight Home defense or thread into Home's PA!
     const usePassUlt =
       Boolean(unusedPassUlt) &&
       (heavyHomePress || bestPass.candPa.isNearPa || bestPass.homePressure > 45 || rng() < 0.65);
     const chosenUlt = usePassUlt ? unusedPassUlt : null;
     const suppressBoost = chosenUlt ? 1.14 : 1.0;
+    const gkDistBoost = carrier.role === "GK" ? 1.24 : 1.0;
     const threatAttackPower = chosenUlt
       ? Math.round(
           computeUltActionPower(carrier, chosenUlt, awayBuildUpBonusPct) *
             suppressBoost *
-            (0.9 + longPassFactor * 0.1)
+            (0.9 + longPassFactor * 0.1) *
+            gkDistBoost
         )
       : Math.round(
           (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
             carrier.computed.affinityMultiplier *
             1.15 *
             longPassFactor *
+            gkDistBoost *
             (1 + awayBuildUpBonusPct)
         );
 
@@ -1904,9 +2081,14 @@ function pickAwayDefenderNear(
 function pickAwayShotStopper(
   awayActors: MatchActor[],
   usedUltKeysThisHalf: string[],
-  round: number
+  round: number,
+  onlyGkInPa = false
 ): { stopper: MatchActor; defenseUlt: CharacterUlt | null } {
-  const defenders = awayActors.filter((a) => a.role === "DF" || a.role === "GK");
+  const gk = awayActors.find((a) => a.role === "GK");
+  const defenders =
+    onlyGkInPa && gk
+      ? [gk]
+      : awayActors.filter((a) => a.role === "DF" || a.role === "GK");
   const sorted = [...defenders].sort(
     (a, b) => b.computed.defenseUltPower - a.computed.defenseUltPower
   );
@@ -1923,7 +2105,8 @@ function advanceClock(
   state: MatchState,
   minutesElapsed: number,
   _isAttackContinuing: boolean,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  goalScored = false
 ): {
   nextMinute: number;
   eventMinute: number;
@@ -1939,10 +2122,12 @@ function advanceClock(
   const limit = state.half === 1 ? HALF_TIME_MINUTE : state.maxMinutes;
   const delta = Math.max(0, minutesElapsed);
 
-  // Already in Added Time: once extra/added minutes are used up, blow the whistle immediately!
+  // Already in Added / Extra Time:
+  // If a goal is scored OR once added minutes are used up, blow the whistle immediately to end the half!
   if (state.inAddedTime) {
     const nextAddedElapsed = state.addedTimeElapsed + Math.max(1, delta);
-    const reachedStoppageEnd = nextAddedElapsed >= state.addedTimeMinutes;
+    const reachedStoppageEnd =
+      goalScored || nextAddedElapsed >= state.addedTimeMinutes;
     const displayAdded = Math.min(nextAddedElapsed, state.addedTimeMinutes);
 
     if (reachedStoppageEnd) {
@@ -2325,9 +2510,14 @@ export function resolveTacticalPass(
     // Normal Pass (midfield floor >= 50%, compressed defender threat!)
     homePower = Math.round(
       (carrier.computed.stats.pas * 0.65 + carrier.computed.stats.dri * 0.35) *
+        carrier.computed.affinityMultiplier *
+        (1 + state.counterBonusPct) *
         (0.92 + rng() * 0.16)
     );
-    awayPower = Math.max(20, Math.round(passEval.defenseThreat * (0.9 + rng() * 0.2)));
+    awayPower = Math.max(
+      20,
+      Math.round(passEval.defenseThreat * 0.85 * (0.9 + rng() * 0.2))
+    );
     const rollPct = rng() * 100;
     success = rollPct < passEval.normalSuccessPct;
     isGood = success && rollPct < passEval.normalSuccessPct * 0.55;
@@ -2370,7 +2560,28 @@ export function resolveTacticalPass(
     }
   }
 
-  const nextPhase: MatchPhase = success ? "ATTACK" : "DEFENSE";
+  // When pass fails/is blocked:
+  // - offense << defense -> CLEAN_STEAL directly to interceptor
+  // - offense similar to defense -> LOOSE_DEFLECTION bouncing randomly to any nearby player (Home or Away)!
+  const passBlockType = !success
+    ? classifyPassDribbleBlock(homePower, awayPower)
+    : null;
+  const passLooseRecipient =
+    !success && passBlockType === "LOOSE_DEFLECTION"
+      ? pickLooseBallRecipient(
+          updatedHomeBase,
+          state.awayActors,
+          interceptor.pitchX,
+          interceptor.pitchY,
+          rng,
+          0.9,
+          true
+        )
+      : null;
+
+  const looseRecoveredByHome = passLooseRecipient?.side === "HOME";
+  const nextPhase: MatchPhase =
+    success || looseRecoveredByHome ? "ATTACK" : "DEFENSE";
   const nextDribbleBonus = success
     ? Math.min(
         MAX_DRIBBLE_BONUS,
@@ -2424,22 +2635,45 @@ export function resolveTacticalPass(
       ? `PASS ULT!! ${carrier.card.shortName} → ${target.card.shortName} (${
           existingSteps.length + 1
         }× CHAIN READY!)`
+      : passLooseRecipient
+      ? `PASS ULT DEFLECTED!! LOOSE BALL → ${passLooseRecipient.actor.card.shortName}`
       : `PASS ULT INTERCEPTED BY ${interceptor.card.shortName}!!`
     : success
     ? isGood
       ? `GOOD PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
       : `PASS → ${target.card.shortName}`
+    : passLooseRecipient
+    ? `PASS BLOCKED — LOOSE BALL → ${passLooseRecipient.actor.card.shortName}!!`
     : `PASS STOLEN BY ${interceptor.card.shortName}!!`;
 
   const subline = chosenUlt
     ? success
       ? `${chosenUlt.name} threads straight to ${target.card.shortName}! Chain another Pass/Dribble/Shoot Ult immediately!`
+      : passLooseRecipient
+      ? `${interceptor.card.shortName} deflected ${chosenUlt.name} (${homePower} vs ${awayPower}) — loose ball bounces to ${passLooseRecipient.actor.card.shortName} (${
+          looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
+        })`
       : `${interceptor.card.shortName} read ${chosenUlt.name} and stole possession (${homePower} vs ${awayPower}).`
     : success
-    ? `${target.card.shortName} receives at ${getPaShotInfo(nextTargetX, nextTargetY).label} (+${Math.round(
+    ? `${target.card.shortName} receives the pass (+${Math.round(
         nextDribbleBonus * 100
-      )}% boost).`
-    : `Heavy marking around ${target.card.shortName} allowed ${interceptor.card.shortName} to steal the pass!`;
+      )}%).`
+    : passLooseRecipient
+    ? `${interceptor.card.shortName} blocked the pass (${homePower} vs ${awayPower}) — loose ball bounces to ${passLooseRecipient.actor.card.shortName} (${
+        looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
+      })`
+    : `Heavy marking around ${target.card.shortName} allowed ${interceptor.card.shortName} to cleanly steal the pass (${homePower} vs ${awayPower})!`;
+
+  const resolvedBallEndX = success
+    ? nextTargetX
+    : passLooseRecipient
+    ? passLooseRecipient.actor.pitchX
+    : interceptor.pitchX;
+  const resolvedBallEndY = success
+    ? nextTargetY
+    : passLooseRecipient
+    ? passLooseRecipient.actor.pitchY
+    : interceptor.pitchY;
 
   const resolution: RoundResolution = {
     round: state.round,
@@ -2459,7 +2693,7 @@ export function resolveTacticalPass(
     scorerShortName: null,
     synergyTitle: null,
     synergyPlayline: null,
-    ballRecovered: success,
+    ballRecovered: success || looseRecoveredByHome,
     homeActor: carrier,
     awayActor: interceptor,
     homePower,
@@ -2469,8 +2703,8 @@ export function resolveTacticalPass(
     subline,
     ballStartX: carrier.pitchX,
     ballStartY: carrier.pitchY,
-    ballEndX: success ? nextTargetX : interceptor.pitchX,
-    ballEndY: success ? nextTargetY : interceptor.pitchY,
+    ballEndX: resolvedBallEndX,
+    ballEndY: resolvedBallEndY,
   };
 
   let nextHomeActors = syncActorCooldownFlags(
@@ -2485,6 +2719,7 @@ export function resolveTacticalPass(
   );
   let nextBallX = resolution.ballEndX;
   let nextBallY = resolution.ballEndY;
+  let nextHomeCarrier = success ? targetSlot : state.ballCarrierSlot;
   let nextAwayCarrier = state.awayBallCarrierSlot;
 
   if (success) {
@@ -2499,6 +2734,25 @@ export function resolveTacticalPass(
     );
     nextHomeActors = moved.homeActors;
     nextAwayActors = moved.awayActors;
+  } else if (passLooseRecipient) {
+    // Deflected loose ball stays right where the random nearby player picks it up!
+    if (looseRecoveredByHome) {
+      nextHomeCarrier = passLooseRecipient.actor.slotIndex;
+    } else {
+      nextAwayCarrier = passLooseRecipient.actor.slotIndex;
+    }
+    const movedLoose = advancePitchMovement(
+      nextHomeActors,
+      nextAwayActors,
+      passLooseRecipient.side,
+      passLooseRecipient.actor.pitchX,
+      passLooseRecipient.actor.pitchY,
+      passLooseRecipient.actor.slotIndex
+    );
+    nextHomeActors = movedLoose.homeActors;
+    nextAwayActors = movedLoose.awayActors;
+    nextBallX = passLooseRecipient.actor.pitchX;
+    nextBallY = passLooseRecipient.actor.pitchY;
   } else {
     const stealAwaySlot =
       interceptor.role === "GK"
@@ -2555,7 +2809,7 @@ export function resolveTacticalPass(
     flowGauge: nextFlow,
     counterBonusPct: 0,
     dribbleBonusPct: nextDribbleBonus,
-    ballCarrierSlot: success ? targetSlot : state.ballCarrierSlot,
+    ballCarrierSlot: nextHomeCarrier,
     awayBallCarrierSlot: nextAwayCarrier,
     awayBuildUpBonusPct: 0,
     exhaustedDefendersThisPossession: [],
@@ -2766,7 +3020,7 @@ export function resolveTacticalDribble(
           (marker.computed.stats.def * 0.65 + marker.computed.stats.phy * 0.35) *
             0.85
         ),
-        dribbleEval?.defenseThreat ?? 0
+        Math.round((dribbleEval?.defenseThreat ?? 0) * 0.85)
       );
       awayPower = Math.round(nearbyWall * (0.88 + rng() * 0.18));
       const clashChance = computeSoftClashWinChance(
@@ -2826,7 +3080,28 @@ export function resolveTacticalDribble(
     }
   }
 
-  const nextPhase: MatchPhase = success ? "ATTACK" : "DEFENSE";
+  // When dribble fails/is blocked:
+  // - offense << defense -> CLEAN_STEAL directly to marker
+  // - offense similar to defense -> LOOSE_DEFLECTION bouncing randomly to any nearby player (Home or Away)!
+  const dribbleBlockType = !success
+    ? classifyPassDribbleBlock(homePower, awayPower)
+    : null;
+  const dribbleLooseRecipient =
+    !success && dribbleBlockType === "LOOSE_DEFLECTION"
+      ? pickLooseBallRecipient(
+          updatedHomeBase,
+          state.awayActors,
+          marker.pitchX,
+          marker.pitchY,
+          rng,
+          0.9,
+          true
+        )
+      : null;
+
+  const looseRecoveredByHome = dribbleLooseRecipient?.side === "HOME";
+  const nextPhase: MatchPhase =
+    success || looseRecoveredByHome ? "ATTACK" : "DEFENSE";
   const nextDribbleBonus = success
     ? Math.min(
         MAX_DRIBBLE_BONUS,
@@ -2876,11 +3151,15 @@ export function resolveTacticalDribble(
   const headline = chosenUlt
     ? success
       ? `DRIBBLE ULT!! ${carrier.card.shortName} SURGES FORWARD!!`
+      : dribbleLooseRecipient
+      ? `DRIBBLE ULT DEFLECTED!! LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}`
       : `DRIBBLE ULT STOLEN BY ${marker.card.shortName}!!`
     : success
     ? isGood
       ? `GOOD DRIBBLE!! ${carrier.card.shortName} ADVANCES`
       : `DRIBBLE ADVANCE — ${carrier.card.shortName}`
+    : dribbleLooseRecipient
+    ? `DRIBBLE BLOCKED — LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}!!`
     : rivalDefenseUlt
     ? `DEFENSE ULT STEAL!! ${marker.card.shortName} (${rivalDefenseUlt.name})`
     : awayPower >= homePower * 1.15
@@ -2890,14 +3169,33 @@ export function resolveTacticalDribble(
   const subline = chosenUlt
     ? success
       ? `${chosenUlt.name} beats ${marker.card.shortName}! Chain Shoot/Pass Ult now!`
-      : `${marker.card.shortName} shut down ${chosenUlt.name} (${homePower} vs ${awayPower}).`
+      : dribbleLooseRecipient
+      ? `${marker.card.shortName} poked ${chosenUlt.name} loose (${homePower} vs ${awayPower}) — ${dribbleLooseRecipient.actor.card.shortName} grabs it (${
+          looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
+        })`
+      : `${marker.card.shortName} cleanly shut down ${chosenUlt.name} (${homePower} vs ${awayPower}).`
     : success
-    ? `${carrier.card.shortName} pushes to ${getPaShotInfo(nextX, nextY).label} (+${Math.round(
+    ? `${carrier.card.shortName} dribbles forward (+${Math.round(
         nextDribbleBonus * 100
-      )}% boost).`
+      )}%).`
+    : dribbleLooseRecipient
+    ? `${marker.card.shortName} deflected the dribble (${homePower} vs ${awayPower}) — loose ball bounces to ${dribbleLooseRecipient.actor.card.shortName} (${
+        looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
+      })`
     : rivalDefenseUlt
-    ? `${marker.card.shortName} fired ${rivalDefenseUlt.name} to steal the ball (${awayPower} vs ${homePower})!`
-    : `High-DEF marker ${marker.card.shortName} (DEF ${marker.computed.stats.def}) blocked & stole the dribble (${awayPower} vs ${homePower})!`;
+    ? `${marker.card.shortName} fired ${rivalDefenseUlt.name} to cleanly steal the ball (${awayPower} vs ${homePower})!`
+    : `High-DEF marker ${marker.card.shortName} (DEF ${marker.computed.stats.def}) cleanly blocked & stole the dribble (${awayPower} vs ${homePower})!`;
+
+  const resolvedBallEndX = success
+    ? nextX
+    : dribbleLooseRecipient
+    ? dribbleLooseRecipient.actor.pitchX
+    : marker.pitchX;
+  const resolvedBallEndY = success
+    ? nextY
+    : dribbleLooseRecipient
+    ? dribbleLooseRecipient.actor.pitchY
+    : marker.pitchY;
 
   const resolution: RoundResolution = {
     round: state.round,
@@ -2918,7 +3216,7 @@ export function resolveTacticalDribble(
     scorerShortName: null,
     synergyTitle: null,
     synergyPlayline: null,
-    ballRecovered: success,
+    ballRecovered: success || looseRecoveredByHome,
     homeActor: carrier,
     awayActor: marker,
     homePower,
@@ -2928,8 +3226,8 @@ export function resolveTacticalDribble(
     subline,
     ballStartX: carrier.pitchX,
     ballStartY: carrier.pitchY,
-    ballEndX: success ? nextX : marker.pitchX,
-    ballEndY: success ? nextY : marker.pitchY,
+    ballEndX: resolvedBallEndX,
+    ballEndY: resolvedBallEndY,
   };
 
   let nextHomeActors = syncActorCooldownFlags(
@@ -2944,6 +3242,7 @@ export function resolveTacticalDribble(
   );
   let nextBallX = resolution.ballEndX;
   let nextBallY = resolution.ballEndY;
+  let nextHomeCarrier = carrier.slotIndex;
   let nextAwayCarrier = state.awayBallCarrierSlot;
 
   if (success) {
@@ -2958,6 +3257,24 @@ export function resolveTacticalDribble(
     );
     nextHomeActors = moved.homeActors;
     nextAwayActors = moved.awayActors;
+  } else if (dribbleLooseRecipient) {
+    if (looseRecoveredByHome) {
+      nextHomeCarrier = dribbleLooseRecipient.actor.slotIndex;
+    } else {
+      nextAwayCarrier = dribbleLooseRecipient.actor.slotIndex;
+    }
+    const movedLoose = advancePitchMovement(
+      nextHomeActors,
+      nextAwayActors,
+      dribbleLooseRecipient.side,
+      dribbleLooseRecipient.actor.pitchX,
+      dribbleLooseRecipient.actor.pitchY,
+      dribbleLooseRecipient.actor.slotIndex
+    );
+    nextHomeActors = movedLoose.homeActors;
+    nextAwayActors = movedLoose.awayActors;
+    nextBallX = dribbleLooseRecipient.actor.pitchX;
+    nextBallY = dribbleLooseRecipient.actor.pitchY;
   } else {
     const tackleAwaySlot =
       marker.role === "GK"
@@ -3014,7 +3331,7 @@ export function resolveTacticalDribble(
     flowGauge: nextFlow,
     counterBonusPct: 0,
     dribbleBonusPct: nextDribbleBonus,
-    ballCarrierSlot: carrier.slotIndex,
+    ballCarrierSlot: nextHomeCarrier,
     awayBallCarrierSlot: nextAwayCarrier,
     awayBuildUpBonusPct: 0,
     exhaustedDefendersThisPossession: [],
@@ -3064,7 +3381,6 @@ export function resolveTacticalShoot(
 
   // Shoot Ult = 8', Normal Shot = 3' (Pass/Dribble Ult already took 3' each!)
   const minutesElapsed = chosenUlt ? ULT_BASE_MINUTES : PASS_DRIBBLE_MINUTES;
-  const clock = advanceClock(state, minutesElapsed, false, rng);
 
   const flowUsed = Boolean(flowArmed && state.flowGauge >= 100);
   const nextUsedUltKeys = [...state.usedUltKeysThisHalf];
@@ -3111,11 +3427,13 @@ export function resolveTacticalShoot(
       (0.94 + rng() * 0.12)
   );
 
-  // Rival Defender/GK counter
+  // Rival Defender/GK counter: if ONLY the GK is defending in the PA, the GK faces the shooter 1v1!
+  const onlyGkInAwayPa = isOnlyGkInPa(state.awayActors, "AWAY");
   const { stopper, defenseUlt: rivalDefenseUlt } = pickAwayShotStopper(
     state.awayActors,
     nextUsedUltKeys,
-    state.round
+    state.round,
+    onlyGkInAwayPa
   );
 
   const totalUltsInPlay = existingSteps.length + (chosenUlt ? 1 : 0);
@@ -3141,12 +3459,22 @@ export function resolveTacticalShoot(
   const awayPower = Math.round(balancedAwayDef * (0.9 + rng() * 0.16));
 
   // Hard PA rule: from OWN_HALF (x < 50), nearly impossible unless overwhelming power gap!
-  // Inside/near PA: compressed clash probability so shots aren't effortlessly auto-blocked on big stat gaps!
+  // Inside/near PA: shooting success rate increases significantly when ONLY the GK is defending in the PA
+  // AND when unleashing a SHOOTING ULT from INSIDE the PA!
+  const isInsidePaShootUlt =
+    paInfo.zone === "INSIDE_PA" && Boolean(chosenUlt);
+  const goalChance = computePaShotGoalChance(
+    homePower,
+    awayPower,
+    paInfo.isNearPa && onlyGkInAwayPa,
+    true,
+    isInsidePaShootUlt
+  );
   const scored =
     paInfo.zone === "OWN_HALF"
       ? homePower >= awayPower * 1.35
-      : rng() <
-        computeSoftClashWinChance(homePower, awayPower, 1.12, 0.22, 0.9);
+      : rng() < goalChance;
+  const clock = advanceClock(state, minutesElapsed, false, rng, scored);
 
   const isSuperGoal =
     scored &&
@@ -3249,8 +3577,8 @@ export function resolveTacticalShoot(
     : `SAVED BY ${stopper.card.shortName}!!`;
 
   const subline = scored
-    ? `${allActorsInChain.map((a) => a.card.shortName).join(" → ")} (${paInfo.label}, ${homePower} vs ${awayPower})`
-    : `${paInfo.label} (${Math.round(paInfo.distanceMult * 100)}% range) — ${stopper.card.shortName} stopped ${shooter.card.shortName} (${homePower} vs ${awayPower})`;
+    ? `${allActorsInChain.map((a) => a.card.shortName).join(" → ")} · ${homePower} vs ${awayPower}`
+    : `${stopper.card.shortName} stopped ${shooter.card.shortName} (${homePower} vs ${awayPower})`;
 
   const resolution: RoundResolution = {
     round: state.round,
@@ -3296,19 +3624,23 @@ export function resolveTacticalShoot(
   );
 
   // If Home's shot was BLOCKED/SAVED:
-  // - If Rival GK made the save -> Rival GK catches & holds the ball in their box (starts build-up from GK)!
-  // - If an outfield defender blocked it -> distance-weighted loose-ball rebound!
+  // - attack << defense (PERFECT_BLOCK_TO_GK): cleanly blocked by GK or defender -> ball goes straight to Rival GK!
+  // - attack similar to defense (DEFLECTED_REBOUND): parried/blocked -> loose ball bounces randomly to any nearby player around the PA!
   if (!scored) {
-    const gkHeldBall = stopper.role === "GK";
-    const loose = gkHeldBall
-      ? { side: "AWAY" as const, actor: stopper, distance: 0 }
+    const blockType = classifyPaShotBlock(homePower, awayPower);
+    const isPerfectBlockToGk = blockType === "PERFECT_BLOCK_TO_GK";
+    const awayGk =
+      nextAwayWithSaves.find((a) => a.role === "GK") ?? stopper;
+    const loose = isPerfectBlockToGk
+      ? { side: "AWAY" as const, actor: awayGk, distance: 0 }
       : pickLooseBallRecipient(
           scoredHomeActors,
           nextAwayWithSaves,
-          90,
+          88,
           50,
           rng,
-          0.58
+          0.9,
+          true
         );
     const reboundToHome = loose.side === "HOME";
     const nextPhaseAfterBlock: MatchPhase = reboundToHome ? "ATTACK" : "DEFENSE";
@@ -3333,11 +3665,19 @@ export function resolveTacticalShoot(
 
     const reboundResolution: RoundResolution = {
       ...resolution,
+      outcome: isPerfectBlockToGk ? "HOME_SAVED" : "HOME_CLOSE_MISS",
+      headline: !paInfo.isNearPa
+        ? `TOO FAR FROM PA!! SAVED BY ${stopper.card.shortName}`
+        : isPerfectBlockToGk
+        ? stopper.role === "GK"
+          ? `PERFECT SAVE!! GK ${awayGk.card.shortName} CLAIMS IT!`
+          : `PERFECT BLOCK BY ${stopper.card.shortName}!! BALL TO GK ${awayGk.card.shortName}`
+        : `BLOCKED — LOOSE REBOUND!! (${loose.actor.card.shortName})`,
       ballRecovered: reboundToHome,
-      subline: gkHeldBall
-        ? `${resolution.subline} · GK ${stopper.card.shortName} holds the ball in the box!`
-        : `${resolution.subline} · Loose ball recovered by ${loose.actor.card.shortName} (${
-            reboundToHome ? "REBOUND ATTACK!" : "Rival starts counter!"
+      subline: isPerfectBlockToGk
+        ? `Perfect block (${homePower} ATK vs ${awayPower} DEF) — ${stopper.card.shortName} stopped ${shooter.card.shortName}, ball safely claimed by GK ${awayGk.card.shortName}!`
+        : `Deflected block (${homePower} ATK vs ${awayPower} DEF) — loose ball randomly bounces to ${loose.actor.card.shortName} (${
+            reboundToHome ? "REBOUND ATTACK!" : "Rival recovers!"
           })`,
       ballEndX: loose.actor.pitchX,
       ballEndY: loose.actor.pitchY,
@@ -3690,26 +4030,99 @@ export function resolveTacticalDefense(
         : null;
 
     if (intercepted) {
-      // Nearby Home defender stole the ball! Flip to Home ATTACK with counter bonus!
-      const nextCarrier =
-        leadHome.role === "GK"
-          ? getKickoffCarrierSlot(state.homeActors)
-          : leadHome.slotIndex;
+      // Blocked/intercepted Rival pass or dribble:
+      // - away << home -> CLEAN_STEAL directly to Home defender
+      // - away similar to home -> LOOSE_DEFLECTION bouncing randomly to any nearby player (Home or Rival)!
       const updatedHome = state.homeActors.map((a) =>
         a.slotIndex === leadHome.slotIndex
           ? { ...a, savesMade: a.savesMade + 1 }
           : a
       );
+      const duelBlockType = classifyPassDribbleBlock(awayPower, homePower);
+      const looseRec =
+        duelBlockType === "LOOSE_DEFLECTION"
+          ? pickLooseBallRecipient(
+              updatedHome,
+              state.awayActors,
+              leadHome.pitchX,
+              leadHome.pitchY,
+              rng,
+              1.05,
+              true
+            )
+          : null;
 
-      const reset = resetPitchPositions(
-        syncActorCooldownFlags(updatedHome, nextUsedUltKeys, "ATTACK"),
-        syncActorCooldownFlags(state.awayActors, nextUsedUltKeys, "DEFENSE"),
-        state.homeFormation,
-        state.awayFormation,
-        "ATTACK",
-        nextCarrier,
-        false
-      );
+      const recoveredByHome = !looseRec || looseRec.side === "HOME";
+      const nextPhaseAfterBlock: MatchPhase = recoveredByHome ? "ATTACK" : "DEFENSE";
+
+      let nextHomeActors: MatchActor[];
+      let nextAwayActors: MatchActor[];
+      let nextBallX: number;
+      let nextBallY: number;
+      let nextHomeCarrier: number;
+      let nextAwayCarrier: number;
+
+      if (looseRec) {
+        const movedLoose = advancePitchMovement(
+          updatedHome,
+          state.awayActors,
+          looseRec.side,
+          looseRec.actor.pitchX,
+          looseRec.actor.pitchY,
+          looseRec.actor.slotIndex
+        );
+        nextHomeActors = syncActorCooldownFlags(
+          movedLoose.homeActors,
+          nextUsedUltKeys,
+          nextPhaseAfterBlock
+        );
+        nextAwayActors = syncActorCooldownFlags(
+          movedLoose.awayActors,
+          nextUsedUltKeys,
+          recoveredByHome ? "DEFENSE" : "ATTACK"
+        );
+        nextBallX = looseRec.actor.pitchX;
+        nextBallY = looseRec.actor.pitchY;
+        nextHomeCarrier = recoveredByHome
+          ? looseRec.actor.slotIndex
+          : state.ballCarrierSlot;
+        nextAwayCarrier = recoveredByHome
+          ? getKickoffCarrierSlot(nextAwayActors)
+          : looseRec.actor.slotIndex;
+      } else {
+        nextHomeCarrier =
+          leadHome.role === "GK"
+            ? getKickoffCarrierSlot(state.homeActors)
+            : leadHome.slotIndex;
+        const reset = resetPitchPositions(
+          syncActorCooldownFlags(updatedHome, nextUsedUltKeys, "ATTACK"),
+          syncActorCooldownFlags(state.awayActors, nextUsedUltKeys, "DEFENSE"),
+          state.homeFormation,
+          state.awayFormation,
+          "ATTACK",
+          nextHomeCarrier,
+          false
+        );
+        nextHomeActors = reset.homeActors;
+        nextAwayActors = reset.awayActors;
+        nextBallX = reset.ballX;
+        nextBallY = reset.ballY;
+        nextAwayCarrier = getKickoffCarrierSlot(reset.awayActors);
+      }
+
+      const nextThreatAfterLoose =
+        !clock.isFinished && !clock.enterHalftime && !recoveredByHome
+          ? pickAwayThreat(
+              nextAwayActors,
+              nextHomeActors,
+              nextAwayCarrier,
+              0,
+              nextUsedUltKeys,
+              state.round + 1,
+              rng,
+              []
+            )
+          : null;
 
       const shotTier: UltShotTier =
         ultParticipants.length > 0 ? "STEAL" : "NORMAL_BLOCK";
@@ -3733,28 +4146,34 @@ export function resolveTacticalDefense(
         scorerShortName: null,
         synergyTitle: synergy?.title ?? null,
         synergyPlayline: synergy?.playline ?? null,
-        ballRecovered: true,
+        ballRecovered: recoveredByHome,
         homeActor: leadHome,
         awayActor,
         homePower,
         awayPower,
         usedFlow: flowUsed,
-        headline: isPass
+        headline: looseRec
+          ? `${isPass ? "PASS" : "DRIBBLE"} BLOCKED — LOOSE BALL → ${looseRec.actor.card.shortName}!!`
+          : isPass
           ? `PASS INTERCEPTED!! ${leadHome.card.shortName} STEALS IT!`
           : `TACKLE STEAL!! ${leadHome.card.shortName} STOPS ${awayActor.card.shortName}!`,
-        subline: `Nearby defender ${leadHome.card.shortName} broke up ${threat.ultName} (${homePower} vs ${awayPower}) — Counter-attack!`,
+        subline: looseRec
+          ? `${leadHome.card.shortName} deflected ${threat.ultName} (${homePower} vs ${awayPower}) — loose ball bounces to ${looseRec.actor.card.shortName} (${
+              recoveredByHome ? "YOUR BALL!" : "Rival recovers!"
+            })`
+          : `Nearby defender ${leadHome.card.shortName} cleanly stole ${threat.ultName} (${homePower} vs ${awayPower}) — Counter-attack!`,
         ballStartX: awayActor.pitchX,
         ballStartY: awayActor.pitchY,
-        ballEndX: leadHome.pitchX,
-        ballEndY: leadHome.pitchY,
+        ballEndX: nextBallX,
+        ballEndY: nextBallY,
       };
 
       return {
         ...state,
-        homeActors: reset.homeActors,
-        awayActors: reset.awayActors,
+        homeActors: nextHomeActors,
+        awayActors: nextAwayActors,
         round: state.round + 1,
-    isKickoffPass: false,
+        isKickoffPass: false,
         minute: clock.nextMinute,
         half: clock.nextHalf,
         inAddedTime: clock.inAddedTime,
@@ -3765,18 +4184,18 @@ export function resolveTacticalDefense(
         ultsUsedThisHalf: nextUltsUsedCount,
         activeChain: null,
         isHalftime: clock.enterHalftime,
-        phase: "ATTACK",
+        phase: nextPhaseAfterBlock,
         flowGauge: clamp((flowUsed ? 0 : state.flowGauge) + 18, 0, 100),
-        counterBonusPct: 0.12,
+        counterBonusPct: recoveredByHome ? (looseRec ? 0.08 : 0.12) : 0,
         dribbleBonusPct: 0,
-        ballCarrierSlot: nextCarrier,
-        awayBallCarrierSlot: getKickoffCarrierSlot(reset.awayActors),
+        ballCarrierSlot: nextHomeCarrier,
+        awayBallCarrierSlot: nextAwayCarrier,
         awayBuildUpBonusPct: 0,
         exhaustedDefendersThisPossession: [],
         lastPanels: nextLastPanels,
-        incomingThreat: null,
-        ballX: reset.ballX,
-        ballY: reset.ballY,
+        incomingThreat: nextThreatAfterLoose,
+        ballX: nextBallX,
+        ballY: nextBallY,
         lastResolution: resolution,
         history: [...state.history, resolution],
         isFinished: clock.isFinished,
@@ -3888,14 +4307,14 @@ export function resolveTacticalDefense(
       subline: isPass
         ? `${awayActor.card.shortName} ${
             threat.suppressesDefense && ultParticipants.length === 0
-              ? "SUPPRESSED your defense"
+              ? "suppressed your defense"
               : `beat ${leadHome.card.shortName}'s press`
-          } (${awayPower} vs ${homePower}) — ${newCarrier.card.shortName} now at ${newPaInfo.label}!`
+          } (${awayPower} vs ${homePower}) → ${newCarrier.card.shortName}`
         : `${awayActor.card.shortName} ${
             threat.suppressesDefense && ultParticipants.length === 0
-              ? "SUPPRESSED your defense"
+              ? "suppressed your defense"
               : `dribbled past ${leadHome.card.shortName}`
-          } (${awayPower} vs ${homePower}) — ${newPaInfo.label}!`,
+          } (${awayPower} vs ${homePower})`,
       ballStartX: awayActor.pitchX,
       ballStartY: awayActor.pitchY,
       ballEndX,
@@ -3938,16 +4357,23 @@ export function resolveTacticalDefense(
   // =========================================================================
   // BRANCH B: RIVAL SHOT (INSIDE / EDGE OF HOME PA!)
   // =========================================================================
-  // Compressed clash probability so large stat differences aren't a 100% crushing auto-block or auto-goal!
-  const rivalGoalChance = computeSoftClashWinChance(
+  // Higher shooting success rate when ONLY the Home GK is defending in Home's PA
+  // or when Rival fires a Shooting Ult from INSIDE Home's PA!
+  const onlyGkInHomePa =
+    threat.paInfo.isNearPa && isOnlyGkInPa(state.homeActors, "HOME");
+  const isRivalInsidePaShootUlt =
+    threat.paInfo.zone === "INSIDE_PA" &&
+    Boolean(threat.ultId) &&
+    threat.ultCategory === "SHOOT";
+  const rivalGoalChance = computePaShotGoalChance(
     awayPower,
     homePower,
-    1.04,
-    0.2,
-    0.88
+    onlyGkInHomePa,
+    false,
+    isRivalInsidePaShootUlt
   );
   const saved = rng() >= rivalGoalChance;
-  const clock = advanceClock(state, minutesElapsed, false, rng);
+  const clock = advanceClock(state, minutesElapsed, false, rng, !saved);
 
   let ultVsClash: UltVsClashData | null = null;
   if (ultParticipants.length > 0 && threat.ultId) {
@@ -3982,7 +4408,14 @@ export function resolveTacticalDefense(
   const nextGoalEvents = [...state.goalEvents];
 
   const gkParticipant = participants.find((p) => p.actor.role === "GK") ?? null;
-  const gkBlocked = saved && Boolean(gkParticipant);
+  const homeGkActor =
+    gkParticipant?.actor ??
+    state.homeActors.find((a) => a.role === "GK") ??
+    leadHome;
+  const defBlockType = saved
+    ? classifyPaShotBlock(awayPower, homePower)
+    : null;
+  const isPerfectHomeBlockToGk = defBlockType === "PERFECT_BLOCK_TO_GK";
 
   const blockX = gkParticipant
     ? gkParticipant.actor.pitchX
@@ -3994,8 +4427,8 @@ export function resolveTacticalDefense(
       ultParticipants.length > 0 &&
       (flowUsed || homePower >= Math.round(awayPower * STEAL_RATIO));
     const isSuperClear = ultParticipants.length > 0 && !isSteal;
-    if (gkBlocked && gkParticipant) {
-      // Goalkeeper catches & holds the ball in goal — does NOT teleport it straight to the front!
+    if (isPerfectHomeBlockToGk) {
+      // attack << defense: PERFECT BLOCK by GK or defender -> ball goes cleanly to Home GK!
       shotTier = isSteal
         ? "STEAL"
         : isSuperClear
@@ -4003,33 +4436,25 @@ export function resolveTacticalDefense(
         : "NORMAL_BLOCK";
       looseRecipient = {
         side: "HOME",
-        actor: gkParticipant.actor,
+        actor: homeGkActor,
         distance: 0,
       };
       ballRecovered = true;
-    } else if (isSteal) {
-      shotTier = "STEAL";
-      ballRecovered = true;
-    } else if (isSuperClear) {
-      shotTier = "SUPER_CLEAR";
-      looseRecipient = pickLooseBallRecipient(
-        state.homeActors,
-        state.awayActors,
-        blockX,
-        blockY,
-        rng,
-        1.5
-      );
-      ballRecovered = looseRecipient.side === "HOME";
     } else {
-      shotTier = "NORMAL_BLOCK";
+      // attack similar to defense: DEFLECTED BLOCK -> loose ball randomly bounces to any player around the PA!
+      shotTier = isSteal
+        ? "STEAL"
+        : isSuperClear
+        ? "SUPER_CLEAR"
+        : "NORMAL_BLOCK";
       looseRecipient = pickLooseBallRecipient(
         state.homeActors,
         state.awayActors,
-        blockX,
-        blockY,
+        12,
+        50,
         rng,
-        1.15
+        1.1,
+        true
       );
       ballRecovered = looseRecipient.side === "HOME";
     }
@@ -4053,8 +4478,8 @@ export function resolveTacticalDefense(
   const nextPhase: MatchPhase = ballRecovered ? "ATTACK" : "DEFENSE";
   const nextCarrier = !saved
     ? getKickoffCarrierSlot(state.homeActors)
-    : gkBlocked && gkParticipant
-    ? gkParticipant.actor.slotIndex
+    : isPerfectHomeBlockToGk
+    ? homeGkActor.slotIndex
     : looseRecipient && looseRecipient.side === "HOME"
     ? looseRecipient.actor.slotIndex
     : leadHome.slotIndex;
@@ -4153,24 +4578,20 @@ export function resolveTacticalDefense(
 
   const rivalTimeStamp = formatMatchMinute(clock.eventMinute, clock.eventAddedMinute);
   const headline = saved
-    ? shotTier === "STEAL"
-      ? `CLEAN STEAL!! ${leadHome.card.shortName}`
-      : shotTier === "SUPER_CLEAR"
-      ? `SUPER CLEAR!! ${leadHome.card.shortName}`
-      : `BLOCKED BY ${leadHome.card.shortName}!!`
+    ? isPerfectHomeBlockToGk
+      ? leadHome.role === "GK"
+        ? `PERFECT SAVE!! GK ${homeGkActor.card.shortName} CLAIMS IT!`
+        : `PERFECT BLOCK!! ${leadHome.card.shortName} → GK ${homeGkActor.card.shortName}`
+      : `BLOCKED — LOOSE REBOUND!! (${looseRecipient?.actor.card.shortName ?? leadHome.card.shortName})`
     : `RIVAL GOAL ${rivalTimeStamp} — ${awayActor.card.shortName}`;
 
   const subline = saved
-    ? `${leadHome.card.shortName} denied ${threat.ultName} (${homePower} vs ${awayPower})${
-        gkBlocked && gkParticipant
-          ? ` — GK ${gkParticipant.actor.card.shortName} catches & holds the ball in the box!`
-          : looseRecipient
-          ? ` — Deflected ball picked up by ${looseRecipient.actor.card.shortName} (${
-              looseRecipient.side === "HOME" ? "YOUR BALL!" : "Rival rebound!"
-            })`
-          : " — Counter-attack!"
-      }`
-    : `${threat.ultName} from ${threat.paInfo.label} broke through (${awayPower} ATK vs ${homePower} DEF).`;
+    ? isPerfectHomeBlockToGk
+      ? `Perfect block by ${leadHome.card.shortName} (${homePower} DEF vs ${awayPower} ATK) — ball safely claimed by GK ${homeGkActor.card.shortName}!`
+      : `Deflected block by ${leadHome.card.shortName} (${homePower} DEF vs ${awayPower} ATK) — loose ball randomly bounces to ${looseRecipient?.actor.card.shortName} (${
+          looseRecipient?.side === "HOME" ? "YOUR BALL!" : "Rival rebound!"
+        })`
+    : `${threat.ultName} broke through (${awayPower} vs ${homePower}).`;
 
   const rivalUltShowcase: RivalUltShowcaseData | null =
     !ultVsClash && (Boolean(threat.ultId) || !saved)
@@ -4333,7 +4754,7 @@ export function getSelectablePlayers(
           : "NO_ULT") as SelectableOption["ultStatus"],
         isAvailable: !isExhaustedDefender,
         ultName: isExhaustedDefender
-          ? "EXHAUSTED (THIS ATTACK)"
+          ? "EXHAUSTED"
           : bestUlt
           ? bestUlt.name
           : state.phase === "ATTACK"
@@ -4344,14 +4765,12 @@ export function getSelectablePlayers(
           ? "Standing Tackle"
           : "Normal Block",
         ultSubtitle: isExhaustedDefender
-          ? "USED NORMAL DEF — WAIT FOR BLOCK/GOAL"
+          ? "EXHAUSTED"
           : bestUlt
           ? `${bestUlt.category} ULT (x${bestUlt.multiplier.toFixed(2)})`
           : matchingAll.length > 0
-          ? "USED THIS HALF (RESETS AT HT)"
-          : state.phase === "ATTACK"
-          ? "NORMAL ACTION ONLY"
-          : "NORMAL BLOCK ONLY",
+          ? "USED"
+          : "NORMAL",
         availableUlts,
         isNearBall: prox?.isNearBall,
         distToBall: prox?.dist,

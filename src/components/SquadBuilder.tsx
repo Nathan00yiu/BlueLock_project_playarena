@@ -51,6 +51,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
   const [selectedSlot, setSelectedSlot] = useState<number>(9); // Default ST slot
   const [selectedBenchIndex, setSelectedBenchIndex] = useState<number | null>(null);
   const [benchRoleFilter, setBenchRoleFilter] = useState<Position | "ALL">("ALL");
+  const [benchSearchQuery, setBenchSearchQuery] = useState("");
   const [benchSortMode, setBenchSortMode] = useState<BenchSortMode>("OVR_DESC");
   const [previewCard, setPreviewCard] = useState<CharacterCard | null>(null);
   const [editingTeamName, setEditingTeamName] = useState(false);
@@ -79,14 +80,24 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
 
   const draggedCard = dragPayload ? CARD_BY_ID[dragPayload.cardId] : null;
 
-  // Owned playable cards filtered by role and sorted by OVR or active slot fit
+  // Owned playable cards filtered by role & player name search, sorted by OVR or active slot fit
   const benchCards = useMemo(() => {
+    const q = benchSearchQuery.trim().toLowerCase();
     const ownedList = Object.keys(state.ownedCards)
       .map((id) => CARD_BY_ID[id])
       .filter((c): c is CharacterCard => Boolean(c))
       .filter((c) =>
         benchRoleFilter === "ALL" ? true : c.bestPosition === benchRoleFilter
-      );
+      )
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.shortName.toLowerCase().includes(q) ||
+          c.japaneseName.toLowerCase().includes(q) ||
+          c.characterKey.toLowerCase().includes(q)
+        );
+      });
 
     return ownedList.sort((a, b) => {
       if (benchSortMode === "OVR_DESC" || benchSortMode === "OVR_ASC") {
@@ -115,7 +126,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       if (scoreB !== scoreA) return scoreB - scoreA;
       return RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
     });
-  }, [state.ownedCards, benchRoleFilter, benchSortMode, activeSlotDef.role]);
+  }, [state.ownedCards, benchRoleFilter, benchSearchQuery, benchSortMode, activeSlotDef.role]);
 
   const readDragPayload = (e: React.DragEvent<HTMLElement>): DragPayload | null => {
     try {
@@ -968,8 +979,48 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               </div>
             </div>
 
+            {/* Player Name Search Bar */}
+            <div className="relative flex items-center">
+              <input
+                type="text"
+                value={benchSearchQuery}
+                onChange={(e) => setBenchSearchQuery(e.target.value)}
+                placeholder="SEARCH PLAYER NAME..."
+                aria-label="Search player name in squad roster"
+                className="w-full pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+              />
+              {benchSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setBenchSearchQuery("")}
+                  aria-label="Clear player search"
+                  className="absolute right-2 text-manga-white/60 hover:text-ego-cyan font-bold text-xs px-1"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
             {/* Padding top pt-12 prevents flowing selection arrow (-top-9 + bob) and badges from clipping! */}
             <div className="max-h-[580px] overflow-y-auto pt-12 pb-3 px-2 flex flex-wrap gap-4 justify-center sm:justify-start">
+              {benchCards.length === 0 && (
+                <div className="w-full py-10 text-center font-mono text-xs text-manga-white/55 space-y-2">
+                  <div>
+                    {benchSearchQuery.trim()
+                      ? `No owned players matching "${benchSearchQuery.trim()}".`
+                      : "No players match the selected filter."}
+                  </div>
+                  {benchSearchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setBenchSearchQuery("")}
+                      className="px-2.5 py-1 border border-ego-cyan text-ego-cyan text-[10px] uppercase hover:bg-ego-cyan hover:text-pitch transition-colors"
+                    >
+                      CLEAR SEARCH
+                    </button>
+                  )}
+                </div>
+              )}
               {benchCards.map((card) => {
                 const owned = state.ownedCards[card.id];
                 const isLocked = !owned;

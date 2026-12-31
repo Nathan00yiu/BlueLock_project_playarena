@@ -542,7 +542,7 @@ export const RARITY_META: Record<
 > = {
   N: {
     label: "N",
-    fullName: "NORMAL",
+    fullName: "ROOKIE",
     color: "#B4BDC9",
     borderColor: "#788496",
     bgFrom: "#1E222B",
@@ -552,7 +552,7 @@ export const RARITY_META: Record<
   },
   R: {
     label: "R",
-    fullName: "RARE",
+    fullName: "STARTER",
     color: "#38BDF8",
     borderColor: "#38BDF8",
     bgFrom: "#0E294D",
@@ -562,7 +562,7 @@ export const RARITY_META: Record<
   },
   SR: {
     label: "SR",
-    fullName: "SUPER RARE",
+    fullName: "ELITE",
     color: "#C084FC",
     borderColor: "#C084FC",
     bgFrom: "#2B134A",
@@ -572,7 +572,7 @@ export const RARITY_META: Record<
   },
   SSR: {
     label: "SSR",
-    fullName: "SUPER SUPER RARE",
+    fullName: "ALL-STAR",
     color: "#F5C451",
     borderColor: "#F5C451",
     bgFrom: "#0E1D59",
@@ -582,7 +582,7 @@ export const RARITY_META: Record<
   },
   UR: {
     label: "UR",
-    fullName: "ULTRA RARE",
+    fullName: "WORLD STAR",
     color: "#FF3B7F",
     borderColor: "#FF4D8D",
     bgFrom: "#2A0A26",
