@@ -379,13 +379,6 @@ export default function PreMatchScoutingModal({
           <div className="lg:col-span-7 space-y-4">
             {/* Full-Width Readable Rival Formation Pitch */}
             <div className="border border-manga-white/15 bg-pitch/80 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.16em]">
-                <span className="text-rose-400 font-bold">
-                  OPPONENT FORMATION ({stage.formation}) // CLICK ANY PLAYER TO INSPECT
-                </span>
-                <span className="text-manga-white/60 text-[10px]">{rivalForm.name}</span>
-              </div>
-
               <div
                 className="pms-pitch relative w-full min-h-[340px] sm:min-h-[400px] border border-manga-white/25 overflow-hidden"
                 style={{

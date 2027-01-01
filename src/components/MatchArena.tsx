@@ -407,12 +407,10 @@ export default function MatchArena({
         previousPositions
       );
       const nextCarrierPosition = getCarrierPosition(nextState, nextPositions);
-      const startX = prevMatch.isKickoffPass
-        ? prevMatch.ballX
-        : previousCarrierPosition?.x ?? res.ballStartX ?? prevMatch.ballX;
-      const startY = prevMatch.isKickoffPass
-        ? prevMatch.ballY
-        : previousCarrierPosition?.y ?? res.ballStartY ?? prevMatch.ballY;
+      const startX =
+        previousCarrierPosition?.x ?? res.ballStartX ?? prevMatch.ballX;
+      const startY =
+        previousCarrierPosition?.y ?? res.ballStartY ?? prevMatch.ballY;
       const canFollowNextCarrier =
         !isGoal &&
         !nextState.isKickoffPass &&

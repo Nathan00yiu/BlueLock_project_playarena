@@ -647,9 +647,15 @@ const RARITY_STAT_SCALE: Record<Rarity, number> = {
   UR: 1.0,
 };
 
+const UR_BASE_STAT_CAP = 110;
+export const STAT_CAP = 120;
+
 function scaleProfile(profile: FifaBaseStats, rarity: Rarity): FifaBaseStats {
-  const m = RARITY_STAT_SCALE[rarity];
-  const clamp = (v: number) => Math.max(36, Math.min(110, Math.round(v * m)));
+  const rarityScale =
+    RARITY_STAT_SCALE[rarity] *
+    (rarity === "UR" ? STAT_CAP / UR_BASE_STAT_CAP : 1);
+  const clamp = (v: number) =>
+    Math.max(36, Math.min(STAT_CAP, Math.round(v * rarityScale)));
   return {
     pac: clamp(profile.pac),
     sho: clamp(profile.sho),
@@ -2262,7 +2268,7 @@ export const COLLECTIBLE_CARDS: CharacterCard[] = ALL_BLUEPRINTS.flatMap((bp) =>
       secondaryPosition: bp.secondaryPosition,
       accentColor: v.accentColorOverride ?? bp.accentColor,
       secondaryColor: bp.secondaryColor,
-      baseStats: v.baseStatsOverride ?? scaleProfile(bp.ssrProfile, rarity),
+      baseStats: scaleProfile(v.baseStatsOverride ?? bp.ssrProfile, rarity),
       ultType:
         bp.ultType ??
         (bp.bestPosition === "DF" || bp.bestPosition === "GK"

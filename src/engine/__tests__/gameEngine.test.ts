@@ -309,20 +309,21 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     }
   });
 
-  it("caps stats and OVR at 110 so base URs stay well below cap and maxed URs preserve distinct stat profiles", () => {
-    assert.equal(STAT_CAP, 110);
+  it("caps stats and OVR at 120 while proportionally boosting UR base stats", () => {
+    assert.equal(STAT_CAP, 120);
 
     const kaiser = CARD_BY_ID["kaiser_ur"];
     const baseKaiser = computeCardStats(kaiser, { level: 1, stars: 0 }, "FW");
     const maxKaiser = computeCardStats(kaiser, { level: 60, stars: 5 }, "FW");
 
-    assert.ok(baseKaiser.ovr < 96, `Base Kaiser OVR too high: ${baseKaiser.ovr}`);
-    assert.ok(baseKaiser.stats.sho < 100, `Base Kaiser SHO too high: ${baseKaiser.stats.sho}`);
-    assert.equal(maxKaiser.stats.sho, 110);
-    assert.ok(maxKaiser.stats.def < 100, `Secondary DEF should stay differentiated: ${maxKaiser.stats.def}`);
-    assert.ok(maxKaiser.ovr <= 110 && maxKaiser.ovr >= 106);
+    assert.equal(kaiser.baseStats.sho, 105);
+    assert.equal(CARD_BY_ID["isagi_ur"].baseStats.sho, 104);
+    assert.equal(baseKaiser.ovr, 100);
+    assert.equal(maxKaiser.stats.sho, 120);
+    assert.ok(maxKaiser.stats.def < 110, `Secondary DEF should stay differentiated: ${maxKaiser.stats.def}`);
+    assert.ok(maxKaiser.ovr <= 120 && maxKaiser.ovr >= 118);
 
-    // Non-SSR/UR cards should never hit the 110 stat cap even when fully maxed
+    // Non-UR cards should not receive the UR base-stat multiplier.
     const isagiSr = CARD_BY_ID["isagi_sr"];
     const maxIsagiSr = computeCardStats(isagiSr, { level: 1, stars: 5 }, "FW");
     assert.ok(Math.max(...Object.values(maxIsagiSr.stats)) < 110);

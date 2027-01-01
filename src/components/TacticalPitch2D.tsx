@@ -89,16 +89,45 @@ export default function TacticalPitch2D({
       ? `home-${match.ballCarrierSlot}`
       : `away-${match.awayBallCarrierSlot}`
   ];
+  const kickoffCarrierPosition = useMemo(() => {
+    if (!match.isKickoffPass) return undefined;
+    const kickoffPositions = computeDeoverlappedPositions([
+      ...match.homeActors.map((actor) => ({
+        id: `home-${actor.slotIndex}`,
+        x: actor.pitchX,
+        y: actor.pitchY,
+      })),
+      ...match.awayActors.map((actor) => ({
+        id: `away-${actor.slotIndex}`,
+        x: actor.pitchX,
+        y: actor.pitchY,
+      })),
+    ]);
+    return kickoffPositions[
+      isAttack
+        ? `home-${match.ballCarrierSlot}`
+        : `away-${match.awayBallCarrierSlot}`
+    ];
+  }, [
+    isAttack,
+    match.awayActors,
+    match.awayBallCarrierSlot,
+    match.ballCarrierSlot,
+    match.homeActors,
+    match.isKickoffPass,
+  ]);
+  const ballCarrierPosition = match.isKickoffPass
+    ? kickoffCarrierPosition
+    : carrierPosition;
   const anchorBallToCarrier =
-    !match.isKickoffPass &&
     !match.isFinished &&
     !match.isHalftime &&
-    Boolean(carrierPosition);
-  const displayedBallX = anchorBallToCarrier && carrierPosition
-    ? carrierPosition.x
+    Boolean(ballCarrierPosition);
+  const displayedBallX = anchorBallToCarrier && ballCarrierPosition
+    ? ballCarrierPosition.x
     : match.ballX;
-  const displayedBallY = anchorBallToCarrier && carrierPosition
-    ? carrierPosition.y
+  const displayedBallY = anchorBallToCarrier && ballCarrierPosition
+    ? ballCarrierPosition.y
     : match.ballY;
 
   // Canvas2D dt-driven FX layer

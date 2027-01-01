@@ -2,11 +2,14 @@ import {
   CARD_BY_ID,
   RARITY_META,
   RARITY_ORDER,
+  STAT_CAP,
   type CharacterCard,
   type FifaBaseStats,
   type Position,
 } from "../data/characters.ts";
 import { FORMATIONS, type FormationId } from "../data/formations.ts";
+
+export { STAT_CAP };
 
 export interface OwnedCardState {
   cardId: string;
@@ -33,8 +36,6 @@ export interface ComputedCardStats {
   affinity: PositionAffinity;
   affinityMultiplier: number;
 }
-
-export const STAT_CAP = 110;
 
 export const POSITION_AFFINITY_MULTIPLIER: Record<PositionAffinity, number> = {
   BEST: 1.2,
@@ -86,8 +87,7 @@ export function computeCardStats(
   // No character leveling — power grows exclusively by pulling duplicate copies (Limit Break ★0 -> ★5)!
   const stars = Math.max(0, Math.min(5, owned?.stars ?? 0));
 
-  // Pure Limit Break progression curve tuned for the 110 stat cap:
-  // ★0 URs start at ~92–95 OVR; each duplicate pull grants +2.4 base & +1.8% scaling so ★5 URs peak at 110.
+  // Limit Break adds +2.4 base and +1.8% scaling per star, capped at STAT_CAP.
   const starFlatBonus = stars * 2.4;
   const starMul = 1 + stars * 0.018;
 
