@@ -516,11 +516,7 @@ export default function TacticalPitch2D({
         <div
           aria-hidden="true"
           className="absolute left-0 top-[20%] bottom-[20%] w-[18%] bg-rose-500/12 border-r-2 border-dashed border-rose-400/65 pointer-events-none flex items-end justify-center pb-1.5"
-        >
-          <span className="font-mono text-[8px] font-black tracking-[0.18em] text-rose-300/95 uppercase bg-pitch/75 px-1.5 py-[1px]">
-            YOUR PA
-          </span>
-        </div>
+        />
       )}
 
       <div className="pitch-header-strip absolute top-1.5 sm:top-2 left-2 sm:left-3 right-2 sm:right-3 z-10 flex items-center justify-between gap-1 font-mono text-[7.5px] sm:text-[9px] tracking-[0.12em] sm:tracking-[0.2em] uppercase pointer-events-none">
@@ -654,7 +650,7 @@ export default function TacticalPitch2D({
             {/* Nearby Home Defender Press Indicator on Defense */}
             {!passMode && !isAttack && !isSelected && isNearBallDef && (
               <span
-                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
+                className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
               >
                 {opt?.proximityMult && opt.proximityMult >= 1.18
                   ? "⚡ PRESS +20%"
@@ -665,7 +661,7 @@ export default function TacticalPitch2D({
             {/* Exhausted Non-Ult Defender Lock Badge (cannot defend again until block/goal!) */}
             {!passMode && !isAttack && isExhaustedDef && (
               <span
-                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
+                className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
               >
                 BEAT
               </span>
@@ -674,7 +670,7 @@ export default function TacticalPitch2D({
             {/* Ball Carrier indicator on Attack */}
             {isBallCarrier && (
               <span
-                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
+                className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
               >
                 ● BALL
               </span>
@@ -712,14 +708,14 @@ export default function TacticalPitch2D({
 
             {/* HOME TOKEN: Glowing CYAN-BLUE Circle (distinct silhouette & color from red Rival shields!) */}
             <div
-              className={`pitch-token-home relative w-8 h-8 sm:w-10 sm:h-10 md:w-11 md:h-11 rounded-full border-2 sm:border-[3px] ring-1 sm:ring-2 ring-ego-cyan/75 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
+              className={`pitch-token-home relative w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 rounded-full border-[1.5px] sm:border-2 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
                 isPassTarget
-                  ? "shadow-[0_0_20px_rgba(52,211,153,0.95)]"
+                  ? "shadow-[0_0_14px_rgba(52,211,153,0.8)]"
                   : isSelected
-                  ? "shadow-[0_0_22px_rgba(255,216,77,0.95)]"
+                  ? "shadow-[0_0_15px_rgba(255,216,77,0.8)]"
                   : isBallCarrier
-                  ? "shadow-[0_0_24px_rgba(0,255,163,0.95)]"
-                  : "shadow-[0_0_16px_rgba(0,209,255,0.75)]"
+                  ? "shadow-[0_0_16px_rgba(0,255,163,0.8)]"
+                  : "shadow-[0_0_10px_rgba(0,209,255,0.6)]"
               }`}
               style={{
                 borderColor: isPassTarget
@@ -804,7 +800,7 @@ export default function TacticalPitch2D({
           >
             {isIncomingThreat && (
               <>
-                <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-rose-500 text-manga-white border border-pitch shadow whitespace-nowrap">
+                <span className="pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-rose-500 text-manga-white border border-pitch shadow whitespace-nowrap">
                   ● {match.incomingThreat?.intent === "SHOOT" ? "SHOOTING" : "BALL"}
                 </span>
                 <span
@@ -815,25 +811,25 @@ export default function TacticalPitch2D({
               </>
             )}
             {isRivalPassTarget && (
-              <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-amber-400 text-pitch border border-pitch shadow whitespace-nowrap">
+              <span className="pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-amber-400 text-pitch border border-pitch shadow whitespace-nowrap">
                 TARGET
               </span>
             )}
 
             {/* RIVAL TOKEN: Crimson-Red Octagonal Shield (distinct angular shape vs Home circles!) */}
             <div
-              className="pitch-token-away relative w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 flex items-center justify-center"
+              className="pitch-token-away relative w-7 h-7 sm:w-9 sm:h-9 md:w-11 md:h-11 flex items-center justify-center"
               style={{
                 filter: isIncomingThreat
-                  ? "drop-shadow(0 0 12px rgba(255,30,86,0.95))"
+                  ? "drop-shadow(0 0 8px rgba(255,30,86,0.8))"
                   : isRivalPassTarget
-                  ? "drop-shadow(0 0 10px rgba(245,196,81,0.85))"
-                  : "drop-shadow(0 0 7px rgba(255,30,86,0.7))",
+                  ? "drop-shadow(0 0 7px rgba(245,196,81,0.75))"
+                  : "drop-shadow(0 0 5px rgba(255,30,86,0.55))",
               }}
             >
               <div
                 style={{ clipPath: rivalOctagonClip }}
-                className={`w-full h-full p-[3px] flex items-center justify-center ${
+                className={`w-full h-full p-[1px] flex items-center justify-center ${
                   isRivalPassTarget
                     ? "bg-amber-400"
                     : isIncomingThreat

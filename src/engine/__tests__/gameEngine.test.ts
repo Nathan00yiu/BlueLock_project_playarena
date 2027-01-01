@@ -34,6 +34,7 @@ import {
   type BannerId,
 } from "../gacha.ts";
 import {
+  advancePitchMovement,
   applyHalftimeSubstitution,
   chooseSmartAutoPassTarget,
   classifyPassDribbleBlock,
@@ -1250,6 +1251,57 @@ describe("Backline GK / DF Smart Progressive Passing (Home AUTO & Rival AI)", ()
     assert.ok(dfThreat.targetSlot !== null);
     assert.equal(base.awayActors[dfThreat.targetSlot!].role, "MF");
   });
+
+  it("Rival defenders pass when an outlet exists, even when every receiver is tightly marked", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 10, stars: 1, copies: 2, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[1],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+    const receivers = base.awayActors.filter(
+      (actor) => actor.slotIndex !== 2 && actor.role !== "GK"
+    );
+    const pressuredHome = base.homeActors.map((actor, idx) => {
+      const receiver = receivers[idx % receivers.length];
+      return {
+        ...actor,
+        pitchX: receiver.pitchX,
+        pitchY: receiver.pitchY,
+        computed: { ...actor.computed, baseDefensePower: 999 },
+      };
+    });
+    const weakPassActors = base.awayActors.map((actor) =>
+      actor.slotIndex === 2
+        ? {
+            ...actor,
+            computed: {
+              ...actor.computed,
+              stats: { ...actor.computed.stats, pas: 1 },
+            },
+          }
+        : actor
+    );
+
+    const threat = pickAwayThreat(
+      weakPassActors,
+      pressuredHome,
+      2,
+      0,
+      [],
+      1,
+      () => 0.5
+    );
+
+    assert.equal(threat.intent, "PASS");
+    assert.ok(threat.targetSlot !== null);
+  });
 });
 
 describe("Pass Matchup Thresholds, Reduced Steals/Stat-Gap Compression & Guaranteed Kickoff Pass", () => {
@@ -2124,6 +2176,9 @@ describe("Pass Matchup Thresholds, Reduced Steals/Stat-Gap Compression & Guarant
       awayActors: baseDef.awayActors.map((a) =>
         a.slotIndex === 9 ? { ...a, pitchX: 24, pitchY: 50 } : a
       ),
+      homeActors: baseDef.homeActors.map((a) =>
+        a.slotIndex === 8 ? { ...a, pitchX: 22, pitchY: 50 } : a
+      ),
       incomingThreat: {
         ...baseDef.incomingThreat!,
         awayActorSlot: 9,
@@ -2408,6 +2463,71 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
       resolveTacticalDefense(farPassState, 5, null, false, () => 0.5),
       farPassState,
       "A far defender alone cannot resolve an interception"
+    );
+  });
+
+  it("keeps distant defenders out of rival dribble challenges and active pressing", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[0],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+    const farDribbleState = {
+      ...base,
+      phase: "DEFENSE" as const,
+      incomingThreat: {
+        ...base.incomingThreat!,
+        intent: "DRIBBLE" as const,
+        awayActorSlot: 9,
+        targetX: 80,
+        targetY: 50,
+        isKickoffPass: false,
+      },
+      awayActors: base.awayActors.map((actor, idx) =>
+        idx === 9 ? { ...actor, pitchX: 90, pitchY: 50 } : actor
+      ),
+      homeActors: base.homeActors.map((actor, idx) =>
+        idx === 5 ? { ...actor, pitchX: 40, pitchY: 50 } : actor
+      ),
+    };
+
+    assert.equal(
+      getSelectablePlayers(farDribbleState, false).find(
+        (option) => option.actor.slotIndex === 5
+      )?.isAvailable,
+      false,
+      "A defender beyond the dribble-support range must be unavailable"
+    );
+    assert.equal(
+      resolveTacticalDefense(farDribbleState, 5, null, false, () => 0.5),
+      farDribbleState,
+      "A distant defender cannot resolve a dribble challenge"
+    );
+
+    const pressingLineup = base.homeActors.map((actor, idx) => {
+      if (idx < 3) return { ...actor, pitchX: 75, pitchY: 50 };
+      if (idx === 5) return { ...actor, pitchX: 50, pitchY: 50 };
+      return { ...actor, pitchX: 10 + idx * 2, pitchY: 10 };
+    });
+    const moved = advancePitchMovement(
+      pressingLineup,
+      base.awayActors,
+      "AWAY",
+      80,
+      50,
+      9
+    );
+    assert.equal(
+      moved.homeActors[5].pitchX,
+      56,
+      "A defender more than 22 units away should hold its compact defensive line instead of pressing"
     );
   });
 

@@ -53,7 +53,7 @@ import {
   scaleByGameSpeed,
   type GameSpeed,
 } from "@/engine/ultPresentation";
-import FifaCard from "./FifaCard";
+import FifaCard, { FacilityPortrait } from "./FifaCard";
 import TacticalPitch2D, { type TriggeredShotFx } from "./TacticalPitch2D";
 import UltCutInOverlay from "./UltCutInOverlay";
 import UltVsClashOverlay, {
@@ -2310,7 +2310,7 @@ export default function MatchArena({
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="match-defense-actions flex items-center gap-2">
                 {selectedSlots.length > 0 && (
                   <>
                     <div className="px-3 py-1.5 border border-manga-white/20 bg-pitch font-mono text-xs flex items-baseline gap-2">
@@ -2379,7 +2379,7 @@ export default function MatchArena({
                     type="button"
                     disabled={disabled}
                     onClick={() => togglePlayerSelection(actor.slotIndex)}
-                    className={`relative border p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
+                    className={`defender-card relative border p-2 text-left transition-all flex flex-col justify-between gap-1.5 ${
                       disabled
                         ? "border-manga-white/10 bg-pitch/50 opacity-40 cursor-not-allowed"
                         : isSelected
@@ -2411,7 +2411,7 @@ export default function MatchArena({
                     ) : null}
                     <div className="flex items-center gap-1.5">
                       <div
-                        className="w-8 h-8 rounded-full border overflow-hidden shrink-0 bg-pitch flex items-center justify-center"
+                        className="defender-card-portrait w-8 h-8 rounded-full border overflow-hidden shrink-0 bg-pitch flex items-center justify-center"
                         style={{
                           borderColor: opt.ultReady ? "#34D399" : "#475569",
                         }}
@@ -2431,22 +2431,22 @@ export default function MatchArena({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-impact text-base font-black uppercase leading-none truncate">
+                        <div className="defender-card-name font-impact text-base font-black uppercase leading-none truncate">
                           {actor.card.shortName}
                         </div>
-                        <div className="font-mono text-[8px] text-manga-white/55 uppercase">
+                        <div className="defender-card-meta font-mono text-[8px] text-manga-white/55 uppercase">
                           {actor.card.bestPosition} // {actor.card.rarity}
                         </div>
                       </div>
                     </div>
                     <div>
                       <div
-                        className="font-mono text-[9px] truncate font-bold"
+                        className="defender-card-ult font-mono text-[9px] truncate font-bold"
                         style={{ color: opt.ultReady ? "#34D399" : "#94A3B8" }}
                       >
                         {opt.ultName}
                       </div>
-                      <div className="flex items-center justify-between mt-0.5 font-mono text-[10px]">
+                      <div className="defender-card-footer flex items-center justify-between mt-0.5 font-mono text-[10px]">
                         <span
                           className={`text-[8px] font-bold px-1 uppercase ${
                             opt.ultStatus === "ULT"
@@ -2768,12 +2768,27 @@ export default function MatchArena({
                     <span className="font-mono text-[8px] text-ego-cyan font-bold">
                       {actor.slotLabel} ({actor.role})
                     </span>
-                    <span className="font-impact text-base text-manga-white leading-tight">
-                      {actor.card.shortName}
-                    </span>
-                    <span className="font-mono text-[9px] text-emerald-300">
-                      OVR {actor.computed.ovr}
-                    </span>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <div className="w-8 h-8 shrink-0 overflow-hidden">
+                        {actor.card.cutoutImage || actor.card.thumbImage ? (
+                          <img
+                            src={actor.card.cutoutImage || actor.card.thumbImage}
+                            alt={actor.card.shortName}
+                            className="w-full h-full object-contain object-bottom"
+                          />
+                        ) : (
+                          <FacilityPortrait card={actor.card} />
+                        )}
+                      </div>
+                      <div className="min-w-0 text-left">
+                        <div className="font-impact text-sm text-manga-white leading-tight truncate">
+                          {actor.card.shortName}
+                        </div>
+                        <div className="font-mono text-[9px] text-emerald-300">
+                          OVR {actor.computed.ovr}
+                        </div>
+                      </div>
+                    </div>
                   </button>
                 ))}
               </div>

@@ -1,4 +1,5 @@
 import type { Rarity } from "@/data/characters";
+import { withBasePath } from "@/lib/assetPath";
 
 type SampleKey =
   | "kickPower"
@@ -12,15 +13,15 @@ type SampleKey =
   | "whistleLong";
 
 const SAMPLE_URLS: Record<SampleKey, string> = {
-  kickPower: "/audio/kick-power.mp3",
-  kickVolley: "/audio/kick-volley.mp3",
-  kickPass: "/audio/kick-pass.mp3",
-  ballBounce: "/audio/ball-bounce.mp3",
-  goalRoar: "/audio/goal-roar.mp3",
-  superGoalCheer: "/audio/super-goal-cheer.mp3",
-  stadiumAmbience: "/audio/stadium-ambience.mp3",
-  whistleShort: "/audio/whistle-short.mp3",
-  whistleLong: "/audio/whistle-long.mp3",
+  kickPower: withBasePath("/audio/kick-power.mp3"),
+  kickVolley: withBasePath("/audio/kick-volley.mp3"),
+  kickPass: withBasePath("/audio/kick-pass.mp3"),
+  ballBounce: withBasePath("/audio/ball-bounce.mp3"),
+  goalRoar: withBasePath("/audio/goal-roar.mp3"),
+  superGoalCheer: withBasePath("/audio/super-goal-cheer.mp3"),
+  stadiumAmbience: withBasePath("/audio/stadium-ambience.mp3"),
+  whistleShort: withBasePath("/audio/whistle-short.mp3"),
+  whistleLong: withBasePath("/audio/whistle-long.mp3"),
 };
 
 interface DecodedSample {
@@ -152,6 +153,14 @@ class ArenaAudioEngine {
   private bindVisibility(): void {
     if (this.visibilityBound || typeof document === "undefined") return;
     this.visibilityBound = true;
+    const resumeOnGesture = () => {
+      if (this.enabled && this.ctx?.state === "suspended") {
+        void this.ctx.resume();
+      }
+    };
+    document.addEventListener("pointerdown", resumeOnGesture, true);
+    document.addEventListener("touchend", resumeOnGesture, true);
+    document.addEventListener("keydown", resumeOnGesture, true);
     document.addEventListener("visibilitychange", () => {
       if (!this.ctx) return;
       if (document.hidden) {

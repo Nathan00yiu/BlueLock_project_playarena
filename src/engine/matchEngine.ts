@@ -376,6 +376,7 @@ const PASS_RECEIVER_GUARDED_DISTANCE = 18;
 const PASS_RECEIVER_HEAVY_DISTANCE = 8;
 const PASS_RECEIVER_DOUBLE_MARK_DISTANCE = 12;
 const MAX_PASS_INTERCEPTION_DISTANCE = 22;
+const MAX_DRIBBLE_DEFENSE_DISTANCE = 22;
 const OPEN_RECEIVER_BONUS_PCT = 10;
 
 /**
@@ -1762,6 +1763,7 @@ export function advancePitchMovement(
           slot: a.slotIndex,
           d: Math.hypot(a.pitchX - ballX, a.pitchY - ballY),
         }))
+        .filter((item) => item.d <= MAX_DRIBBLE_DEFENSE_DISTANCE)
         .sort((a, b) => a.d - b.d)
         .slice(0, 3)
         .forEach((item) => presserSlots.add(item.slot));
@@ -2248,17 +2250,18 @@ export function pickAwayThreat(
   }
 
   // 2. BUILD-UP / DEFENSE SUPPRESSION (PASS ULT or DRIBBLE ULT when facing strong press!)
-  // Goalkeeper always passes out from the back; Defenders pass to the highest-chance Midfielder outlet
-  // unless every pass is heavily suffocated (<36%).
+  // Goalkeepers and defenders pass out from the back whenever an outlet exists.
   const preferDribble =
     carrier.role !== "GK" &&
+    carrier.role !== "DF" &&
     (!bestPass ||
-      bestPass.effectivePct < (carrier.role === "DF" ? 36 : 48) ||
-      (carrier.role !== "DF" &&
-        ((Boolean(unusedDribbleUlt) && canChainMoreUlts && (!unusedPassUlt || (heavyHomePress && rng() < 0.6))) ||
-          (!unusedPassUlt &&
-            carrier.computed.stats.dri >= carrier.computed.stats.pas + 8 &&
-            rng() < 0.45))));
+      bestPass.effectivePct < 48 ||
+      ((Boolean(unusedDribbleUlt) &&
+        canChainMoreUlts &&
+        (!unusedPassUlt || (heavyHomePress && rng() < 0.6))) ||
+        (!unusedPassUlt &&
+          carrier.computed.stats.dri >= carrier.computed.stats.pas + 8 &&
+          rng() < 0.45)));
 
   if (!preferDribble && bestPass) {
     const target = bestPass.cand;
@@ -2382,7 +2385,7 @@ export function pickAwayThreat(
     paInfo,
     nearbyHomeDefenders,
     suppressesDefense: Boolean(chosenUlt),
-    ultName: chosenUlt ? chosenUlt.name : "Rival Dribble to PA",
+    ultName: chosenUlt ? chosenUlt.name : "Rival Dribble",
     ultId: chosenUlt?.id ?? null,
     ultCategory: "DRIBBLE",
     ultPanelImage: chosenUlt ? pickRandomUltPanel(carrier.card, undefined, rng) : "",
@@ -4462,7 +4465,7 @@ export function resolveTacticalDefense(
     );
   const awayActor = state.awayActors[threat.awayActorSlot] ?? state.awayActors[9];
 
-  // Nearby Home defenders press with +20% / +10% bonus; distant defenders cannot intercept passes.
+  // Nearby Home defenders press with +20% / +10% bonus; distant defenders cannot join a pass or dribble defense.
   const proxMap = evaluateHomeDefenderProximity(
     state.homeActors,
     awayActor.pitchX,
@@ -4474,10 +4477,13 @@ export function resolveTacticalDefense(
   const uniqueSlots = requestedSlots
     .filter(
       (slotIdx) =>
-        threat.intent !== "PASS" ||
-        threat.isKickoffPass ||
-        (proxMap[slotIdx]?.dist ?? Number.POSITIVE_INFINITY) <=
-          MAX_PASS_INTERCEPTION_DISTANCE
+        threat.intent === "PASS"
+          ? threat.isKickoffPass ||
+            (proxMap[slotIdx]?.dist ?? Number.POSITIVE_INFINITY) <=
+              MAX_PASS_INTERCEPTION_DISTANCE
+          : threat.intent !== "DRIBBLE" ||
+            (proxMap[slotIdx]?.dist ?? Number.POSITIVE_INFINITY) <=
+              MAX_DRIBBLE_DEFENSE_DISTANCE
     )
     .slice(0, MAX_COMBO_SIZE);
   if (uniqueSlots.length === 0) return state;
@@ -5564,12 +5570,15 @@ export function getSelectablePlayers(
         state.phase === "DEFENSE" &&
         !allExhausted &&
         exhaustedSet.has(actor.slotIndex);
-      const isOutOfPassRange = Boolean(
+      const isOutOfThreatRange = Boolean(
         state.phase === "DEFENSE" &&
-          threat?.intent === "PASS" &&
-          !threat.isKickoffPass &&
+          ((threat?.intent === "PASS" && !threat.isKickoffPass) ||
+            threat?.intent === "DRIBBLE") &&
           prox &&
-          prox.dist > MAX_PASS_INTERCEPTION_DISTANCE
+          prox.dist >
+            (threat.intent === "DRIBBLE"
+              ? MAX_DRIBBLE_DEFENSE_DISTANCE
+              : MAX_PASS_INTERCEPTION_DISTANCE)
       );
 
       const gkBal =
@@ -5604,9 +5613,11 @@ export function getSelectablePlayers(
           : matchingAll.length > 0
           ? "USED_HALF"
           : "NO_ULT") as SelectableOption["ultStatus"],
-        isAvailable: !isExhaustedDefender && !isOutOfPassRange,
+        isAvailable: !isExhaustedDefender && !isOutOfThreatRange,
         ultName: isExhaustedDefender
           ? "EXHAUSTED"
+          : isOutOfThreatRange
+          ? "OUT OF RANGE"
           : bestUlt
           ? bestUlt.name
           : state.phase === "ATTACK"
