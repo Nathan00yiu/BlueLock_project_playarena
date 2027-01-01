@@ -47,6 +47,7 @@ import {
 } from "@/engine/matchEngine";
 import { useGameStore } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import { computeDeoverlappedPositions } from "@/engine/pitchMotion";
 import {
   GAME_SPEED_OPTIONS,
   scaleByGameSpeed,
@@ -141,6 +142,11 @@ export default function MatchArena({
   } | null>(null);
   const [inlineToast, setInlineToast] = useState<RoundResolution | null>(null);
   const [shotFx, setShotFx] = useState<TriggeredShotFx | null>(null);
+  const [pitchMovement, setPitchMovement] = useState<{
+    homeActors: MatchState["homeActors"];
+    awayActors: MatchState["awayActors"];
+    durationMs: number;
+  } | null>(null);
   const [isShotAnimating, setIsShotAnimating] = useState(false);
   const [flowArmed, setFlowArmed] = useState(false);
   const [gameSpeed, setGameSpeed] = useState<GameSpeed>(1);
@@ -247,6 +253,7 @@ export default function MatchArena({
         setAddedTimePopup(null);
         setInlineToast(null);
         setShotFx(null);
+        setPitchMovement(null);
         setIsShotAnimating(false);
         setFlowArmed(false);
         setAutoPlay(false);
@@ -292,6 +299,7 @@ export default function MatchArena({
       setPendingPlay(null);
       setInlineToast(null);
       setShotFx(null);
+      setPitchMovement(null);
       setIsShotAnimating(false);
       onAuraOverride?.(null);
       onExitToStory?.();
@@ -349,6 +357,13 @@ export default function MatchArena({
         res.actionType === "DRIBBLE_ULT" ||
         res.outcome === "RIVAL_DRIBBLE";
       const isPassOrDribble = isPassAction || isDribbleAction;
+      const isRecovery =
+        res.ballRecovered !== null &&
+        (res.actionType === "DEFENSE" ||
+          res.outcome === "HOME_SAVED" ||
+          res.outcome === "HOME_CLOSE_MISS" ||
+          res.outcome === "PASS_FAIL" ||
+          res.outcome === "DRIBBLE_FAIL");
 
       arenaAudio.ensureUnlocked();
       if (isPassAction) {
@@ -363,8 +378,71 @@ export default function MatchArena({
         );
       }
 
-      const startX = res.ballStartX ?? prevMatch.ballX;
-      const startY = res.ballStartY ?? prevMatch.ballY;
+      const getDisplayedPositions = (matchState: MatchState) =>
+        computeDeoverlappedPositions([
+          ...matchState.homeActors.map((actor) => ({
+            id: `home-${actor.slotIndex}`,
+            x: actor.pitchX,
+            y: actor.pitchY,
+          })),
+          ...matchState.awayActors.map((actor) => ({
+            id: `away-${actor.slotIndex}`,
+            x: actor.pitchX,
+            y: actor.pitchY,
+          })),
+        ]);
+      const previousPositions = getDisplayedPositions(prevMatch);
+      const nextPositions = getDisplayedPositions(nextState);
+      const getCarrierPosition = (
+        matchState: MatchState,
+        positions: ReturnType<typeof getDisplayedPositions>
+      ) =>
+        positions[
+          matchState.phase === "ATTACK"
+            ? `home-${matchState.ballCarrierSlot}`
+            : `away-${matchState.awayBallCarrierSlot}`
+        ];
+      const previousCarrierPosition = getCarrierPosition(
+        prevMatch,
+        previousPositions
+      );
+      const nextCarrierPosition = getCarrierPosition(nextState, nextPositions);
+      const startX = prevMatch.isKickoffPass
+        ? prevMatch.ballX
+        : previousCarrierPosition?.x ?? res.ballStartX ?? prevMatch.ballX;
+      const startY = prevMatch.isKickoffPass
+        ? prevMatch.ballY
+        : previousCarrierPosition?.y ?? res.ballStartY ?? prevMatch.ballY;
+      const canFollowNextCarrier =
+        !isGoal &&
+        !nextState.isKickoffPass &&
+        !nextState.isFinished &&
+        !nextState.isHalftime;
+      const endX =
+        canFollowNextCarrier && nextCarrierPosition
+          ? nextCarrierPosition.x
+          : res.ballEndX;
+      const endY =
+        canFollowNextCarrier && nextCarrierPosition
+          ? nextCarrierPosition.y
+          : res.ballEndY;
+      const contactActor =
+        res.actionType === "DEFENSE" ? res.homeActor : res.awayActor;
+      const contactSide = res.actionType === "DEFENSE" ? "home" : "away";
+      const contactPosition =
+        previousPositions[`${contactSide}-${contactActor.slotIndex}`];
+      const nextCarrierSide = nextState.phase === "ATTACK" ? "HOME" : "AWAY";
+      const nextCarrierSlot =
+        nextState.phase === "ATTACK"
+          ? nextState.ballCarrierSlot
+          : nextState.awayBallCarrierSlot;
+      const needsRecoveryBounce =
+        isRecovery &&
+        canFollowNextCarrier &&
+        Boolean(contactPosition) &&
+        (contactActor.side !== nextCarrierSide ||
+          contactActor.slotIndex !== nextCarrierSlot) &&
+        Math.hypot(contactPosition.x - endX, contactPosition.y - endY) > 4;
       const isHighImpact =
         isSuperGoal ||
         isSteal ||
@@ -374,10 +452,16 @@ export default function MatchArena({
         res.usedFlow;
 
       // Dramatic, clearly readable ball flight scaled by match speed (0.5x = half speed / 2x duration!)
-      const baseFlight = isPassOrDribble ? 0.72 : 0.92;
+      const baseFlight = isRecovery
+        ? 1.1
+        : isPassOrDribble
+        ? 0.72
+        : 0.92;
       const flightDuration =
         gameSpeed === 2
-          ? isPassOrDribble
+          ? isRecovery
+            ? 0.42
+            : isPassOrDribble
             ? 0.28
             : 0.36
           : Number(scaleByGameSpeed(baseFlight, gameSpeed).toFixed(2));
@@ -388,16 +472,7 @@ export default function MatchArena({
       );
       const curveSign = startY <= 50 ? -1 : 1;
 
-      fxSeqRef.current += 1;
-      setShotFx({
-        id: fxSeqRef.current,
-        startX,
-        startY,
-        endX: res.ballEndX,
-        endY: res.ballEndY,
-        curveBend: curveSign * (isSuperGoal ? 17 : isPassOrDribble ? 9 : 13),
-        duration: flightDuration,
-        color: isSuperGoal
+      const fxColor = isSuperGoal
           ? "#F5C451"
           : res.ultVsClash
           ? "#FF3B7F"
@@ -411,23 +486,95 @@ export default function MatchArena({
           ? "#FF1E56"
           : res.shouldShowCutIn
           ? res.homeActor.card.accentColor
-          : "#00D1FF",
-        impactIntensity:
-          isSuperGoal || isSteal || res.ultVsClash
-            ? 1.1
-            : isHighImpact
-            ? 0.85
-            : 0.5,
-        hitStopDuration,
-      });
+          : "#00D1FF";
+      const fxIntensity =
+        isSuperGoal || isSteal || res.ultVsClash
+          ? 1.1
+          : isHighImpact
+          ? 0.85
+          : 0.5;
+      const launchBallFx = (
+        fromX: number,
+        fromY: number,
+        toX: number,
+        toY: number,
+        duration: number,
+        curveBend: number,
+        intensity: number,
+        hitStop: number
+      ) => {
+        fxSeqRef.current += 1;
+        setShotFx({
+          id: fxSeqRef.current,
+          startX: fromX,
+          startY: fromY,
+          endX: toX,
+          endY: toY,
+          curveBend,
+          duration,
+          color: fxColor,
+          impactIntensity: intensity,
+          hitStopDuration: hitStop,
+        });
+      };
+
+      if (needsRecoveryBounce && contactPosition) {
+        const firstLegDuration = Number((flightDuration * 0.58).toFixed(2));
+        const secondLegDuration = Number(
+          (flightDuration - firstLegDuration).toFixed(2)
+        );
+        launchBallFx(
+          startX,
+          startY,
+          contactPosition.x,
+          contactPosition.y,
+          firstLegDuration,
+          curveSign * 8,
+          fxIntensity * 0.7,
+          0
+        );
+        schedule(
+          () =>
+            launchBallFx(
+              contactPosition.x,
+              contactPosition.y,
+              endX,
+              endY,
+              secondLegDuration,
+              -curveSign * 11,
+              fxIntensity,
+              hitStopDuration
+            ),
+          Math.round(firstLegDuration * 1000)
+        );
+      } else {
+        launchBallFx(
+          startX,
+          startY,
+          endX,
+          endY,
+          flightDuration,
+          isDribbleAction
+            ? 0
+            : curveSign * (isSuperGoal ? 17 : isPassAction ? 9 : 13),
+          fxIntensity,
+          hitStopDuration
+        );
+      }
 
       setIsShotAnimating(true);
 
       // Impact moment: ball hits the net / receiver / defender -> update scoreboard & play impact SFX!
       const impactMs = Math.round(flightDuration * 1000);
+      setPitchMovement({
+        homeActors: isGoal ? prevMatch.homeActors : nextState.homeActors,
+        awayActors: isGoal ? prevMatch.awayActors : nextState.awayActors,
+        durationMs: impactMs,
+      });
       schedule(() => {
         arenaAudio.ensureUnlocked();
         setMatch(nextState);
+        if (!isGoal) setPitchMovement(null);
         if (res.outcome === "HOME_GOAL") {
           arenaAudio.playGoalRoar(isSuperGoal, false);
         } else if (res.outcome === "AWAY_GOAL") {
@@ -549,6 +696,7 @@ export default function MatchArena({
   }, [pendingPlay, playPitchBallSequence]);
 
   const handleDismissGoalCelebration = useCallback(() => {
+    setPitchMovement(null);
     setGoalCelebration(null);
     if (match?.addedTimeJustAnnounced) {
       setAddedTimePopup(match.addedTimeJustAnnounced);
@@ -1667,6 +1815,8 @@ export default function MatchArena({
         passUltActive={Boolean(armedPassUltId)}
         passTargets={passTargets}
         shotFx={shotFx}
+        animatedPositions={pitchMovement}
+        movementDurationMs={pitchMovement?.durationMs}
         gameSpeed={gameSpeed}
         onSelectPlayer={togglePlayerSelection}
       />
@@ -2051,7 +2201,9 @@ export default function MatchArena({
                             ·{" "}
                             {pt.nearbyDefenders.length === 0
                               ? "OPEN"
-                              : `${pt.nearbyDefenders.length} DEF (${pt.bestInterceptor?.card.shortName} ${pt.bestInterceptor?.computed.stats.def})`}
+                              : `${pt.nearbyDefenders.length} MARKER${
+                                  pt.nearbyDefenders.length === 1 ? "" : "S"
+                                }`}
                           </span>
                           {pt.paInfo.isNearPa && (
                             <span className="text-emerald-300 font-bold">★PA</span>
@@ -2220,7 +2372,8 @@ export default function MatchArena({
                 const order = selectedSlots.indexOf(actor.slotIndex);
                 const isSelected = order !== -1;
                 const isExhausted = Boolean(opt.isExhaustedDefender);
-                const disabled = isInputLocked || isExhausted;
+                const isOutOfRange = !opt.isAvailable && !isExhausted;
+                const disabled = isInputLocked || isExhausted || isOutOfRange;
 
                 return (
                   <button
@@ -2244,6 +2397,10 @@ export default function MatchArena({
                     {isExhausted ? (
                       <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-slate-700 text-slate-200 font-mono text-[7.5px] font-black uppercase">
                         BEAT / LOCKED
+                      </span>
+                    ) : isOutOfRange ? (
+                      <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-slate-700 text-slate-300 font-mono text-[7px] font-black uppercase">
+                        OUT OF RANGE
                       </span>
                     ) : opt.isNearBall ? (
                       <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-amber-300 text-pitch font-mono text-[7.5px] font-black uppercase">

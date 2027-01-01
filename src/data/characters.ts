@@ -548,7 +548,7 @@ export const RARITY_META: Record<
     bgFrom: "#1E222B",
     bgTo: "#0D0F14",
     maxLevel: 20,
-    pullRate: 0.4,
+    pullRate: 0.472,
   },
   R: {
     label: "R",
@@ -558,7 +558,7 @@ export const RARITY_META: Record<
     bgFrom: "#0E294D",
     bgTo: "#071326",
     maxLevel: 30,
-    pullRate: 0.34,
+    pullRate: 0.4,
   },
   SR: {
     label: "SR",
@@ -568,7 +568,7 @@ export const RARITY_META: Record<
     bgFrom: "#2B134A",
     bgTo: "#100720",
     maxLevel: 40,
-    pullRate: 0.2,
+    pullRate: 0.1,
   },
   SSR: {
     label: "SSR",
@@ -578,7 +578,7 @@ export const RARITY_META: Record<
     bgFrom: "#0E1D59",
     bgTo: "#050A24",
     maxLevel: 50,
-    pullRate: 0.045,
+    pullRate: 0.022,
   },
   UR: {
     label: "UR",
@@ -588,7 +588,7 @@ export const RARITY_META: Record<
     bgFrom: "#2A0A26",
     bgTo: "#090414",
     maxLevel: 60,
-    pullRate: 0.015,
+    pullRate: 0.006,
   },
 };
 

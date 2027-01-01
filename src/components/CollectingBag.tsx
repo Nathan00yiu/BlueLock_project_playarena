@@ -28,12 +28,12 @@ const RARITY_TOKENS = new Set<string>(["ur", "ssr", "sr", "r", "n"]);
 export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   const { state, unlockAllCards } = useGameStore();
   const devMode = Boolean(state.devMode);
-  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>("ALL");
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>("COLLECTED");
   const [rarityFilter, setRarityFilter] = useState<Rarity | "ALL">("ALL");
   const [posFilter, setPosFilter] = useState<Position | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortMode, setSortMode] = useState<BagSortMode>("OVR_DESC");
-  const [viewMode, setViewMode] = useState<ViewMode>("BY_CHARACTER");
+  const [viewMode, setViewMode] = useState<ViewMode>("GRID");
   const [inspectedCard, setInspectedCard] = useState<CharacterCard | null>(null);
 
   const collectionStats = useMemo(() => {

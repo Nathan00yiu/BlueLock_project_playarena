@@ -75,11 +75,11 @@ export const TEN_PULL_COST = 2700;
 export const SSR_PITY_THRESHOLD = 50;
 
 export const STANDARD_RARITY_RATES: Record<Rarity, number> = {
-  UR: 1.5,
-  SSR: 4.5,
-  SR: 20.0,
-  R: 34.0,
-  N: 40.0,
+  UR: 0.6,
+  SSR: 2.2,
+  SR: 10.0,
+  R: 40.0,
+  N: 47.2,
 };
 
 export const SR_PLUS_RARITY_RATES: Record<Rarity, number> = {
@@ -210,11 +210,11 @@ function rollRarity(guaranteeSrPlus: boolean, forceSsrOrUr: boolean, rng: () => 
     if (r < 0.2) return "SSR";
     return "SR";
   }
-  // Standard rates: UR 1.5%, SSR 4.5%, SR 20%, R 34%, N 40%
-  if (r < 0.015) return "UR";
-  if (r < 0.06) return "SSR";
-  if (r < 0.26) return "SR";
-  if (r < 0.6) return "R";
+  // Standard rates: UR 0.6%, SSR 2.2%, SR 10%, R 40%, N 47.2%
+  if (r < 0.006) return "UR";
+  if (r < 0.028) return "SSR";
+  if (r < 0.128) return "SR";
+  if (r < 0.528) return "R";
   return "N";
 }
 

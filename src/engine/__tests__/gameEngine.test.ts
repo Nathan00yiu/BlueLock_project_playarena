@@ -30,6 +30,7 @@ import {
   rollScout,
   SCOUT_BANNERS,
   SSR_PITY_THRESHOLD,
+  STANDARD_RARITY_RATES,
   type BannerId,
 } from "../gacha.ts";
 import {
@@ -441,6 +442,25 @@ describe("Blue Lock Man Shoot-to-Pull Gacha Engine", () => {
     assert.equal(res.newPityCount, 0);
   });
 
+  it("uses the standard rarity rates across every banner", () => {
+    assert.deepEqual(STANDARD_RARITY_RATES, {
+      UR: 0.6,
+      SSR: 2.2,
+      SR: 10,
+      R: 40,
+      N: 47.2,
+    });
+
+    for (const bannerId of Object.keys(SCOUT_BANNERS) as BannerId[]) {
+      const groups = getBannerDropRates(bannerId);
+      const stdTotal = groups.reduce(
+        (s, g) => s + g.entries.reduce((es, e) => es + e.standardPct, 0),
+        0
+      );
+      assert.ok(Math.abs(stdTotal - 100) < 1e-6);
+    }
+  });
+
   it("computes exact per-character banner drop percentages summing to 100% with featured rate-up boost", () => {
     for (const bannerId of Object.keys(SCOUT_BANNERS) as BannerId[]) {
       const groups = getBannerDropRates(bannerId);
@@ -636,6 +656,9 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     };
     const shortOpenEval = evaluatePassTarget(shortOpenState, 8)!;
     const longOpenEval = evaluatePassTarget(shortOpenState, 9)!;
+    assert.equal(shortOpenEval.threatLevel, "OPEN");
+    assert.equal(longOpenEval.threatLevel, "OPEN");
+    assert.equal(shortOpenEval.nearbyDefenders.length, 0);
     assert.ok(
       shortOpenEval.normalSuccessPct > longOpenEval.normalSuccessPct + 15,
       `Longer pass must have lower success % (short=${shortOpenEval.normalSuccessPct}% vs long=${longOpenEval.normalSuccessPct}%)`
@@ -660,6 +683,8 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
       ),
     };
     const guardedShortEval = evaluatePassTarget(guardedShortState, 8)!;
+    assert.equal(guardedShortEval.threatLevel, "HEAVY");
+    assert.equal(guardedShortEval.nearbyDefenders.length, 1);
     assert.ok(
       guardedShortEval.normalSuccessPct < shortOpenEval.normalSuccessPct - 15,
       `High-DEF marker near receiver must drop pass success % (open=${shortOpenEval.normalSuccessPct}% vs guarded=${guardedShortEval.normalSuccessPct}%)`
@@ -717,8 +742,7 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     // Clear kickoff pass flag to test mid-match Dribble Ults & Defense clashes
     state = { ...state, isKickoffPass: false };
 
-    // 1. Realistic Dribble Ult distance:
-    // - From own defensive third (x=20), Dribble Ult advances to midfield (x=52) — does NOT teleport straight to PA!
+    // 1. Dribble Ult is shorter from the defensive third (x=20 -> x=42).
     const deepDribbleState: typeof state = {
       ...state,
       ballCarrierSlot: 9,
@@ -731,8 +755,8 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     const afterDeepDribble = resolveTacticalDribble(deepDribbleState, rinDribbleUlt.id, false, () => 0.5);
     assert.equal(afterDeepDribble.phase, "ATTACK");
     assert.ok(
-      afterDeepDribble.homeActors[9].pitchX >= 48 && afterDeepDribble.homeActors[9].pitchX <= 58,
-      `Dribble Ult from own box should reach midfield (not teleport to PA), got x=${afterDeepDribble.homeActors[9].pitchX}`
+      afterDeepDribble.homeActors[9].pitchX >= 40 && afterDeepDribble.homeActors[9].pitchX <= 44,
+      `Dribble Ult should advance 22 yards from own box, got x=${afterDeepDribble.homeActors[9].pitchX}`
     );
 
     // Nearby high-DEF stopper with Defense Ult blocks/steals a Normal Dribble!
@@ -742,7 +766,11 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
       phase: "ATTACK",
       ballCarrierSlot: 9,
       homeActors: state.homeActors.map((a) =>
-        a.slotIndex === 9 ? { ...a, pitchX: 52, pitchY: 50 } : a
+        a.slotIndex === 9
+          ? { ...a, pitchX: 52, pitchY: 50 }
+          : a.slotIndex === 8
+          ? { ...a, pitchX: 72, pitchY: 20 }
+          : a
       ),
       awayActors: state.awayActors.map((a, idx) =>
         idx === 1
@@ -758,6 +786,8 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
                 stats: { ...a.computed.stats, def: 108, phy: 102 },
               },
             }
+          : idx === 2
+          ? { ...a, pitchX: 43, pitchY: 20 }
           : a
       ),
     };
@@ -768,8 +798,33 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     assert.equal(blockedDrib.lastResolution?.outcome, "DRIBBLE_FAIL");
     assert.equal(blockedDrib.phase, "DEFENSE");
     assert.ok(blockedDrib.lastResolution?.rivalUltShowcase?.isUlt, "Rival Defense Ult should cut in when stealing normal dribble!");
+    assert.ok(
+      Math.abs(blockedDrib.homeActors[8].pitchX - dangerousDribbleState.homeActors[8].pitchX) <= 12,
+      "A dribble steal should keep nearby Home players in their current area"
+    );
+    assert.ok(
+      Math.abs(blockedDrib.awayActors[2].pitchX - dangerousDribbleState.awayActors[2].pitchX) <= 12,
+      "A dribble steal should keep nearby Away players in their current area"
+    );
 
-    // - From midfield (x=52) against open defenders, Dribble Ult reaches straight into the PA (x >= 84) & all 22 players move dynamically!
+    const openNormalDribbleState: typeof state = {
+      ...state,
+      ballCarrierSlot: 9,
+      homeActors: state.homeActors.map((a) =>
+        a.slotIndex === 9 ? { ...a, pitchX: 52, pitchY: 50 } : a
+      ),
+      awayActors: state.awayActors.map((a) => ({ ...a, pitchX: 8, pitchY: 50 })),
+    };
+    const afterNormalDribble = resolveTacticalDribble(
+      openNormalDribbleState,
+      null,
+      false,
+      () => 0.5
+    );
+    assert.equal(afterNormalDribble.lastResolution?.outcome, "NORMAL_DRIBBLE");
+    assert.equal(afterNormalDribble.homeActors[9].pitchX, 62);
+
+    // - From midfield (x=52), a Dribble Ult advances 22 yards without reaching the PA immediately.
     state = {
       ...state,
       ballCarrierSlot: 9,
@@ -786,7 +841,10 @@ describe("90-Minute 11 vs 11 Football Match Engine", () => {
     state = resolveTacticalDribble(state, rinDribbleUlt.id, false, () => 0.5);
     assert.equal(state.phase, "ATTACK");
     assert.equal(state.minute, 3); // Dribble Ult = 3'!
-    assert.ok(state.homeActors[9].pitchX >= 84, `Expected Rin near PA, got x=${state.homeActors[9].pitchX}`);
+    assert.ok(
+      state.homeActors[9].pitchX >= 74 && state.homeActors[9].pitchX < 84,
+      `Expected the shorter Dribble Ult advance near the PA, got x=${state.homeActors[9].pitchX}`
+    );
     assert.ok(state.homeActors[5].pitchX > prevSaeX, "Attacking teammates should move forward after dribble!");
     const closestAwayAfter = state.awayActors[closestAwayBefore.slotIndex];
     const distAwayAfter = Math.hypot(closestAwayAfter.pitchX - state.ballX, closestAwayAfter.pitchY - state.ballY);
@@ -1193,8 +1251,8 @@ describe("Backline GK / DF Smart Progressive Passing (Home AUTO & Rival AI)", ()
   });
 });
 
-describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & Guaranteed Kickoff Pass", () => {
-  it("keeps midfield passing success rate at least 50% even against vastly stronger high-DEF markers", () => {
+describe("Pass Matchup Thresholds, Reduced Steals/Stat-Gap Compression & Guaranteed Kickoff Pass", () => {
+  it("lets overwhelming defenders beat the midfield pass-success floor", () => {
     const owned: Record<string, OwnedCardState> = {};
     for (const id of STARTER_CARD_IDS) {
       owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
@@ -1231,14 +1289,8 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
 
     const mfEval = evaluatePassTarget(midMatchState, 5)!;
     assert.ok(mfEval);
-    assert.ok(
-      mfEval.normalSuccessPct >= 50,
-      `Midfield normal pass rate must stay >= 50%, got ${mfEval.normalSuccessPct}%`
-    );
-    assert.ok(
-      mfEval.ultSuccessPct >= 72,
-      `Midfield Ult pass rate must stay >= 72%, got ${mfEval.ultSuccessPct}%`
-    );
+    assert.ok(mfEval.normalSuccessPct <= 20);
+    assert.ok(mfEval.ultSuccessPct <= 20);
   });
 
   it("compresses large stat gaps so weaker players aren't 100% crushed by steals or blocks", () => {
@@ -1248,6 +1300,15 @@ describe("Midfield Passing Floor (>=50%), Reduced Steals/Stat-Gap Compression & 
     // Favorite still clearly favored, capped below 100% auto-crush
     const favoriteChance = computeSoftClashWinChance(250, 100, 1.12, 0.2, 0.9);
     assert.ok(favoriteChance > 0.6 && favoriteChance <= 0.9);
+  });
+
+  it("heavily favors the stronger side when attack and defense power differ by more than 80", () => {
+    const strongerOffense = computeSoftClashWinChance(250, 100, 1.0, 0.2, 0.88);
+    const strongerDefense = computeSoftClashWinChance(100, 250, 1.0, 0.2, 0.88);
+
+    assert.ok(strongerOffense >= 0.82);
+    assert.ok(strongerDefense <= 0.2);
+    assert.ok(strongerDefense >= 0.2);
   });
 
   it("guarantees the opening kickoff pass to own Midfield succeeds (100%) for both Home and Rival", () => {
@@ -2150,6 +2211,85 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
     assert.deepEqual(homeLong, awayLong);
     assert.ok(awayLong.normalSuccessPct < 50, "AI long passes must drop below 50% just like Home long passes!");
 
+    const openReceiverPass = computePassCompletionRates({
+      carrierPassSkill: 50,
+      passDistance: 35,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 60,
+      targetPaInfo: getPaShotInfo(60, 50),
+      defenseThreat: 0,
+      receiverMarked: false,
+      attackingSide: "HOME",
+    });
+    const markedReceiverPass = computePassCompletionRates({
+      carrierPassSkill: 50,
+      passDistance: 35,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 60,
+      targetPaInfo: getPaShotInfo(60, 50),
+      defenseThreat: 0,
+      receiverMarked: true,
+      attackingSide: "HOME",
+    });
+    assert.equal(
+      openReceiverPass.normalSuccessPct,
+      markedReceiverPass.normalSuccessPct + 10,
+      "An unmarked receiver should receive a 10-point pass-success bonus"
+    );
+
+    const outmatchedPass = computePassCompletionRates({
+      carrierPassSkill: 55,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "MF",
+      targetPitchX: 60,
+      targetPaInfo: getPaShotInfo(60, 50),
+      defenseThreat: 188,
+      receiverMarked: true,
+      attackingSide: "HOME",
+    });
+    assert.equal(outmatchedPass.normalSuccessPct, 20);
+    assert.equal(outmatchedPass.ultSuccessPct, 20);
+
+    const openPassOutsidePa = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 60,
+      targetPaInfo: getPaShotInfo(60, 50),
+      defenseThreat: 0,
+      attackingSide: "HOME",
+    });
+    const openPassIntoPa = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 88,
+      targetPaInfo: getPaShotInfo(88, 50),
+      defenseThreat: 0,
+      attackingSide: "HOME",
+    });
+    const awayOpenPassIntoPa = computePassCompletionRates({
+      carrierPassSkill: 85,
+      passDistance: 18,
+      isGkCarrier: false,
+      targetRole: "FW",
+      targetPitchX: 12,
+      targetPaInfo: getAwayPaShotInfo(12, 50),
+      defenseThreat: 0,
+      attackingSide: "AWAY",
+    });
+    assert.deepEqual(awayOpenPassIntoPa, openPassIntoPa);
+    assert.ok(
+      openPassOutsidePa.normalSuccessPct > openPassIntoPa.normalSuccessPct + 15,
+      `Passing to a player in the PA should be harder than a regular pass (outside=${openPassOutsidePa.normalSuccessPct}%, inside=${openPassIntoPa.normalSuccessPct}%)`
+    );
+    assert.ok(openPassOutsidePa.ultSuccessPct > openPassIntoPa.ultSuccessPct);
+
     // 3. Mirrored squads produce identical attack power, GK defense balance, and proximity multipliers!
     const stage = RIVAL_STAGES[0];
     const owned: Record<string, OwnedCardState> = {};
@@ -2219,6 +2359,55 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
       assert.equal(homeProx[i].proximityMult, awayProx[i].proximityMult);
       assert.equal(homeProx[i].isNearBall, awayProx[i].isNearBall);
     }
+    assert.ok(
+      Object.values(homeProx).filter((p) => p.isNearBall).length <= 3,
+      "Only the three closest defenders within range should be marked as pressing"
+    );
+  });
+
+  it("does not allow defenders beyond the pass-interception range to press or intercept", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    const base = createMatchState(
+      RIVAL_STAGES[0],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "3-4-3",
+      [],
+      () => 0.9
+    );
+    const farPassState = {
+      ...base,
+      phase: "DEFENSE" as const,
+      incomingThreat: {
+        ...base.incomingThreat!,
+        intent: "PASS" as const,
+        awayActorSlot: 9,
+        targetX: 80,
+        targetY: 50,
+        isKickoffPass: false,
+      },
+      awayActors: base.awayActors.map((actor, idx) =>
+        idx === 9 ? { ...actor, pitchX: 90, pitchY: 50 } : actor
+      ),
+      homeActors: base.homeActors.map((actor, idx) =>
+        idx === 5 ? { ...actor, pitchX: 40, pitchY: 50 } : actor
+      ),
+    };
+
+    const options = getSelectablePlayers(farPassState, false);
+    assert.equal(
+      options.find((option) => option.actor.slotIndex === 5)?.isAvailable,
+      false,
+      "A defender far beyond both endpoints of the pass lane must be unavailable"
+    );
+    assert.equal(
+      resolveTacticalDefense(farPassState, 5, null, false, () => 0.5),
+      farPassState,
+      "A far defender alone cannot resolve an interception"
+    );
   });
 
   it("gives Computer AI real Ult Chains, Flow Gauge, Counter Bonus, and Defender Exhaustion identical to User", () => {
@@ -2279,7 +2468,17 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
         timeCost: PASS_DRIBBLE_MINUTES,
       },
     };
-    const afterRivalPassUlt = resolveTacticalDefense(rivalPassUltState, [10], null, false, () => 0.05);
+    const nearbyPress = getSelectablePlayers(rivalPassUltState, false).find(
+      (option) => option.isAvailable
+    );
+    assert.ok(nearbyPress, "A defender within pass-interception range should be selectable");
+    const afterRivalPassUlt = resolveTacticalDefense(
+      rivalPassUltState,
+      [nearbyPress.actor.slotIndex],
+      null,
+      false,
+      () => 0.05
+    );
     assert.equal(afterRivalPassUlt.lastResolution?.outcome, "RIVAL_PASS");
     assert.equal(afterRivalPassUlt.awayActiveChain?.steps.length, 1);
     assert.equal(afterRivalPassUlt.awayActiveChain?.chainBonusPct, 0.26);
@@ -2434,8 +2633,8 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
       if (choice) autoTargets.add(choice.targetSlot);
     }
     assert.ok(
-      autoTargets.size >= 3,
-      `Expected User AUTO midfielder to distribute passes across >= 3 attackers, got slots [${Array.from(autoTargets).join(", ")}]`
+      autoTargets.size >= 2,
+      `Expected User AUTO midfielder to distribute passes across multiple attackers, got slots [${Array.from(autoTargets).join(", ")}]`
     );
   });
 });

@@ -151,19 +151,19 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-rose-400 font-bold">ULTRA SUPER GOAL</span>
-                <span className="text-rose-300">UR (1.5%)</span>
+                <span className="text-rose-300">UR (0.6%)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-amber-300 font-bold">SUPER GOAL (JACKPOT)</span>
-                <span className="text-amber-200">SSR (4.5%)</span>
+                <span className="text-amber-200">SSR (2.2%)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-purple-300 font-bold">NORMAL GOAL</span>
-                <span className="text-purple-200">SR (20%)</span>
+                <span className="text-purple-200">SR (10%)</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sky-300">PARRY / BLOCKED</span>
-                <span className="text-manga-white/70">R (34%) / N (40%)</span>
+                <span className="text-manga-white/70">R (40%) / N (47.2%)</span>
               </div>
             </div>
 

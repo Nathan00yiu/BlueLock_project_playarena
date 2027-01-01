@@ -30,6 +30,8 @@ interface TacticalPitch2DProps {
   passUltActive?: boolean;
   passTargets?: PassTargetEvaluation[];
   shotFx?: TriggeredShotFx | null;
+  animatedPositions?: Pick<MatchState, "homeActors" | "awayActors"> | null;
+  movementDurationMs?: number;
   gameSpeed?: GameSpeed;
   onSelectPlayer: (slotIndex: number) => void;
 }
@@ -44,12 +46,16 @@ export default function TacticalPitch2D({
   passUltActive = false,
   passTargets = [],
   shotFx,
+  animatedPositions,
+  movementDurationMs,
   gameSpeed = 1,
   onSelectPlayer,
 }: TacticalPitch2DProps) {
-  const homeMoveMs = Math.round(350 / gameSpeed);
-  const awayMoveMs = Math.round(500 / gameSpeed);
+  const homeMoveMs = movementDurationMs ?? Math.round(350 / gameSpeed);
+  const awayMoveMs = movementDurationMs ?? Math.round(500 / gameSpeed);
   const ballMoveMs = Math.round(320 / gameSpeed);
+  const homeActors = animatedPositions?.homeActors ?? match.homeActors;
+  const awayActors = animatedPositions?.awayActors ?? match.awayActors;
   const optionBySlot = new Map(options.map((o) => [o.actor.slotIndex, o]));
   const passEvalBySlot = new Map(passTargets.map((p) => [p.targetSlot, p]));
   const isAttack = match.phase === "ATTACK";
@@ -65,19 +71,35 @@ export default function TacticalPitch2D({
   // De-overlap all 22 LIVE player coordinates (kickoff at 50,50; Dribble / Dribble Ult surges toward PA!)
   const resolvedPositions = useMemo(() => {
     const nodes = [
-      ...match.homeActors.map((actor) => ({
+      ...homeActors.map((actor) => ({
         id: `home-${actor.slotIndex}`,
         x: actor.pitchX,
         y: actor.pitchY,
       })),
-      ...match.awayActors.map((actor) => ({
+      ...awayActors.map((actor) => ({
         id: `away-${actor.slotIndex}`,
         x: actor.pitchX,
         y: actor.pitchY,
       })),
     ];
     return computeDeoverlappedPositions(nodes);
-  }, [match.homeActors, match.awayActors]);
+  }, [homeActors, awayActors]);
+  const carrierPosition = resolvedPositions[
+    isAttack
+      ? `home-${match.ballCarrierSlot}`
+      : `away-${match.awayBallCarrierSlot}`
+  ];
+  const anchorBallToCarrier =
+    !match.isKickoffPass &&
+    !match.isFinished &&
+    !match.isHalftime &&
+    Boolean(carrierPosition);
+  const displayedBallX = anchorBallToCarrier && carrierPosition
+    ? carrierPosition.x
+    : match.ballX;
+  const displayedBallY = anchorBallToCarrier && carrierPosition
+    ? carrierPosition.y
+    : match.ballY;
 
   // Canvas2D dt-driven FX layer
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -524,7 +546,7 @@ export default function TacticalPitch2D({
       </div>
 
       {/* 11 HOME PLAYERS (CLICK TO PASS OR SELECT FOR DEFENSE!) */}
-      {match.homeActors.map((actor) => {
+      {homeActors.map((actor) => {
         const pos = resolvedPositions[`home-${actor.slotIndex}`];
         const opt = optionBySlot.get(actor.slotIndex);
         const passEval = passEvalBySlot.get(actor.slotIndex);
@@ -540,7 +562,8 @@ export default function TacticalPitch2D({
           !lockedInput &&
           !match.isFinished &&
           !(passMode && isBallCarrier) &&
-          !isExhaustedDef;
+          !isExhaustedDef &&
+          opt?.isAvailable !== false;
         const isTopPick =
           (isNearBallDef || highlightedSlots.has(actor.slotIndex)) &&
           canToggle &&
@@ -555,9 +578,9 @@ export default function TacticalPitch2D({
         const passColor =
           passUltActive
             ? "#F5C451"
-            : passEval?.threatLevel === "OPEN"
+            : passPct >= 74
             ? "#34D399"
-            : passEval?.threatLevel === "GUARDED"
+            : passPct >= 54
             ? "#F59E0B"
             : "#F43F5E";
 
@@ -604,7 +627,9 @@ export default function TacticalPitch2D({
               <span
                 className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
               >
-                ⚡ NEAR
+                {opt?.proximityMult && opt.proximityMult >= 1.18
+                  ? "⚡ PRESS +20%"
+                  : "⚡ SUPPORT +10%"}
               </span>
             )}
 
@@ -626,13 +651,13 @@ export default function TacticalPitch2D({
               </span>
             )}
 
-            {/* Pass Target Live Open/Guarded/Heavy % badge in Pass Mode */}
+            {/* Pass Target Live Success % badge in Pass Mode */}
             {isPassTarget && (
               <span
                 className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7.5px] font-black uppercase text-pitch border border-pitch whitespace-nowrap shadow"
                 style={{ backgroundColor: passColor }}
               >
-                {passUltActive ? "ULT" : passEval?.threatLevel ?? "PASS"} {passPct}%
+                {passPct}%
                 {passEval?.paInfo.isNearPa ? " ★PA" : ""}
               </span>
             )}
@@ -718,7 +743,7 @@ export default function TacticalPitch2D({
       })}
 
       {/* 11 AWAY RIVAL PLAYERS */}
-      {match.awayActors.map((actor) => {
+      {awayActors.map((actor) => {
         const pos = resolvedPositions[`away-${actor.slotIndex}`];
         const x = pos?.x ?? 50;
         const y = pos?.y ?? 50;
@@ -841,8 +866,8 @@ export default function TacticalPitch2D({
       {!fxActive && (
         <div
           style={{
-            left: `${match.ballX}%`,
-            top: `${match.ballY}%`,
+            left: `${displayedBallX}%`,
+            top: `${displayedBallY}%`,
             transform: "translate(-50%, -50%)",
             transitionDuration: `${ballMoveMs}ms`,
           }}
