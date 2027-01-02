@@ -121,6 +121,15 @@ export interface InfinityTowerSave {
   totalResets: number;
 }
 
+export interface BestMatchRecord {
+  stageId: string;
+  opponentName: string;
+  homeScore: number;
+  awayScore: number;
+  isPvp: boolean;
+  achievedAt: number;
+}
+
 export interface GameSaveState {
   gems: number;
   trainingData: number;
@@ -140,6 +149,10 @@ export interface GameSaveState {
   scoutRecords: ScoutRecord[];
   /** Infinity Tower 40-floor climb state & weekly reset cooldown */
   infinityTower: InfinityTowerSave;
+  /** Selected owned character card ID used as the Account Profile cover image */
+  coverCardId?: string;
+  /** Best single-match victory record (by goal margin, then goals scored) */
+  bestMatch?: BestMatchRecord | null;
   /** Ensures pre-existing local saves automatically receive the 30,000 testing gems upgrade once */
   testingGemsSeeded?: boolean;
   /** Developer mode: infinite Ego Gems & Training Data + unlock/max any player */
@@ -238,6 +251,8 @@ export function createInitialSave(
       lastResetAt: null,
       totalResets: 0,
     },
+    coverCardId: "isagi_n",
+    bestMatch: null,
     testingGemsSeeded: true,
     devMode: false,
     skipImpactTransition: true,
@@ -269,7 +284,14 @@ type Action =
       won: boolean;
       gems: number;
       trainingData: number;
+      matchMeta?: {
+        opponentName: string;
+        homeScore: number;
+        awayScore: number;
+        isPvp?: boolean;
+      };
     }
+  | { type: "SET_COVER_CARD"; cardId: string }
   | { type: "ADD_TEST_GEMS"; amount: number; allowDev?: boolean }
   | { type: "TOGGLE_DEV_MODE"; allowDev?: boolean }
   | { type: "SET_SKIP_IMPACT_TRANSITION"; skip: boolean }
@@ -492,6 +514,30 @@ export function sanitizeHydratedSave(
                 : 0,
           }
         : fallback.infinityTower,
+    coverCardId:
+      typeof raw.coverCardId === "string" &&
+      CARD_BY_ID[migrateCardId(raw.coverCardId)] &&
+      validOwned[migrateCardId(raw.coverCardId)]
+        ? migrateCardId(raw.coverCardId)
+        : undefined,
+    bestMatch:
+      raw.bestMatch &&
+      typeof raw.bestMatch === "object" &&
+      typeof raw.bestMatch.homeScore === "number" &&
+      typeof raw.bestMatch.awayScore === "number" &&
+      typeof raw.bestMatch.opponentName === "string"
+        ? {
+            stageId: typeof raw.bestMatch.stageId === "string" ? raw.bestMatch.stageId : "",
+            opponentName: raw.bestMatch.opponentName.slice(0, 60),
+            homeScore: Math.max(0, Math.round(raw.bestMatch.homeScore)),
+            awayScore: Math.max(0, Math.round(raw.bestMatch.awayScore)),
+            isPvp: Boolean(raw.bestMatch.isPvp),
+            achievedAt:
+              typeof raw.bestMatch.achievedAt === "number"
+                ? raw.bestMatch.achievedAt
+                : Date.now(),
+          }
+        : null,
     testingGemsSeeded: true,
     devMode: allowDevMode ? Boolean(raw.devMode) : false,
     skipImpactTransition:
@@ -747,12 +793,46 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
           ? [...state.clearedStages, action.stageId]
           : state.clearedStages;
 
+      let nextBestMatch = state.bestMatch ?? null;
+      if (action.won && action.matchMeta) {
+        const { opponentName, homeScore, awayScore, isPvp } = action.matchMeta;
+        const margin = homeScore - awayScore;
+        const prevMargin = nextBestMatch
+          ? nextBestMatch.homeScore - nextBestMatch.awayScore
+          : -Infinity;
+        if (
+          !nextBestMatch ||
+          margin > prevMargin ||
+          (margin === prevMargin && homeScore > nextBestMatch.homeScore)
+        ) {
+          nextBestMatch = {
+            stageId: action.stageId,
+            opponentName: opponentName.slice(0, 60),
+            homeScore,
+            awayScore,
+            isPvp: Boolean(isPvp),
+            achievedAt: Date.now(),
+          };
+        }
+      }
+
       return {
         ...state,
         gems: state.gems + action.gems,
         trainingData: state.trainingData + action.trainingData,
         clearedStages: nextCleared,
         matchesWon: state.matchesWon + (action.won ? 1 : 0),
+        bestMatch: nextBestMatch,
+      };
+    }
+
+    case "SET_COVER_CARD": {
+      if (!CARD_BY_ID[action.cardId] || !state.ownedCards[action.cardId]) {
+        return state;
+      }
+      return {
+        ...state,
+        coverCardId: action.cardId,
       };
     }
 
@@ -934,8 +1014,15 @@ interface GameContextValue {
     stageId: string,
     won: boolean,
     gems: number,
-    trainingData: number
+    trainingData: number,
+    matchMeta?: {
+      opponentName: string;
+      homeScore: number;
+      awayScore: number;
+      isPvp?: boolean;
+    }
   ) => void;
+  setCoverCard: (cardId: string) => void;
   addTestGems: (amount?: number) => void;
   toggleDevMode: () => void;
   setSkipImpactTransition: (skip: boolean) => void;
@@ -1240,14 +1327,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     swapSlots: (fromSlot, toSlot) =>
       dispatch({ type: "SWAP_SLOTS", fromSlot, toSlot }),
     autoBestXI: () => dispatch({ type: "AUTO_BEST_XI" }),
-    claimMatchRewards: (stageId, won, gems, trainingData) =>
+    claimMatchRewards: (stageId, won, gems, trainingData, matchMeta) =>
       dispatch({
         type: "CLAIM_MATCH_REWARDS",
         stageId,
         won,
         gems,
         trainingData,
+        matchMeta,
       }),
+    setCoverCard: (cardId) => dispatch({ type: "SET_COVER_CARD", cardId }),
     addTestGems: (amount = DEFAULT_TESTING_GEMS) => {
       if (!isDevAccount) return;
       dispatch({ type: "ADD_TEST_GEMS", amount, allowDev: true });

@@ -16,16 +16,22 @@ interface CardPreviewModalProps {
   card: CharacterCard;
   onClose: () => void;
   onGoToScout?: () => void;
+  /** Optional external owned state (used when inspecting another player's squad in World Panel) */
+  overrideOwned?: OwnedCardState;
+  /** Hides dev mutation controls when inspecting another player's card */
+  readOnly?: boolean;
 }
 
 export default function CardPreviewModal({
   card,
   onClose,
   onGoToScout,
+  overrideOwned,
+  readOnly = false,
 }: CardPreviewModalProps) {
   const { state, unlockCard, maxCard, adjustCardStars } = useGameStore();
-  const devMode = Boolean(state.devMode);
-  const owned = state.ownedCards[card.id];
+  const devMode = !readOnly && Boolean(state.devMode);
+  const owned = overrideOwned ?? state.ownedCards[card.id];
   const isLocked = !owned;
 
   const [previewMax, setPreviewMax] = useState(false);
@@ -33,7 +39,10 @@ export default function CardPreviewModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -289,7 +298,9 @@ export default function CardPreviewModal({
                     </span>
                   </div>
                   <div className="text-[10px] text-manga-white/55">
-                    {owned.stars >= 5
+                    {readOnly
+                      ? `Inspecting player card — Limit Break ★${owned.stars} / ★5`
+                      : owned.stars >= 5
                       ? "MAX LIMIT BREAK ★5 REACHED!"
                       : "Pull duplicate copies in SCOUT to increase Limit Break stars & stats."}
                   </div>

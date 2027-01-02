@@ -389,7 +389,12 @@ export default function MatchArena({
             trainingData,
             isFirstClear: false,
           });
-          claimMatchRewards(nextState.stage.id, result === "WIN", gems, trainingData);
+          claimMatchRewards(nextState.stage.id, result === "WIN", gems, trainingData, {
+            opponentName: nextState.stage.name,
+            homeScore: nextState.homeScore,
+            awayScore: nextState.awayScore,
+            isPvp: true,
+          });
           onMatchCompleteRef.current?.(result === "WIN", nextState.stage.id);
 
           const supabase = getSupabaseClient();
@@ -428,7 +433,13 @@ export default function MatchArena({
           nextState.stage.id,
           rewards.result === "WIN",
           rewards.gems,
-          rewards.trainingData
+          rewards.trainingData,
+          {
+            opponentName: nextState.stage.name,
+            homeScore: nextState.homeScore,
+            awayScore: nextState.awayScore,
+            isPvp: false,
+          }
         );
         onMatchCompleteRef.current?.(rewards.result === "WIN", nextState.stage.id);
       }

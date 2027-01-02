@@ -17,6 +17,7 @@ interface SettingsModalProps {
   onToggleAudio: () => void;
   bgmEnabled: boolean;
   onToggleBgm: () => void;
+  onOpenProfile?: () => void;
   onLogout?: () => void;
   onPreviewTransition: () => void;
 }
@@ -28,6 +29,7 @@ export default function SettingsModal({
   onToggleAudio,
   bgmEnabled,
   onToggleBgm,
+  onOpenProfile,
   onLogout,
   onPreviewTransition,
 }: SettingsModalProps) {
@@ -179,6 +181,18 @@ export default function SettingsModal({
 
               <div className="pt-2 border-t border-manga-white/10 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
+                  {onOpenProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenProfile();
+                      }}
+                      className="min-h-[36px] px-3 py-1 border border-ego-cyan/60 text-ego-cyan font-mono text-[10px] font-bold uppercase tracking-[0.14em] hover:bg-ego-cyan/15 transition-colors"
+                    >
+                      VIEW PROFILE
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void syncNow()}

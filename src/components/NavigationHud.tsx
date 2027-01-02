@@ -2,12 +2,12 @@
 
 import React from "react";
 import Link from "next/link";
-import { COLLECTIBLE_CARDS } from "@/data/characters";
+import { CARD_BY_ID, COLLECTIBLE_CARDS } from "@/data/characters";
 import { computeTeamSummary } from "@/engine/stats";
 import { useAuth } from "@/store/authStore";
 import { useGameStore } from "@/store/gameStore";
 
-export type ActiveTab = "MATCH" | "STORY" | "INFINITY" | "SQUAD" | "SCOUT" | "BAG";
+export type ActiveTab = "PLAY" | "SQUAD" | "SCOUT" | "BAG";
 
 interface NavigationHudProps {
   activeTab: ActiveTab;
@@ -16,14 +16,14 @@ interface NavigationHudProps {
   onToggleAudio: () => void;
   bgmEnabled: boolean;
   onToggleBgm: () => void;
+  onOpenProfile: () => void;
+  onOpenWorld: () => void;
   onOpenSettings: () => void;
   accentColor: string;
 }
 
 const TABS: { id: ActiveTab; label: string; shortLabel: string; tag: string }[] = [
-  { id: "MATCH", label: "11v11 MATCH", shortLabel: "MATCH", tag: "PLAY" },
-  { id: "STORY", label: "STORY MODE", shortLabel: "STORY", tag: "SAGA" },
-  { id: "INFINITY", label: "INFINITY", shortLabel: "TOWER", tag: "40F" },
+  { id: "PLAY", label: "PLAY ARENA", shortLabel: "PLAY", tag: "MODES" },
   { id: "SQUAD", label: "SQUAD XI", shortLabel: "SQUAD", tag: "LINEUP" },
   { id: "SCOUT", label: "SCOUT", shortLabel: "SCOUT", tag: "GACHA" },
   { id: "BAG", label: "BAG", shortLabel: "BAG", tag: "VAULT" },
@@ -36,6 +36,8 @@ export default function NavigationHud({
   onToggleAudio,
   bgmEnabled,
   onToggleBgm,
+  onOpenProfile,
+  onOpenWorld,
   onOpenSettings,
   accentColor,
 }: NavigationHudProps) {
@@ -43,6 +45,13 @@ export default function NavigationHud({
   const { state, syncStatus, toggleDevMode } = useGameStore();
   const team = computeTeamSummary(state.lineup, state.ownedCards, state.formation);
   const devMode = isDevAccount && Boolean(state.devMode);
+  const coverCard =
+    (state.coverCardId && state.ownedCards[state.coverCardId]
+      ? CARD_BY_ID[state.coverCardId]
+      : null) ??
+    CARD_BY_ID[state.lineup[9]] ??
+    CARD_BY_ID["isagi_n"];
+  const coverThumb = coverCard?.thumbImage || coverCard?.cutoutImage || coverCard?.panelImage;
 
   const collectedCount = COLLECTIBLE_CARDS.filter(
     (c) => Boolean(state.ownedCards[c.id])
@@ -77,10 +86,10 @@ export default function NavigationHud({
           </div>
         </div>
 
-        {/* Navigation Tabs (safe-centered via first:ml-auto last:mr-auto so left edge never clips on narrow widths) */}
+        {/* Navigation Tabs (4 clean tabs — fits desktop & mobile landscape with zero scrolling!) */}
         <nav
           aria-label="Primary game sections"
-          className="flex flex-1 items-center gap-1 lg:gap-1.5 overflow-x-auto no-scrollbar min-w-0 justify-start px-1"
+          className="flex flex-1 items-center gap-1.5 lg:gap-2 min-w-0 justify-center px-1"
         >
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -89,14 +98,14 @@ export default function NavigationHud({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className={`manga-cut-badge first:ml-auto last:mr-auto shrink-0 whitespace-nowrap min-h-[34px] lg:min-h-[38px] px-2.5 sm:px-3 lg:px-3 2xl:px-3.5 py-1 lg:py-2 font-mono text-[10px] lg:text-[11px] font-bold tracking-[0.08em] lg:tracking-[0.1em] uppercase transition-all duration-200 border active:scale-95 ${
+                className={`manga-cut-badge shrink-0 whitespace-nowrap min-h-[34px] lg:min-h-[38px] px-3 sm:px-4 lg:px-5 py-1 lg:py-2 font-mono text-[10px] lg:text-[11px] font-bold tracking-[0.1em] lg:tracking-[0.14em] uppercase transition-all duration-200 border active:scale-95 ${
                   active
                     ? "bl-btn-sheen bg-gradient-to-r from-[#00B8FF] via-ego-cyan to-[#4AE4FF] text-pitch border-ego-cyan shadow-[0_0_22px_rgba(0,209,255,0.52)]"
                     : "bg-[#071326]/80 text-manga-white/75 border-ego-cyan/20 hover:border-ego-cyan/75 hover:bg-ego-cyan/10 hover:text-manga-white hover:-translate-y-0.5"
                 }`}
               >
-                <span className="2xl:hidden">{tab.shortLabel}</span>
-                <span className="hidden 2xl:inline">{tab.label}</span>
+                <span className="xl:hidden">{tab.shortLabel}</span>
+                <span className="hidden xl:inline">{tab.label}</span>
               </button>
             );
           })}
@@ -189,6 +198,59 @@ export default function NavigationHud({
               }`}
             />
             <span>SFX</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenWorld}
+            aria-label="Open World Panel"
+            title="World Panel (Browse Other Accounts)"
+            className="group min-h-[34px] min-w-[34px] lg:min-h-0 px-1.5 lg:px-2 py-1 border border-ego-cyan/35 bg-[#071326]/80 text-manga-white/85 hover:border-ego-cyan hover:text-ego-cyan hover:bg-ego-cyan/10 font-mono text-[10px] font-bold tracking-[0.1em] uppercase transition-all flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-3.5 h-3.5 shrink-0 text-ego-cyan"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
+            </svg>
+            <span className="hidden xl:inline">WORLD</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Open Player Profile"
+            title={profile ? `Profile (${profile.accountNo})` : "Player Profile"}
+            className="group min-h-[34px] lg:min-h-0 px-1.5 lg:px-2 py-0.5 lg:py-1 border border-ego-cyan/45 bg-[#071326]/80 text-manga-white/90 hover:border-ego-cyan hover:text-ego-cyan hover:bg-ego-cyan/10 font-mono text-[10px] font-bold tracking-[0.1em] uppercase transition-all flex items-center justify-center gap-1.5 shrink-0"
+          >
+            {coverThumb && !coverCard?.isStarterFacility ? (
+              <img
+                src={coverThumb}
+                alt=""
+                className="w-5 h-5 object-cover object-top border border-ego-cyan/50 shrink-0"
+              />
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="w-3.5 h-3.5 shrink-0 text-ego-cyan"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+              </svg>
+            )}
+            <span className="hidden xl:inline">PROFILE</span>
           </button>
 
           <button

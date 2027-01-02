@@ -17,11 +17,14 @@ import AuthModal from "@/components/AuthModal";
 import LandscapeGuard from "@/components/LandscapeGuard";
 import NavigationHud, { type ActiveTab } from "@/components/NavigationHud";
 import MatchArena from "@/components/MatchArena";
+import PlayHubView, { type PlayMode } from "@/components/PlayHubView";
 import StoryModeView from "@/components/StoryModeView";
 import InfinityTowerView from "@/components/InfinityTowerView";
 import SquadBuilder from "@/components/SquadBuilder";
 import ScoutView from "@/components/ScoutView";
 import CollectingBag from "@/components/CollectingBag";
+import ProfilePanel from "@/components/ProfilePanel";
+import WorldPanel from "@/components/WorldPanel";
 import SettingsModal from "@/components/SettingsModal";
 import StartMenu from "@/components/StartMenu";
 
@@ -40,12 +43,15 @@ function EgoArenaShell() {
     useGameStore();
   const devMode = isDevAccount && Boolean(state.devMode);
   const ownedCollectibleCount = COLLECTIBLE_CARDS.filter((c) => Boolean(state.ownedCards[c.id])).length;
-  const [activeTab, setActiveTab] = useState<ActiveTab>("MATCH");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("PLAY");
+  const [playMode, setPlayMode] = useState<PlayMode | null>(null);
   const [inLiveMatch, setInLiveMatch] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [bgmEnabled, setBgmEnabled] = useState(true);
   const [auraOverride, setAuraOverride] = useState<AuraShaderPreset | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalInitialMode, setAuthModalInitialMode] = useState<"LOGIN" | "REGISTER">("LOGIN");
   const [showStartMenu, setShowStartMenu] = useState(true);
@@ -127,18 +133,40 @@ function EgoArenaShell() {
 
   const navigateToTab = useCallback(
     (tab: ActiveTab) => {
-      if (tab === activeTab && !inLiveMatch) return;
+      if (tab === activeTab && !inLiveMatch) {
+        if (tab === "PLAY" && playMode !== null) {
+          setAuraOverride(null);
+          setPlayMode(null);
+        }
+        return;
+      }
       runImpactTransition(
         () => {
           setAuraOverride(null);
           setInLiveMatch(false);
           setActiveTab(tab);
+          if (tab === "PLAY") {
+            setPlayMode(null);
+          }
         },
         undefined,
         inLiveMatch ? { force: true } : undefined
       );
     },
-    [activeTab, inLiveMatch, runImpactTransition]
+    [activeTab, playMode, inLiveMatch, runImpactTransition]
+  );
+
+  const selectPlayMode = useCallback(
+    (mode: PlayMode | null) => {
+      if (mode === playMode) return;
+      setAuraOverride(null);
+      setInLiveMatch(false);
+      setActiveTab("PLAY");
+      setPlayMode(mode);
+      const pane = document.querySelector(".app-scroll-pane");
+      if (pane) pane.scrollTop = 0;
+    },
+    [playMode]
   );
 
   useEffect(() => {
@@ -218,7 +246,7 @@ function EgoArenaShell() {
             curlScale: 0.95,
             emberIntensity: 1.25,
           }
-        : activeTab === "INFINITY"
+        : activeTab === "PLAY" && playMode === "INFINITY"
         ? {
             primaryColor: "#FF3B7F",
             secondaryColor: "#7C3AED",
@@ -227,6 +255,16 @@ function EgoArenaShell() {
             vortexStrength: 1.5,
             curlScale: 1.0,
             emberIntensity: 1.35,
+          }
+        : activeTab === "PLAY" && playMode === "STORY"
+        ? {
+            primaryColor: "#F5C451",
+            secondaryColor: "#2979FF",
+            turbulence: 1.25,
+            speed: 1.2,
+            vortexStrength: 1.3,
+            curlScale: 0.92,
+            emberIntensity: 1.2,
           }
         : activeTab === "BAG"
         ? {
@@ -368,6 +406,8 @@ function EgoArenaShell() {
           onToggleAudio={handleToggleAudio}
           bgmEnabled={bgmEnabled}
           onToggleBgm={handleToggleBgm}
+          onOpenProfile={() => setProfileOpen(true)}
+          onOpenWorld={() => setWorldOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           accentColor={tabPreset.primaryColor}
         />
@@ -411,8 +451,55 @@ function EgoArenaShell() {
       {/* Inner Scrollable Main Content Pane (only this pane scrolls; body stays locked on iOS!) */}
       {!showStartMenu && (
       <div className={`app-scroll-pane relative flex-1 min-h-0 flex flex-col safe-x ${inLiveMatch ? "safe-top" : ""}`}>
-        <main key={activeTab} className={`relative flex-1 ${inLiveMatch ? "pb-0" : "pb-8"}`}>
-          {activeTab === "MATCH" && (
+        <main key={`${activeTab}-${playMode ?? "hub"}`} className={`relative flex-1 ${inLiveMatch ? "pb-0" : "pb-8"}`}>
+          {activeTab === "PLAY" && playMode === null && (
+            <PlayHubView onSelectMode={selectPlayMode} />
+          )}
+          {activeTab === "PLAY" && playMode !== null && !inLiveMatch && (
+            <div className="max-w-[1440px] mx-auto px-4 md:px-8 pt-4 -mb-2 flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em]">
+              <button
+                type="button"
+                onClick={() => selectPlayMode(null)}
+                className="min-h-[34px] px-3 py-1 border border-manga-white/25 bg-pitch/85 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+              >
+                &larr; MODES
+              </button>
+              <button
+                type="button"
+                onClick={() => selectPlayMode("MATCH")}
+                className={`manga-cut-badge min-h-[34px] px-3.5 py-1 border transition-colors ${
+                  playMode === "MATCH"
+                    ? "border-ego-cyan bg-ego-cyan text-pitch"
+                    : "border-manga-white/20 bg-pitch/80 text-manga-white/70 hover:border-ego-cyan hover:text-ego-cyan"
+                }`}
+              >
+                11v11 MATCH
+              </button>
+              <button
+                type="button"
+                onClick={() => selectPlayMode("STORY")}
+                className={`manga-cut-badge min-h-[34px] px-3.5 py-1 border transition-colors ${
+                  playMode === "STORY"
+                    ? "border-amber-400 bg-amber-400 text-pitch"
+                    : "border-manga-white/20 bg-pitch/80 text-manga-white/70 hover:border-amber-400 hover:text-amber-300"
+                }`}
+              >
+                STORY MODE
+              </button>
+              <button
+                type="button"
+                onClick={() => selectPlayMode("INFINITY")}
+                className={`manga-cut-badge min-h-[34px] px-3.5 py-1 border transition-colors ${
+                  playMode === "INFINITY"
+                    ? "border-pink-400 bg-pink-400 text-pitch"
+                    : "border-manga-white/20 bg-pitch/80 text-manga-white/70 hover:border-pink-400 hover:text-pink-300"
+                }`}
+              >
+                INFINITY TOWER
+              </button>
+            </div>
+          )}
+          {activeTab === "PLAY" && playMode === "MATCH" && (
             <MatchArena
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
@@ -422,7 +509,7 @@ function EgoArenaShell() {
               onRunImpactTransition={runImpactTransition}
             />
           )}
-          {activeTab === "STORY" && (
+          {activeTab === "PLAY" && playMode === "STORY" && (
             <StoryModeView
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
@@ -432,7 +519,7 @@ function EgoArenaShell() {
               onRunImpactTransition={runImpactTransition}
             />
           )}
-          {activeTab === "INFINITY" && (
+          {activeTab === "PLAY" && playMode === "INFINITY" && (
             <InfinityTowerView
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
@@ -523,6 +610,22 @@ function EgoArenaShell() {
         initialMode={authModalInitialMode}
       />
 
+      {/* Account Profile Panel Modal */}
+      <ProfilePanel
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onOpenWorld={() => setWorldOpen(true)}
+        onGoToSquad={() => navigateToTab("SQUAD")}
+        onGoToBag={() => navigateToTab("BAG")}
+      />
+
+      {/* World Panel Modal (Browse & Inspect Other Accounts) */}
+      <WorldPanel
+        open={worldOpen}
+        onClose={() => setWorldOpen(false)}
+        onOpenMyProfile={() => setProfileOpen(true)}
+      />
+
       {/* User Settings Panel Modal */}
       <SettingsModal
         open={settingsOpen}
@@ -531,6 +634,7 @@ function EgoArenaShell() {
         onToggleAudio={handleToggleAudio}
         bgmEnabled={bgmEnabled}
         onToggleBgm={handleToggleBgm}
+        onOpenProfile={() => setProfileOpen(true)}
         onLogout={() => void handleLogout()}
         onPreviewTransition={() => {
           setSettingsOpen(false);
