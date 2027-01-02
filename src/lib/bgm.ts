@@ -9,8 +9,8 @@
 
 export type BgmTrack = "none" | "start" | "lobby" | "match";
 
-const LOOKAHEAD_MS = 35;
-const SCHEDULE_AHEAD_SEC = 0.18;
+const LOOKAHEAD_MS = 75;
+const SCHEDULE_AHEAD_SEC = 0.24;
 
 /** Converts MIDI note number (A4 = 69 -> 440Hz) to frequency in Hz. */
 function midiToHz(midi: number): number {

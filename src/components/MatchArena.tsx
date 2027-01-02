@@ -64,6 +64,22 @@ import UltVsClashOverlay, {
 import CardPreviewModal from "./CardPreviewModal";
 import PreMatchScoutingModal from "./PreMatchScoutingModal";
 import PvpArenaView from "./PvpArenaView";
+import {
+  IconBolt,
+  IconClose,
+  IconDribble,
+  IconFlame,
+  IconMusic,
+  IconPass,
+  IconShield,
+  IconSparkles,
+  IconSquad,
+  IconSwap,
+  IconSwords,
+  IconTarget,
+  IconTrophy,
+  IconVolume,
+} from "./GameIcons";
 
 export interface StoryContext {
   chapterNumber: number;
@@ -1357,25 +1373,19 @@ export default function MatchArena({
 
     return (
       <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
-        <div className="mob-hero bl-hero border p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
-          <div className="max-w-2xl">
-            <div className="font-mono text-[10px] tracking-[0.26em] text-ego-cyan uppercase">
-              90-MINUTE 11 vs 11 TACTICAL FOOTBALL ARENA // {RIVAL_STAGES.length} STAGES
-            </div>
-            <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
-              SELECT YOUR RIVAL MATCH
+        <div className="mob-hero bl-hero border p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-4">
+            <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-tight leading-none">
+              MATCH ARENA
             </h1>
-            <div className="mt-2 font-mono text-[11px] text-manga-white/60 uppercase tracking-wider">
-              CLEARED:{" "}
-              <span className="text-emerald-300 font-bold">
-                {totalClearedStages} / {RIVAL_STAGES.length}
-              </span>{" "}
-              STAGES · EASY / MEDIUM / HARD TIERS
-            </div>
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-300 font-bold">
+              <IconTrophy className="w-3.5 h-3.5" />
+              {totalClearedStages}/{RIVAL_STAGES.length}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="mob-card-pad px-4 py-3 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1.5">
+            <div className="mob-card-pad px-4 py-2.5 border border-manga-white/15 bg-pitch font-mono text-xs space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] text-ego-cyan uppercase font-bold truncate max-w-[140px]">
                   {state.teams[state.activeTeamIndex]?.name ?? "YOUR XI"}
@@ -1385,7 +1395,7 @@ export default function MatchArena({
                     <button
                       key={`stage-team-${t.id}`}
                       type="button"
-                      title={`Switch to ${t.name} (${t.formation})`}
+                      title={`${t.name} (${t.formation})`}
                       onClick={() => selectTeam(idx)}
                       className={`mob-btn min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 px-2 lg:px-1.5 py-1 lg:py-[1px] text-[10px] lg:text-[9px] font-bold border transition-colors cursor-pointer ${
                         idx === state.activeTeamIndex
@@ -1398,53 +1408,59 @@ export default function MatchArena({
                   ))}
                 </div>
               </div>
-              <div className="font-impact text-3xl text-emerald-300 leading-none">
-                OVR {team.avgOvr}
-              </div>
-              <div className="text-[10px] text-manga-white/60">
-                {state.formation} // {team.bestPosCount}/11 BEST POS · {state.bench.length}/5 SUBS
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-impact text-3xl text-emerald-300 leading-none">
+                  OVR {team.avgOvr}
+                </span>
+                <span className="text-[10px] text-manga-white/55">
+                  {state.formation} · {state.bench.length}/5 SUBS
+                </span>
               </div>
             </div>
             <button
               type="button"
               onClick={onGoToSquad}
-              className="mob-btn min-h-[44px] px-4 py-3 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider"
+              className="mob-btn min-h-[44px] px-4 py-2.5 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-xs uppercase tracking-wider inline-flex items-center gap-1.5"
             >
-              EDIT SQUAD XI
+              <IconSquad className="w-3.5 h-3.5" />
+              <span>SQUAD</span>
             </button>
             <button
               type="button"
               onClick={onGoToScout}
-              className="mob-btn manga-cut-badge min-h-[44px] px-5 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
+              className="mob-btn manga-cut-badge min-h-[44px] px-5 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300 inline-flex items-center gap-1.5"
             >
-              SCOUT CARDS &rarr;
+              <IconSparkles className="w-3.5 h-3.5" />
+              <span>SCOUT</span>
             </button>
           </div>
         </div>
 
-        {/* ARENA MODE SWITCH: PVE STAGES vs ASYNC PVP ARENA */}
+        {/* ARENA MODE SWITCH: PVE vs PVP */}
         <div className="flex flex-wrap items-center gap-2.5 border-b border-manga-white/15 pb-3">
           <button
             type="button"
             onClick={() => setArenaMode("PVE")}
-            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer ${
+            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer inline-flex items-center gap-2 ${
               arenaMode === "PVE"
                 ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_18px_rgba(0,209,255,0.4)]"
                 : "border-manga-white/25 bg-pitch/90 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
             }`}
           >
-            PVE STAGES ({totalClearedStages}/{RIVAL_STAGES.length})
+            <IconTrophy className="w-3.5 h-3.5" />
+            <span>PVE ({totalClearedStages}/{RIVAL_STAGES.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setArenaMode("PVP")}
-            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer ${
+            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer inline-flex items-center gap-2 ${
               arenaMode === "PVP"
                 ? "border-emerald-400 bg-emerald-400 text-pitch shadow-[0_0_18px_rgba(52,211,153,0.4)]"
                 : "border-emerald-400/45 bg-pitch/90 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-400/15"
             }`}
           >
-            PVP ARENA // ONLINE SQUADS &amp; LEADERBOARD
+            <IconSwords className="w-3.5 h-3.5" />
+            <span>PVP ARENA</span>
           </button>
         </div>
 
@@ -1513,26 +1529,21 @@ export default function MatchArena({
             return (
               <div key={cat.id} className="space-y-4">
                 <div
-                  className="flex flex-wrap items-center justify-between gap-3 border-b pb-2.5"
+                  className="flex flex-wrap items-center justify-between gap-3 border-b pb-2"
                   style={{ borderColor: `${cat.accentColor}66` }}
                 >
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span
-                      className="px-3 py-1 font-mono text-xs font-black text-pitch uppercase tracking-[0.2em]"
-                      style={{ backgroundColor: cat.accentColor }}
-                    >
-                      {cat.label}
-                    </span>
-                    <span className="font-mono text-xs text-manga-white/80 uppercase tracking-[0.14em]">
-                      {cat.tagline}
-                    </span>
-                  </div>
+                  <span
+                    className="px-3 py-1 font-mono text-xs font-black text-pitch uppercase tracking-[0.2em]"
+                    style={{ backgroundColor: cat.accentColor }}
+                  >
+                    {cat.label}
+                  </span>
                   <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-widest">
                     <span style={{ color: cat.accentColor }} className="font-bold">
                       {cat.ovrRange}
                     </span>
                     <span className="text-manga-white/60">
-                      {catCleared} / {catStages.length} CLEARED
+                      {catCleared}/{catStages.length}
                     </span>
                   </div>
                 </div>
@@ -1578,19 +1589,13 @@ export default function MatchArena({
                               </span>
                               {cleared && (
                                 <span className="px-2 py-0.5 border border-emerald-400/60 text-emerald-300">
-                                  CLEARED
+                                  ✓
                                 </span>
                               )}
                             </div>
-                            <div className="font-mono text-[10px] text-manga-white/45 tracking-[0.16em]">
-                              {stage.arcTag}
-                            </div>
-                            <h2 className="font-impact text-3xl font-black uppercase tracking-wide">
+                            <h2 className="font-impact text-3xl font-black uppercase tracking-wide pt-1">
                               {stage.name}
                             </h2>
-                            <p className="font-mono text-[11px] text-manga-white/65 leading-relaxed">
-                              {stage.subtitle}
-                            </p>
                           </div>
 
                           {featured && (
@@ -1622,7 +1627,7 @@ export default function MatchArena({
                             onClick={() => setPendingStage(stage)}
                             className="mob-btn bl-btn-sheen w-full manga-cut-badge min-h-[44px] py-2.5 bg-gradient-to-r from-[#00B8FF] via-ego-cyan to-[#45E6FF] text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:from-manga-white hover:via-manga-white hover:to-[#E2FAFF] shadow-[0_0_20px_rgba(0,209,255,0.3)] hover:shadow-[0_0_28px_rgba(0,209,255,0.58)] transition-all active:scale-[0.98]"
                           >
-                            KICK OFF 11v11 MATCH &rarr;
+                            KICK OFF &rarr;
                           </button>
                         </div>
                       </div>
@@ -1697,6 +1702,40 @@ export default function MatchArena({
   const canChainMoreUlts =
     chainSteps.length < MAX_CHAIN_ULTS || Boolean(match.extraTimeFinalAttack);
   const isInPassTargetMode = isAttack && (passMode || Boolean(armedPassUltId));
+  const carrierAttackUlts = carrierActor
+    ? carrierActor.card.ults.filter((u) => u.category !== "DEFENSE")
+    : [];
+  const cycleGameSpeed = () =>
+    setGameSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 0.5 : 1));
+  const compactZoneLabel =
+    carrierPaInfo?.zone === "INSIDE_PA"
+      ? "PA"
+      : carrierPaInfo?.zone === "EDGE_PA"
+      ? "EDGE"
+      : carrierPaInfo?.zone === "MIDFIELD"
+      ? "MID"
+      : "OWN";
+  const scorebugPhaseLabel = match.isFinished
+    ? "FT"
+    : match.isHalftime
+    ? "HT"
+    : match.extraTimeFinalAttack
+    ? "FINAL!"
+    : match.inAddedTime && match.addedTimeElapsed >= match.addedTimeMinutes
+    ? "LAST!"
+    : isAttack
+    ? match.activeChain
+      ? `⚡${chainSteps.length}×`
+      : armedPassUltId
+      ? "PASS ULT"
+      : passMode
+      ? "PASS"
+      : "ATK"
+    : match.incomingThreat?.intent === "SHOOT"
+    ? "DEF · SHOT"
+    : match.incomingThreat?.intent === "DRIBBLE"
+    ? "DEF · DRB"
+    : "DEF · PASS";
   const isInputLocked =
     Boolean(activeCutIn) ||
     Boolean(goalCelebration) ||
@@ -1707,133 +1746,185 @@ export default function MatchArena({
 
   return (
     <section className="match-live-shell animate-view-enter max-w-[1440px] mx-auto px-2.5 sm:px-4 md:px-8 py-2 lg:py-4 space-y-2 lg:space-y-4">
-      {/* TOP SCOREBOARD & CONTROLS */}
-      <div className="match-topbar bl-panel border border-ego-cyan/40 px-2.5 sm:px-4 py-1.5 lg:py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
-        <div className="match-topbar-left flex items-center gap-2 sm:gap-3 shrink-0">
+      {/* REDESIGNED BROADCAST TOP BAR */}
+      <div className="match-topbar bl-panel relative border border-ego-cyan/35 bg-[#060912]/95 px-2.5 sm:px-3.5 py-1.5 lg:py-2 flex items-center justify-between gap-2">
+        {/* LEFT ZONE: Exit + Tactical Gauges (Ults + Flow) */}
+        <div className="match-topbar-left flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
           <button
             type="button"
             onClick={exitMatch}
-            className="match-exit-btn min-h-[34px] lg:min-h-0 px-2.5 sm:px-3 py-1 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan shrink-0"
+            aria-label={exitShortLabel ?? (onExitToStory ? "Story" : "Exit")}
+            title={exitShortLabel ?? (onExitToStory ? "Story" : "Exit")}
+            className="match-exit-btn inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 border border-manga-white/20 bg-pitch/80 font-mono text-[10px] font-bold uppercase tracking-wider text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan transition-colors shrink-0"
           >
-            &larr; {exitShortLabel ?? (onExitToStory ? "STORY" : "EXIT")}
+            <span>&larr;</span>
+            <span className="match-exit-label">
+              {exitShortLabel ?? (onExitToStory ? "STORY" : "EXIT")}
+            </span>
           </button>
-          <div className="landscape-hide-short">
-            <div className="font-mono text-[9px] tracking-[0.2em] text-manga-white/45 uppercase">
-              {storyContext
-                ? `STORY CH.${storyContext.chapterNumber} · ${storyContext.mangaRange}`
-                : match.stage.arcTag}
+
+          {/* Unified Resource Capsule: Ults + Flow Progress Button */}
+          <div className="match-gauge-pill inline-flex items-center border border-manga-white/15 bg-pitch/90 overflow-hidden shrink-0">
+            <div
+              title={`Ults: ${ultsRemaining}/${totalUltsCapacity}`}
+              className={`inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-bold tracking-wider border-r border-manga-white/15 ${
+                ultsRemaining === 0
+                  ? "bg-rose-500/15 text-rose-300"
+                  : ultsRemaining <= 3
+                  ? "bg-amber-400/15 text-amber-300"
+                  : "text-ego-cyan"
+              }`}
+            >
+              <IconBolt className="w-3 h-3 shrink-0" />
+              <span>
+                {ultsRemaining}/{totalUltsCapacity}
+              </span>
             </div>
-            <div className="font-impact text-base sm:text-xl uppercase tracking-wide leading-tight">
-              {match.stage.name}
-            </div>
+
+            <button
+              type="button"
+              disabled={!flowReady || match.isFinished}
+              onClick={() =>
+                setFlowArmed((v) => {
+                  if (!v) {
+                    arenaAudio.ensureUnlocked();
+                    arenaAudio.playUltArm();
+                  }
+                  return !v;
+                })
+              }
+              title={
+                flowReady
+                  ? flowArmed
+                    ? "Flow armed (+35%)"
+                    : "Activate Flow (+35%)"
+                  : `Flow ${match.flowGauge}%`
+              }
+              className={`relative inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-all ${
+                flowReady
+                  ? flowArmed
+                    ? "bg-amber-400 text-pitch shadow-[0_0_18px_rgba(245,196,81,0.85)] animate-pulse"
+                    : "bg-amber-400/20 text-amber-300 hover:bg-amber-400 hover:text-pitch cursor-pointer"
+                  : "text-manga-white/60 cursor-not-allowed"
+              }`}
+            >
+              {!flowArmed && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-manga-white/10"
+                >
+                  <span
+                    className={`block h-full transition-all duration-300 ${
+                      flowReady ? "bg-amber-300" : "bg-ego-cyan/80"
+                    }`}
+                    style={{ width: `${Math.min(100, match.flowGauge)}%` }}
+                  />
+                </span>
+              )}
+              <IconFlame className="w-3 h-3 shrink-0" />
+              <span>
+                {flowArmed ? "+35%" : flowReady ? "FLOW" : `${match.flowGauge}%`}
+              </span>
+            </button>
           </div>
         </div>
 
-        <div className="match-scoreboard flex items-center gap-3 md:gap-6 shrink-0">
-          <div className="text-right">
-            <div className="landscape-hide-short font-mono text-[9px] text-ego-cyan tracking-widest">
-              BLUE LOCK XI
-            </div>
-            <div className="match-score-digit font-impact text-4xl font-black text-manga-white leading-none">
-              {match.homeScore}
-            </div>
-          </div>
-
-          <div className="match-clock-box flex flex-col items-center px-2.5 sm:px-3.5 py-1 border border-manga-white/25 bg-pitch min-w-[100px] sm:min-w-[146px]">
-            <div className="flex items-baseline gap-1.5">
-              <span className="match-clock-minute font-impact text-2xl font-black tracking-wider text-amber-300 leading-none">
-                {formatMatchMinute(match.minute, match.addedTimeElapsed)}
-              </span>
-              {match.inAddedTime ? (
-                <span className="font-mono text-[9px] font-black tracking-[0.12em] text-emerald-300 animate-pulse">
-                  +{match.addedTimeMinutes}&apos; ADD
-                </span>
-              ) : (
-                <span className="font-mono text-[9px] font-bold tracking-[0.16em] text-manga-white/60">
-                  / 90&apos;
-                </span>
-              )}
-            </div>
+        {/* CENTER ZONE: Broadcast-Style Angled Scorebug */}
+        <div
+          className={`match-scoreboard flex items-center gap-1.5 sm:gap-2.5 px-2 sm:px-3 py-0.5 sm:py-1 border bg-pitch/95 shrink-0 ${
+            match.extraTimeFinalAttack
+              ? "border-amber-300/80 shadow-[0_0_18px_rgba(245,196,81,0.3)]"
+              : isAttack
+              ? "border-ego-cyan/55 shadow-[0_0_16px_rgba(0,209,255,0.2)]"
+              : "border-rose-500/60 shadow-[0_0_16px_rgba(255,30,86,0.22)]"
+          }`}
+        >
+          {/* Home Team + Score */}
+          <div className="flex items-center gap-1.5">
             <span
-              className={`font-mono text-[9px] font-bold uppercase tracking-widest mt-0.5 ${
-                match.isFinished
-                  ? "text-manga-white"
-                  : match.isHalftime
-                  ? "text-amber-300"
-                  : match.inAddedTime &&
-                    match.addedTimeElapsed >= match.addedTimeMinutes
-                  ? "text-amber-300 animate-pulse"
-                  : isAttack
-                  ? "text-ego-cyan"
-                  : "text-rose-400"
-              }`}
-            >
-              {match.isFinished
-                ? "FULL TIME"
-                : match.isHalftime
-                ? "HALF TIME"
-                : match.extraTimeFinalAttack
-                ? "FINAL ATTACK!!"
-                : match.inAddedTime &&
-                  match.addedTimeElapsed >= match.addedTimeMinutes
-                ? "LAST ATTACK!!"
-                : `${match.half === 1 ? "1ST" : "2ND"} · ${
-                    isAttack ? "ATTACK" : "DEFEND"
-                  }`}
+              aria-hidden="true"
+              className="w-2 h-2 rounded-full bg-ego-cyan shadow-[0_0_8px_rgba(0,209,255,0.9)] shrink-0"
+            />
+            <span className="font-mono text-[9px] font-bold tracking-widest text-ego-cyan uppercase">
+              <span className="hidden md:inline">BLUE LOCK</span>
+              <span className="md:hidden">BL</span>
+            </span>
+            <span className="match-score-digit font-impact text-2xl sm:text-3xl font-black text-manga-white leading-none">
+              {match.homeScore}
             </span>
           </div>
 
-          <div className="text-left">
-            <div className="landscape-hide-short font-mono text-[9px] text-rose-400 tracking-widest">
-              RIVAL XI
-            </div>
-            <div className="match-score-digit font-impact text-4xl font-black text-manga-white leading-none">
+          {/* Center Clock + Phase Divider */}
+          <div className="match-clock-box flex items-center gap-1.5 px-2 py-0.5 border-x border-manga-white/15 bg-black/50">
+            <span className="match-clock-minute font-impact text-lg sm:text-xl font-black tracking-wider text-amber-300 leading-none">
+              {formatMatchMinute(match.minute, match.addedTimeElapsed)}
+            </span>
+            {match.inAddedTime && (
+              <span className="font-mono text-[8px] font-black text-emerald-300 animate-pulse">
+                +{match.addedTimeMinutes}&apos;
+              </span>
+            )}
+            <span
+              className={`px-1.5 py-[1px] font-mono text-[8.5px] font-black uppercase tracking-wider leading-tight ${
+                match.isFinished
+                  ? "bg-manga-white/15 text-manga-white"
+                  : match.isHalftime || match.extraTimeFinalAttack
+                  ? "bg-amber-400 text-pitch"
+                  : isAttack
+                  ? match.activeChain || armedPassUltId
+                    ? "bg-amber-400 text-pitch"
+                    : passMode
+                    ? "bg-emerald-400 text-pitch"
+                    : "bg-ego-cyan/20 text-ego-cyan border border-ego-cyan/50"
+                  : match.incomingThreat?.intent === "SHOOT"
+                  ? "bg-rose-500 text-manga-white animate-pulse"
+                  : "bg-rose-500/20 text-rose-300 border border-rose-500/50"
+              }`}
+            >
+              {scorebugPhaseLabel}
+            </span>
+          </div>
+
+          {/* Away Score + Rival Team */}
+          <div className="flex items-center gap-1.5">
+            <span className="match-score-digit font-impact text-2xl sm:text-3xl font-black text-manga-white leading-none">
               {match.awayScore}
-            </div>
+            </span>
+            <span className="match-rival-tag font-mono text-[9px] font-bold tracking-wider text-rose-300 uppercase truncate max-w-[64px] sm:max-w-[110px]">
+              {match.stage.name}
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-2 h-2 rotate-45 bg-rose-500 shadow-[0_0_8px_rgba(255,30,86,0.9)] shrink-0"
+            />
           </div>
         </div>
 
-        <div className="match-controls-row flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-          <div
-            className={`px-2.5 py-1.5 border font-mono text-[10px] font-bold uppercase tracking-wider ${
-              ultsRemaining === 0
-                ? "border-rose-500/70 bg-rose-500/15 text-rose-300"
-                : ultsRemaining <= 3
-                ? "border-amber-400/70 bg-amber-400/15 text-amber-300"
-                : "border-ego-cyan/60 bg-ego-cyan/10 text-ego-cyan"
-            }`}
-          >
-            ULTS {ultsRemaining}/{totalUltsCapacity}
-          </div>
-
+        {/* RIGHT ZONE: Unified Utility Cluster (Speed + Auto + Audio) */}
+        <div className="match-controls-row flex items-center gap-1.5 shrink-0">
+          {/* Mobile single-tap speed cycler */}
           <button
             type="button"
-            disabled={!flowReady || match.isFinished}
-            onClick={() =>
-              setFlowArmed((v) => {
-                if (!v) {
-                  arenaAudio.ensureUnlocked();
-                  arenaAudio.playUltArm();
-                }
-                return !v;
-              })
-            }
-            className={`manga-cut-badge px-3.5 py-1.5 border font-mono text-[10px] font-bold uppercase tracking-wider transition-all ${
-              flowReady
-                ? flowArmed
-                  ? "bg-amber-400 text-pitch border-amber-300 shadow-[0_0_22px_rgba(245,196,81,0.8)] animate-pulse"
-                  : "bg-amber-400/20 text-amber-300 border-amber-400 hover:bg-amber-400 hover:text-pitch"
-                : "border-manga-white/20 text-manga-white/50 cursor-not-allowed"
+            onClick={cycleGameSpeed}
+            aria-label={`Speed ${gameSpeed}x`}
+            title="Tap to cycle speed (1x / 2x / 0.5x)"
+            className={`match-speed-cycle hidden items-center justify-center px-2 py-1 border font-mono text-[10px] font-black uppercase transition-colors shrink-0 ${
+              gameSpeed === 2
+                ? "border-ego-cyan bg-ego-cyan text-pitch"
+                : gameSpeed === 0.5
+                ? "border-amber-400 bg-amber-400 text-pitch"
+                : "border-manga-white/25 bg-pitch text-manga-white/85"
             }`}
           >
-            {flowArmed ? "FLOW ARMED (+35%!)" : `FLOW ${match.flowGauge}%`}
+            {gameSpeed}x
           </button>
 
+          {/* Desktop 3-way speed selector */}
           <div
             role="group"
             aria-label="Match Playback Speed"
-            title="Match playback speed: 0.5x Slow, 1x Normal, 2x Fast"
-            className="inline-flex items-center border border-manga-white/25 bg-pitch"
+            title="Speed: 0.5x / 1x / 2x"
+            className="match-speed-group inline-flex items-center border border-manga-white/20 bg-pitch"
           >
             {GAME_SPEED_OPTIONS.map((spd) => {
               const active = gameSpeed === spd;
@@ -1842,7 +1933,7 @@ export default function MatchArena({
                   key={`spd-${spd}`}
                   type="button"
                   onClick={() => setGameSpeed(spd)}
-                  className={`px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase transition-colors border-r last:border-r-0 border-manga-white/15 ${
+                  className={`px-2 py-1 font-mono text-[10px] font-bold uppercase transition-colors border-r last:border-r-0 border-manga-white/15 ${
                     active
                       ? spd === 0.5
                         ? "bg-amber-400 text-pitch"
@@ -1861,23 +1952,22 @@ export default function MatchArena({
             disabled={match.isFinished}
             aria-pressed={autoPlay}
             aria-label={autoPlay ? "Auto Play: ON" : "Auto Play: OFF"}
-            title={autoPlay ? "Auto Play: ON (Click to stop)" : "Auto Play: OFF (Click to enable)"}
+            title={autoPlay ? "Auto: ON" : "Auto: OFF"}
             onClick={() => setAutoPlay((v) => !v)}
-            className={`group inline-flex items-center justify-center px-2.5 py-1 border font-mono text-[10px] uppercase transition-all shrink-0 ${
+            className={`group inline-flex items-center justify-center px-2 py-1 border font-mono text-[10px] uppercase transition-all shrink-0 ${
               autoPlay
-                ? "border-emerald-400 text-emerald-300 bg-emerald-400/15 shadow-[0_0_14px_rgba(52,211,153,0.4)]"
-                : "border-manga-white/25 text-manga-white/60 hover:border-ego-cyan/70 hover:text-ego-cyan bg-pitch/70"
+                ? "border-emerald-400 text-emerald-300 bg-emerald-400/15 shadow-[0_0_12px_rgba(52,211,153,0.4)]"
+                : "border-manga-white/20 text-manga-white/60 hover:border-ego-cyan/70 hover:text-ego-cyan bg-pitch/80"
             } disabled:opacity-40 disabled:cursor-not-allowed`}
           >
             <svg
               viewBox="0 0 44 22"
-              className={`w-7 h-4 overflow-visible ${
+              className={`w-6 h-3.5 overflow-visible ${
                 autoPlay ? "animate-infinity-glow" : ""
               }`}
               fill="none"
               aria-hidden="true"
             >
-              {/* Base infinity loop track */}
               <path
                 d="M 22 11 C 17 3, 5 3, 5 11 C 5 19, 17 19, 22 11 C 27 3, 39 3, 39 11 C 39 19, 27 19, 22 11 Z"
                 stroke="currentColor"
@@ -1886,7 +1976,6 @@ export default function MatchArena({
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {/* Single-direction animated energy tracer along the infinity loop */}
               <path
                 d="M 22 11 C 17 3, 5 3, 5 11 C 5 19, 17 19, 22 11 C 27 3, 39 3, 39 11 C 39 19, 27 19, 22 11 Z"
                 pathLength={100}
@@ -1916,61 +2005,53 @@ export default function MatchArena({
             </svg>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const next = arenaAudio.toggleBgm();
-              setBgmEnabled(next);
-            }}
-            aria-pressed={bgmEnabled}
-            title={bgmEnabled ? "Background Music: ON" : "Background Music: OFF"}
-            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 border font-mono text-[10px] uppercase shrink-0 ${
-              bgmEnabled
-                ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
-                : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block w-1.5 h-1.5 rounded-full ${
-                bgmEnabled ? "bg-ego-cyan shadow-[0_0_6px_#00D1FF]" : "bg-manga-white/30"
+          <div className="inline-flex items-center border border-manga-white/20 bg-pitch/80 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = arenaAudio.toggleBgm();
+                setBgmEnabled(next);
+              }}
+              aria-pressed={bgmEnabled}
+              aria-label={bgmEnabled ? "Mute BGM" : "Enable BGM"}
+              title={bgmEnabled ? "BGM: ON" : "BGM: OFF"}
+              className={`inline-flex items-center justify-center p-1.5 border-r border-manga-white/15 shrink-0 ${
+                bgmEnabled
+                  ? "text-ego-cyan bg-ego-cyan/10"
+                  : "text-manga-white/40 hover:text-manga-white"
               }`}
-            />
-            <span>BGM</span>
-          </button>
+            >
+              <IconMusic className="w-3.5 h-3.5" muted={!bgmEnabled} />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const next = arenaAudio.toggle();
-              setSfxEnabled(next);
-              onAudioChange?.(next);
-            }}
-            aria-pressed={sfxEnabled}
-            title={sfxEnabled ? "Sound Effects: ON" : "Sound Effects: OFF"}
-            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 border font-mono text-[10px] uppercase shrink-0 ${
-              sfxEnabled
-                ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
-                : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block w-1.5 h-1.5 rounded-full ${
-                sfxEnabled ? "bg-ego-cyan shadow-[0_0_6px_#00D1FF]" : "bg-manga-white/30"
+            <button
+              type="button"
+              onClick={() => {
+                const next = arenaAudio.toggle();
+                setSfxEnabled(next);
+                onAudioChange?.(next);
+              }}
+              aria-pressed={sfxEnabled}
+              aria-label={sfxEnabled ? "Mute SFX" : "Enable SFX"}
+              title={sfxEnabled ? "SFX: ON" : "SFX: OFF"}
+              className={`inline-flex items-center justify-center p-1.5 shrink-0 ${
+                sfxEnabled
+                  ? "text-ego-cyan bg-ego-cyan/10"
+                  : "text-manga-white/40 hover:text-manga-white"
               }`}
-            />
-            <span>SFX</span>
-          </button>
+            >
+              <IconVolume className="w-3.5 h-3.5" muted={!sfxEnabled} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* MAIN LIVE AREA: Side-by-side pitch (left) + command console (right) on short mobile landscape; stacked on desktop */}
+      {/* MAIN LIVE AREA: Full-width big pitch + zero-scroll bottom dock on mobile landscape; stacked full console on desktop */}
       <div className="match-main-split space-y-2 lg:space-y-4">
       <div className="match-pitch-col space-y-2 lg:space-y-4">
-      {/* LIVE REAL-MATCH GOAL SCORERS STRIP */}
+      {/* LIVE REAL-MATCH GOAL SCORERS STRIP (hidden on mobile landscape to maximize field size) */}
       {match.goalEvents.length > 0 && (
-        <div className="border border-manga-white/15 bg-pitch/85 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+        <div className="landscape-hide-short border border-manga-white/15 bg-pitch/85 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-ego-cyan font-bold uppercase">BL:</span>
             {homeGoals.length > 0 ? (
@@ -2004,21 +2085,21 @@ export default function MatchArena({
         </div>
       )}
 
-      {/* COUNTER-ATTACK / DRIBBLE-PASS BONUS BANNER */}
+      {/* COUNTER-ATTACK / DRIBBLE-PASS BONUS BANNER (desktop; shown as compact pill in mobile dock) */}
       {!match.isFinished &&
         !match.isHalftime &&
         isAttack &&
         (match.counterBonusPct > 0 || match.dribbleBonusPct > 0) && (
-          <div className="border border-emerald-400/70 bg-emerald-400/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+          <div className="landscape-hide-short border border-emerald-400/70 bg-emerald-400/15 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
             <div className="flex flex-wrap items-center gap-3 text-emerald-300 font-bold uppercase tracking-wider">
               {match.counterBonusPct > 0 && (
                 <span>
-                  COUNTER BONUS: +{Math.round(match.counterBonusPct * 100)}% ATK
+                  COUNTER +{Math.round(match.counterBonusPct * 100)}%
                 </span>
               )}
               {match.dribbleBonusPct > 0 && (
                 <span className="text-amber-300">
-                  BUILD-UP: +{Math.round(match.dribbleBonusPct * 100)}% ATK
+                  BUILD-UP +{Math.round(match.dribbleBonusPct * 100)}%
                 </span>
               )}
             </div>
@@ -2036,27 +2117,30 @@ export default function MatchArena({
         >
           <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className={`px-2 py-0.5 font-bold uppercase text-[10px] tracking-widest ${
+              className={`inline-flex items-center gap-1 px-2 py-0.5 font-bold uppercase text-[10px] tracking-widest ${
                 match.incomingThreat.intent === "SHOOT"
                   ? "bg-rose-500 text-manga-white"
                   : "bg-amber-400 text-pitch"
               }`}
             >
-              {match.incomingThreat.intent === "PASS"
-                ? `RIVAL PASS (${match.incomingThreat.timeCost}')`
-                : match.incomingThreat.intent === "DRIBBLE"
-                ? `RIVAL DRIBBLE (${match.incomingThreat.timeCost}')`
-                : `⚠️ RIVAL PA SHOT (${match.incomingThreat.timeCost}')`}
+              {match.incomingThreat.intent === "PASS" ? (
+                <IconPass className="w-3 h-3" />
+              ) : match.incomingThreat.intent === "DRIBBLE" ? (
+                <IconDribble className="w-3 h-3" />
+              ) : (
+                <IconTarget className="w-3 h-3" />
+              )}
+              {match.incomingThreat.intent} {match.incomingThreat.timeCost}&apos;
             </span>
             <span className="text-manga-white font-bold">
-              {match.incomingThreat.card.name} — {match.incomingThreat.ultName}
+              {match.incomingThreat.card.shortName} · {match.incomingThreat.ultName}
             </span>
             <span className="px-2 py-0.5 bg-pitch/80 border border-manga-white/20 text-[10px] text-amber-200 uppercase">
               {match.incomingThreat.paInfo.zone === "INSIDE_PA"
-                ? "INSIDE YOUR PA"
+                ? "IN PA"
                 : match.incomingThreat.paInfo.zone === "EDGE_PA"
-                ? "EDGE OF YOUR PA"
-                : "MIDFIELD"}
+                ? "EDGE PA"
+                : "MID"}
             </span>
             {match.incomingThreat.intent === "SHOOT" &&
               getStrikerPaShotMult(
@@ -2067,46 +2151,55 @@ export default function MatchArena({
                 match.incomingThreat.paInfo
               ) > 1 && (
                 <span className="px-2 py-0.5 bg-amber-400 text-pitch text-[10px] font-black uppercase animate-pulse">
-                  🔥 {match.awayActors[match.incomingThreat.awayActorSlot]?.slotLabel} INSIDE PA ×
+                  🔥 PA ×
                   {getStrikerPaShotMult(
                     match.awayActors[match.incomingThreat.awayActorSlot],
                     match.incomingThreat.paInfo
-                  ).toFixed(2)}!!
+                  ).toFixed(2)}
                 </span>
               )}
             {match.incomingThreat.suppressesDefense && (
-              <span className="px-2 py-0.5 bg-rose-500 text-manga-white text-[10px] font-black uppercase animate-pulse">
-                ⚡ ULT SUPPRESSING NORMAL DEF!
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-500 text-manga-white text-[10px] font-black uppercase animate-pulse">
+                <IconBolt className="w-3 h-3" /> ULT
               </span>
             )}
           </div>
           <div className="text-rose-300 font-bold">
-            RIVAL PWR: {match.incomingThreat.threatAttackPower}
+            PWR {match.incomingThreat.threatAttackPower}
           </div>
         </div>
       )}
 
-      {/* LIVE 2D 11v11 TACTICAL PITCH */}
-      <TacticalPitch2D
-        match={match}
-        options={options}
-        selectedSlots={selectedSlots}
-        flowArmed={flowArmed}
-        lockedInput={isInputLocked}
-        passMode={isInPassTargetMode}
-        passUltActive={Boolean(armedPassUltId)}
-        passTargets={passTargets}
-        shotFx={shotFx}
-        animatedPositions={pitchMovement}
-        movementDurationMs={pitchMovement?.durationMs}
-        gameSpeed={gameSpeed}
-        onSelectPlayer={togglePlayerSelection}
-      />
+      {/* LIVE 2D 11v11 TACTICAL PITCH (+ floating non-blocking outcome pill on mobile landscape) */}
+      <div className="match-pitch-stage relative flex flex-col flex-1 min-h-0">
+        <TacticalPitch2D
+          match={match}
+          options={options}
+          selectedSlots={selectedSlots}
+          flowArmed={flowArmed}
+          lockedInput={isInputLocked}
+          passMode={isInPassTargetMode}
+          passUltActive={Boolean(armedPassUltId)}
+          passTargets={passTargets}
+          shotFx={shotFx}
+          animatedPositions={pitchMovement}
+          movementDurationMs={pitchMovement?.durationMs}
+          gameSpeed={gameSpeed}
+          onSelectPlayer={togglePlayerSelection}
+        />
 
-      {/* INLINE NO-ULT / PASS / DRIBBLE OUTCOME TOAST */}
+        {/* Mobile Floating Outcome Pill (only visible briefly while inlineToast is active; never shrinks the pitch) */}
+        {inlineToast && (
+          <div className="match-mob-toast hidden pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-40 max-w-[85%] px-2.5 py-0.5 border border-amber-300/80 bg-pitch/92 backdrop-blur-sm font-mono text-[9.5px] font-bold text-amber-200 uppercase tracking-wider truncate shadow-[0_0_16px_rgba(0,0,0,0.85)]">
+            {inlineToast.matchMinute}&apos; {inlineToast.headline}
+          </div>
+        )}
+      </div>
+
+      {/* DESKTOP INLINE OUTCOME TOAST */}
       {(inlineToast || match.lastResolution) && (
         <div
-          className={`match-inline-toast border px-3 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 font-mono text-[10px] sm:text-xs transition-colors ${
+          className={`match-inline-toast landscape-hide-short border px-3 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 font-mono text-[10px] sm:text-xs transition-colors ${
             inlineToast
               ? "border-amber-300 bg-amber-400/15 text-amber-100"
               : "border-manga-white/15 bg-pitch/90"
@@ -2116,14 +2209,419 @@ export default function MatchArena({
             {(inlineToast ?? match.lastResolution)!.matchMinute}&apos;:{" "}
             {(inlineToast ?? match.lastResolution)!.headline}
           </span>
-          <span className="landscape-hide-short text-manga-white/70">
-            {(inlineToast ?? match.lastResolution)!.subline}
-          </span>
         </div>
       )}
       </div>
 
-      {/* BOTTOM / RIGHT TACTICAL COMMAND CONSOLE */}
+      {/* ZERO-SCROLL MOBILE LANDSCAPE BOTTOM ACTION DOCK (replaces bulky skills/pass/defender scroll panels!) */}
+      <div className="match-mob-dock hidden items-center justify-between gap-1.5 border border-ego-cyan/35 bg-[#060912]/95 px-2 py-1 font-mono shrink-0">
+        {!match.isFinished ? (
+          isAttack && carrierActor ? (
+            match.isKickoffPass ? (
+              <>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="w-7 h-7 rounded-full border border-emerald-400 overflow-hidden bg-pitch shrink-0">
+                    {carrierActor.card.cutoutImage || carrierActor.card.thumbImage ? (
+                      <img
+                        src={carrierActor.card.cutoutImage || carrierActor.card.thumbImage}
+                        alt={carrierActor.card.shortName}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="font-impact text-base text-manga-white uppercase leading-none truncate">
+                    {carrierActor.card.shortName}
+                  </span>
+                  <span className="px-1.5 py-0.5 bg-emerald-400/20 border border-emerald-400/60 text-emerald-300 text-[9px] font-black uppercase">
+                    KICKOFF
+                  </span>
+                </div>
+                <span className="px-2.5 py-1 bg-emerald-400/15 border border-emerald-400/70 text-emerald-200 text-[10px] font-black uppercase tracking-wider">
+                  ⚽ TAP GLOWING MF
+                </span>
+              </>
+            ) : (
+              <>
+                {/* Left: Ball Carrier + Zone + Chain/Bonus Micro-Pills */}
+                <div className="flex items-center gap-1.5 min-w-0 shrink">
+                  <div className="w-7 h-7 rounded-full border border-emerald-400 overflow-hidden bg-pitch shrink-0">
+                    {carrierActor.card.cutoutImage || carrierActor.card.thumbImage ? (
+                      <img
+                        src={carrierActor.card.cutoutImage || carrierActor.card.thumbImage}
+                        alt={carrierActor.card.shortName}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="font-impact text-base text-manga-white uppercase leading-none truncate max-w-[72px]">
+                    {carrierActor.card.shortName}
+                  </span>
+                  <span
+                    className={`px-1.5 py-[1px] text-[8.5px] font-black uppercase shrink-0 ${
+                      carrierPaInfo?.zone === "INSIDE_PA"
+                        ? "bg-emerald-400 text-pitch"
+                        : carrierPaInfo?.zone === "EDGE_PA"
+                        ? "bg-amber-400 text-pitch"
+                        : carrierPaInfo?.zone === "MIDFIELD"
+                        ? "bg-orange-500/30 border border-orange-400 text-orange-200"
+                        : "bg-rose-500/30 border border-rose-400 text-rose-200"
+                    }`}
+                  >
+                    {compactZoneLabel}
+                  </span>
+                  {carrierStrikerPaMult > 1 && (
+                    <span className="px-1 py-[1px] bg-amber-400 text-pitch text-[8px] font-black uppercase shrink-0">
+                      ×{carrierStrikerPaMult.toFixed(2)}
+                    </span>
+                  )}
+                  {onlyGkInRivalPa && carrierPaInfo?.isNearPa && (
+                    <span className="px-1 py-[1px] bg-emerald-400 text-pitch text-[8px] font-black uppercase shrink-0">
+                      1v1
+                    </span>
+                  )}
+                  {(match.counterBonusPct > 0 || match.dribbleBonusPct > 0) && (
+                    <span className="px-1 py-[1px] bg-emerald-400/20 border border-emerald-400/60 text-emerald-300 text-[8px] font-black uppercase shrink-0">
+                      +{Math.round((match.counterBonusPct + match.dribbleBonusPct) * 100)}%
+                    </span>
+                  )}
+                  {match.activeChain && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMatch((prev) => (prev ? endAttackChain(prev) : prev))
+                      }
+                      title="End Ult Chain"
+                      className="inline-flex items-center gap-0.5 px-1.5 py-[1px] bg-amber-400 text-pitch text-[8.5px] font-black uppercase shrink-0"
+                    >
+                      <span>
+                        ⚡{chainSteps.length}/{MAX_CHAIN_ULTS} +
+                        {Math.round(match.activeChain.chainBonusPct * 100)}%
+                      </span>
+                      <span>×</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Right: All Normal + Signature Attack Ults in ONE Zero-Scroll Row */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => {
+                      setArmedPassUltId(null);
+                      setPassMode((v) => !v);
+                    }}
+                    className={`h-[32px] px-2 border text-[9.5px] font-black uppercase transition-colors inline-flex items-center gap-1 shrink-0 ${
+                      passMode && !armedPassUltId
+                        ? "bg-emerald-400 text-pitch border-emerald-300"
+                        : "border-emerald-400/65 text-emerald-300 bg-emerald-400/10"
+                    }`}
+                  >
+                    <IconPass className="w-3 h-3 shrink-0" />
+                    <span>{passMode && !armedPassUltId ? "CANCEL" : "PASS"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => executeDribble(null)}
+                    className={`h-[32px] px-2 border text-[9.5px] font-black uppercase transition-colors inline-flex items-center gap-1 shrink-0 ${
+                      dribbleEval?.threatLevel === "HEAVY"
+                        ? "border-rose-400/80 text-rose-300 bg-rose-500/10"
+                        : dribbleEval?.threatLevel === "GUARDED"
+                        ? "border-amber-400/75 text-amber-300 bg-amber-400/10"
+                        : "border-sky-400/70 text-sky-300 bg-sky-400/10"
+                    }`}
+                  >
+                    <IconDribble className="w-3 h-3 shrink-0" />
+                    <span>
+                      DRB{dribbleEval ? ` ${dribbleEval.normalSuccessPct}%` : ""}
+                    </span>
+                    {dribbleEval?.ultDefenseSkill && (
+                      <IconShield className="w-3 h-3 text-rose-400 shrink-0" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isInputLocked}
+                    onClick={() => executeShoot(null)}
+                    className={`h-[32px] px-2 border text-[9.5px] font-black uppercase transition-colors inline-flex items-center gap-1 shrink-0 ${
+                      carrierPaInfo?.isNearPa
+                        ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan"
+                        : "border-manga-white/25 text-manga-white/70 bg-pitch"
+                    }`}
+                  >
+                    <IconTarget className="w-3 h-3 shrink-0" />
+                    <span>
+                      SHOT {Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%
+                    </span>
+                  </button>
+
+                  {carrierAttackUlts.length > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="w-[1px] h-5 bg-manga-white/20 mx-0.5 shrink-0"
+                    />
+                  )}
+
+                  {carrierAttackUlts.map((ult, uIdx) => {
+                    const unused = isUltAvailableThisHalf(
+                      match,
+                      "HOME",
+                      carrierActor.slotIndex,
+                      ult.id
+                    );
+                    const canUse = unused && canChainMoreUlts && !isInputLocked;
+                    const isArmedPass = armedPassUltId === ult.id;
+                    const chainBoost = match.activeChain?.chainBonusPct ?? 0;
+                    const rawUltPower = computeUltActionPower(
+                      carrierActor,
+                      ult,
+                      chainBoost + match.dribbleBonusPct + match.counterBonusPct
+                    );
+                    const effectivePower =
+                      ult.category === "SHOOT"
+                        ? Math.round(
+                            rawUltPower *
+                              (carrierPaInfo?.distanceMult ?? 0.5) *
+                              carrierStrikerPaMult
+                          )
+                        : rawUltPower;
+                    const duplicateCat =
+                      carrierAttackUlts.filter((x) => x.category === ult.category)
+                        .length > 1;
+                    const catShort =
+                      ult.category === "DRIBBLE"
+                        ? "DRB"
+                        : ult.category === "SHOOT"
+                        ? "SHOOT"
+                        : "PASS";
+                    const ultBtnColors =
+                      ult.category === "SHOOT"
+                        ? "border-amber-400 bg-amber-400/20 text-amber-200"
+                        : ult.category === "PASS"
+                        ? "border-purple-400 bg-purple-400/20 text-purple-200"
+                        : "border-emerald-400 bg-emerald-400/20 text-emerald-200";
+
+                    return (
+                      <button
+                        key={`mob-${ult.id}`}
+                        type="button"
+                        disabled={!canUse}
+                        title={ult.name}
+                        onClick={() => {
+                          if (!canUse) return;
+                          if (ult.category === "PASS") {
+                            setPassMode(true);
+                            setArmedPassUltId((prev) => {
+                              const next = prev === ult.id ? null : ult.id;
+                              if (next) {
+                                arenaAudio.ensureUnlocked();
+                                arenaAudio.playUltArm();
+                              }
+                              return next;
+                            });
+                          } else if (ult.category === "DRIBBLE") {
+                            executeDribble(ult.id);
+                          } else if (ult.category === "SHOOT") {
+                            executeShoot(ult.id);
+                          }
+                        }}
+                        className={`h-[32px] px-2 border text-[9.5px] font-black uppercase transition-all inline-flex items-center gap-1 shrink-0 ${
+                          isArmedPass
+                            ? "border-amber-300 bg-amber-400 text-pitch shadow-[0_0_16px_rgba(245,196,81,0.75)] animate-pulse"
+                            : canUse
+                            ? ultBtnColors
+                            : "border-manga-white/15 bg-pitch/60 text-manga-white/35 cursor-not-allowed"
+                        }`}
+                      >
+                        <IconBolt className="w-3 h-3 shrink-0" />
+                        <span>
+                          {isArmedPass
+                            ? "PICK TARGET"
+                            : `${catShort}${duplicateCat ? ` ${uIdx + 1}` : ""}`}
+                        </span>
+                        <span className="font-impact text-sm leading-none text-manga-white">
+                          {unused ? effectivePower : "USED"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )
+          ) : match.incomingThreat?.isKickoffPass ? (
+            <>
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-emerald-300 min-w-0 truncate">
+                <span>RIVAL KICKOFF</span>
+                <span className="text-manga-white">
+                  {match.incomingThreat.card.shortName} &rarr;{" "}
+                  {match.incomingThreat.targetShortName}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={isInputLocked}
+                onClick={() => executeDefense([0], null, false)}
+                className="manga-cut-badge h-[32px] px-4 bg-ego-cyan text-pitch text-[10px] font-black uppercase tracking-wider shrink-0"
+              >
+                PLAY &rarr;
+              </button>
+            </>
+          ) : (
+            <>
+              {/* DEFENSE DOCK LEFT: Rival Threat Power + Selected Defender Chips (Tap Pitch to Pick!) */}
+              <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+                {match.incomingThreat && (
+                  <div
+                    className={`inline-flex items-center gap-1 px-1.5 h-[30px] border text-[9px] font-black uppercase shrink-0 ${
+                      match.incomingThreat.intent === "SHOOT"
+                        ? "border-rose-500 bg-rose-500/20 text-rose-200"
+                        : "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                    }`}
+                  >
+                    {match.incomingThreat.intent === "PASS" ? (
+                      <IconPass className="w-3 h-3 shrink-0" />
+                    ) : match.incomingThreat.intent === "DRIBBLE" ? (
+                      <IconDribble className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <IconTarget className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>{match.incomingThreat.threatAttackPower}</span>
+                    {match.incomingThreat.suppressesDefense && (
+                      <IconBolt className="w-3 h-3 text-rose-400 shrink-0" />
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                  {liveEval && liveEval.entries.length > 0 ? (
+                    liveEval.entries.map((entry, idx) => (
+                      <button
+                        key={`mob-def-${entry.actor.slotIndex}`}
+                        type="button"
+                        onClick={() => togglePlayerSelection(entry.actor.slotIndex)}
+                        className={`h-[30px] px-1.5 border inline-flex items-center gap-1 text-[9px] font-black uppercase shrink-0 ${
+                          entry.usedUlt
+                            ? "border-emerald-400 bg-emerald-400/20 text-manga-white"
+                            : "border-slate-500 bg-slate-800/70 text-slate-200"
+                        }`}
+                      >
+                        <span className="text-amber-300">#{idx + 1}</span>
+                        <span className="max-w-[54px] truncate">
+                          {entry.actor.card.shortName}
+                        </span>
+                        {entry.usedUlt && (
+                          <IconBolt className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
+                        )}
+                        <span className="text-manga-white/50">×</span>
+                      </button>
+                    ))
+                  ) : (
+                    <span className="text-[9.5px] font-bold uppercase text-manga-white/55 truncate">
+                      TAP 1–3 ON PITCH
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* DEFENSE DOCK RIGHT: Total DEF + Clear + Execute CTA */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {selectedSlots.length > 0 && (
+                  <>
+                    <div className="h-[30px] px-2 border border-manga-white/20 bg-pitch inline-flex items-baseline gap-1">
+                      <span className="text-[8.5px] text-manga-white/55 font-bold">
+                        DEF
+                      </span>
+                      <span
+                        className={`font-impact text-lg leading-none ${
+                          match.incomingThreat &&
+                          (liveEval?.totalPower ?? 0) >=
+                            match.incomingThreat.threatAttackPower
+                            ? "text-emerald-300"
+                            : "text-amber-300"
+                        }`}
+                      >
+                        {liveEval?.totalPower ?? 0}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSlots([])}
+                      aria-label="Clear selection"
+                      className="h-[30px] w-[30px] border border-manga-white/20 text-manga-white/65 hover:border-rose-400 hover:text-rose-300 inline-flex items-center justify-center shrink-0"
+                    >
+                      <IconClose className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  disabled={selectedSlots.length === 0 || isInputLocked}
+                  onClick={() => executeDefense()}
+                  className={`manga-cut-badge h-[32px] px-3.5 text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap shrink-0 ${
+                    selectedSlots.length === 0 || isInputLocked
+                      ? "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
+                      : (liveEval?.ultEntries.length ?? 0) > 0
+                      ? "bg-emerald-400 text-pitch shadow-[0_0_16px_rgba(52,211,153,0.5)]"
+                      : "bg-ego-cyan text-pitch"
+                  }`}
+                >
+                  {selectedSlots.length === 0
+                    ? "DEFEND"
+                    : (liveEval?.ultEntries.length ?? 0) > 0
+                    ? match.incomingThreat?.intent === "PASS"
+                      ? "ULT INTERCEPT →"
+                      : match.incomingThreat?.intent === "DRIBBLE"
+                      ? "ULT TACKLE →"
+                      : "ULT BLOCK →"
+                    : match.incomingThreat?.intent === "PASS"
+                    ? "INTERCEPT →"
+                    : match.incomingThreat?.intent === "DRIBBLE"
+                    ? "TACKLE →"
+                    : "BLOCK →"}
+                </button>
+              </div>
+            </>
+          )
+        ) : (
+          /* POST-MATCH COMPACT BAR ON MOBILE LANDSCAPE */
+          <>
+            <span className="font-impact text-lg uppercase text-ego-cyan">
+              FT {match.homeScore} — {match.awayScore}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {endModalDismissed && (
+                <button
+                  type="button"
+                  onClick={() => setEndModalDismissed(false)}
+                  className="h-[30px] px-2.5 border border-amber-400/70 text-amber-300 text-[9.5px] font-bold uppercase"
+                >
+                  RESULT
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => startStage(match.stage)}
+                className="manga-cut-badge h-[30px] px-3 bg-ego-cyan text-pitch text-[9.5px] font-black uppercase"
+              >
+                REMATCH
+              </button>
+              <button
+                type="button"
+                onClick={exitMatch}
+                className="h-[30px] px-2.5 border border-manga-white/25 text-manga-white text-[9.5px] font-bold uppercase"
+              >
+                {exitShortLabel ?? "EXIT"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* DESKTOP TACTICAL COMMAND CONSOLE (hidden on mobile landscape where direct-pitch + mobile dock is active) */}
       <div className="match-console-col">
       {!match.isFinished ? (
         isAttack && carrierActor ? (
@@ -2131,14 +2629,10 @@ export default function MatchArena({
           <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
             {/* Extra-Time Final Attack Banner */}
             {match.extraTimeFinalAttack && (
-              <div className="border-2 border-amber-300 bg-amber-400/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs shadow-[0_0_24px_rgba(245,196,81,0.35)]">
+              <div className="border-2 border-amber-300 bg-amber-400/20 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs shadow-[0_0_24px_rgba(245,196,81,0.35)]">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 bg-amber-400 text-pitch font-black uppercase animate-pulse">
-                    🔥 EXTRA TIME FINAL ATTACK!!
-                  </span>
-                  <span className="text-amber-100 font-bold">
-                    {carrierActor.card.shortName} is in the PA — pass, dribble, or shoot (including Ults)! The{" "}
-                    {match.half === 1 ? "1st half" : "match"} won&apos;t end until a dribble, pass, or shot fails (or you score)!
+                    🔥 FINAL ATTACK
                   </span>
                 </div>
               </div>
@@ -2146,14 +2640,14 @@ export default function MatchArena({
 
             {/* Active 3-Ult Chain Banner */}
             {match.activeChain && (
-              <div className="border-2 border-amber-400 bg-amber-400/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+              <div className="border-2 border-amber-400 bg-amber-400/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 bg-amber-400 text-pitch font-black uppercase">
-                    ⚡ {chainSteps.length}/{MAX_CHAIN_ULTS} ULT CHAIN ACTIVE (+
-                    {Math.round(match.activeChain.chainBonusPct * 100)}% POWER!)
+                    ⚡ {chainSteps.length}/{MAX_CHAIN_ULTS} CHAIN (+
+                    {Math.round(match.activeChain.chainBonusPct * 100)}%)
                   </span>
                   <span className="text-amber-100 font-bold">
-                    {chainSteps.map((s) => `${s.actor.card.shortName} (${s.ult.category})`).join(" → ")}{" "}
+                    {chainSteps.map((s) => s.actor.card.shortName).join(" → ")}{" "}
                     → <strong className="text-ego-cyan">{carrierActor.card.shortName}</strong>
                   </span>
                 </div>
@@ -2162,7 +2656,7 @@ export default function MatchArena({
                   onClick={() => setMatch((prev) => (prev ? endAttackChain(prev) : prev))}
                   className="px-2.5 py-1 border border-manga-white/30 text-[10px] uppercase text-manga-white/80 hover:border-rose-400 hover:text-rose-300"
                 >
-                  END CHAIN
+                  END
                 </button>
               </div>
             )}
@@ -2182,7 +2676,7 @@ export default function MatchArena({
                 <div className="font-mono">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] text-emerald-300 font-bold uppercase tracking-widest">
-                      ● BALL CARRIER
+                      ⚽
                     </span>
                     <span
                       className={`px-2 py-0.5 text-[9px] font-black uppercase ${
@@ -2220,7 +2714,7 @@ export default function MatchArena({
               {/* Normal Football Actions (locked during mandatory Kickoff Pass) */}
               {match.isKickoffPass ? (
                 <div className="px-3.5 py-2 border border-emerald-400/75 bg-emerald-400/15 font-mono text-[11px] font-black uppercase tracking-wider text-emerald-300">
-                  KICKOFF — PASS TO MIDFIELD
+                  KICKOFF &rarr; MF
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
@@ -2231,22 +2725,25 @@ export default function MatchArena({
                       setArmedPassUltId(null);
                       setPassMode((v) => !v);
                     }}
-                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors inline-flex items-center gap-1.5 ${
                       passMode && !armedPassUltId
                         ? "bg-emerald-400 text-pitch border-emerald-300"
                         : "border-emerald-400/70 text-emerald-300 hover:bg-emerald-400/15"
                     }`}
                   >
-                    {passMode && !armedPassUltId
-                      ? "CANCEL PASS"
-                      : `NORMAL PASS (${PASS_DRIBBLE_MINUTES}')`}
+                    <IconPass className="w-3.5 h-3.5" />
+                    <span>
+                      {passMode && !armedPassUltId
+                        ? "CANCEL"
+                        : `PASS ${PASS_DRIBBLE_MINUTES}'`}
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isInputLocked}
                     onClick={() => executeDribble(null)}
-                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors inline-flex items-center gap-1.5 ${
                       dribbleEval?.threatLevel === "HEAVY"
                         ? "border-rose-400/80 text-rose-300 hover:bg-rose-500/15"
                         : dribbleEval?.threatLevel === "GUARDED"
@@ -2254,22 +2751,28 @@ export default function MatchArena({
                         : "border-sky-400/70 text-sky-300 hover:bg-sky-400/15"
                     }`}
                   >
-                    DRIBBLE ({PASS_DRIBBLE_MINUTES}&apos;)
-                    {dribbleEval ? ` · ${dribbleEval.normalSuccessPct}%` : ""}
-                    {dribbleEval?.ultDefenseSkill ? " ⚠️ DEF ULT" : ""}
+                    <IconDribble className="w-3.5 h-3.5" />
+                    <span>
+                      DRIBBLE {PASS_DRIBBLE_MINUTES}&apos;
+                      {dribbleEval ? ` · ${dribbleEval.normalSuccessPct}%` : ""}
+                    </span>
+                    {dribbleEval?.ultDefenseSkill && (
+                      <IconShield className="w-3.5 h-3.5 text-rose-400" />
+                    )}
                   </button>
 
                   <button
                     type="button"
                     disabled={isInputLocked}
                     onClick={() => executeShoot(null)}
-                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors ${
+                    className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 border font-mono text-[11px] font-bold uppercase transition-colors inline-flex items-center gap-1.5 ${
                       carrierPaInfo?.isNearPa
                         ? "border-ego-cyan bg-ego-cyan/20 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
                         : "border-manga-white/25 text-manga-white/65 hover:border-rose-400 hover:text-rose-300"
                     }`}
                   >
-                    NORMAL SHOT ({Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%)
+                    <IconTarget className="w-3.5 h-3.5" />
+                    <span>SHOT {Math.round((carrierPaInfo?.distanceMult ?? 0.5) * 100)}%</span>
                   </button>
                 </div>
               )}
@@ -2349,32 +2852,30 @@ export default function MatchArena({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] font-black uppercase tracking-wider">
-                        <span className="px-1.5 py-0.5 bg-pitch border border-current">
-                          {ult.category} ULT
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-pitch border border-current">
+                          <IconBolt className="w-3 h-3" />
+                          {ult.category}
                         </span>
                         <span>x{ult.multiplier.toFixed(2)}</span>
                         {!unused && (
                           <span className="px-1.5 py-0.5 bg-rose-500/25 text-rose-300">
-                            USED THIS HALF
+                            USED
                           </span>
                         )}
                         {unused && !isAttackCategory && (
-                          <span className="text-slate-400">DEFENSE PHASE ONLY</span>
+                          <span className="text-slate-400">DEF ONLY</span>
                         )}
                         {unused && ult.category === "SHOOT" && !carrierPaInfo?.isNearPa && (
-                          <span className="text-rose-300">FAR FROM PA!</span>
+                          <span className="text-rose-300">FAR</span>
                         )}
                         {isArmedPass && (
                           <span className="text-amber-200 animate-pulse">
-                            PICK TARGET BELOW / ON PITCH &darr;
+                            PICK TARGET &darr;
                           </span>
                         )}
                       </div>
                       <div className="font-impact text-xl text-manga-white uppercase tracking-wide mt-0.5 truncate">
                         {ult.name}
-                      </div>
-                      <div className="text-[10px] text-manga-white/65 truncate">
-                        {ult.subtitle}
                       </div>
                     </div>
 
@@ -2383,13 +2884,7 @@ export default function MatchArena({
                         {effectivePower}
                       </div>
                       <div className="text-[9px] text-manga-white/55 uppercase">
-                        {ult.category === "SHOOT"
-                          ? "PA SHOT PWR"
-                          : ult.category === "PASS"
-                          ? "PASS PWR"
-                          : ult.category === "DRIBBLE"
-                          ? "DRIBBLE PWR"
-                          : "DEF PWR"}
+                        PWR
                       </div>
                     </div>
                   </button>
@@ -2413,10 +2908,10 @@ export default function MatchArena({
                   }
                 >
                   {match.isKickoffPass
-                    ? "⚽ KICKOFF PASS — SELECT MIDFIELDER"
+                    ? "⚽ KICKOFF → MF"
                     : armedPassUltId
-                    ? "⚡ SELECT PASS ULT TARGET"
-                    : "PASS TARGETS"}
+                    ? "⚡ PASS ULT TARGET"
+                    : "PASS"}
                 </span>
               </div>
 
@@ -2546,22 +3041,19 @@ export default function MatchArena({
           /* ================= DEFENSE COMMAND CONSOLE (1–3 DEFENDERS + ONCE-PER-HALF DEFENSE ULTS) ================= */
           <div className="border border-manga-white/20 bg-pitch/95 p-4 space-y-3">
             {match.extraTimeFinalAttack && (
-              <div className="border-2 border-rose-400 bg-rose-500/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+              <div className="border-2 border-rose-400 bg-rose-500/20 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 bg-rose-500 text-manga-white font-black uppercase animate-pulse">
-                    ⚠️ EXTRA TIME FINAL ATTACK!!
-                  </span>
-                  <span className="text-rose-100 font-bold">
-                    Rival attacker is in your PA! Stop their pass, dribble, or shot to end the{" "}
-                    {match.half === 1 ? "1st half" : "match"}!
+                    ⚠️ FINAL ATTACK
                   </span>
                 </div>
               </div>
             )}
             <div className="border border-rose-500/40 bg-pitch/90 p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                <span className="text-[10px] uppercase tracking-[0.18em] text-amber-300 font-bold mr-1">
-                  DEFENSE COMBO ({selectedSlots.length}/{MAX_COMBO_SIZE}):
+                <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.18em] text-amber-300 font-bold mr-1">
+                  <IconShield className="w-3.5 h-3.5" />
+                  DEF ({selectedSlots.length}/{MAX_COMBO_SIZE})
                 </span>
 
                 {liveEval && liveEval.entries.length > 0 ? (
@@ -2586,7 +3078,7 @@ export default function MatchArena({
                         }`}
                       >
                         {entry.usedUlt
-                          ? "DEF ULT"
+                          ? "ULT"
                           : entry.ultStatus === "USED_HALF"
                           ? "USED"
                           : "NRM"}
@@ -2595,8 +3087,8 @@ export default function MatchArena({
                     </button>
                   ))
                 ) : (
-                  <span className="text-manga-white/50 text-[11px]">
-                    Pick 1–3 defenders below or on the pitch to stop {match.incomingThreat?.card.shortName}!
+                  <span className="text-manga-white/50 text-[11px] uppercase">
+                    PICK 1–3
                   </span>
                 )}
               </div>
@@ -2606,9 +3098,9 @@ export default function MatchArena({
                   <>
                     <div className="px-3 py-1.5 border border-manga-white/20 bg-pitch font-mono text-xs flex items-baseline gap-2">
                       <span className="text-[10px] text-manga-white/55">
-                        TOTAL DEF
+                        DEF
                         {liveEval && liveEval.defenseComboMult < 1
-                          ? ` (×${liveEval.defenseComboMult.toFixed(2)})`
+                          ? ` ×${liveEval.defenseComboMult.toFixed(2)}`
                           : ""}
                       </span>
                       <span className="font-impact text-2xl leading-none text-emerald-300">
@@ -2618,9 +3110,11 @@ export default function MatchArena({
                     <button
                       type="button"
                       onClick={() => setSelectedSlots([])}
-                      className="px-2.5 py-2 border border-manga-white/20 font-mono text-[10px] uppercase text-manga-white/60 hover:text-rose-300 hover:border-rose-400"
+                      aria-label="Clear selection"
+                      title="Clear"
+                      className="p-2 border border-manga-white/20 text-manga-white/60 hover:text-rose-300 hover:border-rose-400"
                     >
-                      CLEAR
+                      <IconClose className="w-3.5 h-3.5" />
                     </button>
                   </>
                 )}
@@ -2638,18 +3132,18 @@ export default function MatchArena({
                   }`}
                 >
                   {selectedSlots.length === 0
-                    ? "PICK NEARBY DEFENDERS"
+                    ? "DEFEND"
                     : (liveEval?.ultEntries.length ?? 0) > 0
                     ? match.incomingThreat?.intent === "PASS"
-                      ? "DEF ULT INTERCEPT →"
+                      ? "ULT INTERCEPT →"
                       : match.incomingThreat?.intent === "DRIBBLE"
-                      ? "DEF ULT TACKLE →"
-                      : "DEFENSE ULT CLASH →"
+                      ? "ULT TACKLE →"
+                      : "ULT BLOCK →"
                     : match.incomingThreat?.intent === "PASS"
-                    ? "INTERCEPT PASS →"
+                    ? "INTERCEPT →"
                     : match.incomingThreat?.intent === "DRIBBLE"
-                    ? "TACKLE & STEAL →"
-                    : "BLOCK SHOT →"}
+                    ? "TACKLE →"
+                    : "BLOCK →"}
                 </button>
               </div>
             </div>
@@ -2685,19 +3179,19 @@ export default function MatchArena({
                     )}
                     {isExhausted ? (
                       <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-slate-700 text-slate-200 font-mono text-[7.5px] font-black uppercase">
-                        BEAT / LOCKED
+                        BEAT
                       </span>
                     ) : isOutOfRange ? (
                       <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-slate-700 text-slate-300 font-mono text-[7px] font-black uppercase">
-                        OUT OF RANGE
+                        FAR
                       </span>
                     ) : opt.isNearBall ? (
                       <span className="absolute -top-2 left-1 px-1.5 py-[1px] bg-amber-300 text-pitch font-mono text-[7.5px] font-black uppercase">
-                        ⚡ NEAR {opt.proximityMult && opt.proximityMult >= 1.18 ? "+20%" : "+10%"}
+                        ⚡ {opt.proximityMult && opt.proximityMult >= 1.18 ? "+20%" : "+10%"}
                       </span>
                     ) : opt.proximityMult && opt.proximityMult < 0.85 ? (
                       <span className="absolute -top-2 left-1 px-1 py-[1px] bg-slate-700 text-slate-300 font-mono text-[7px] uppercase">
-                        FAR -24%
+                        -24%
                       </span>
                     ) : null}
                     <div className="flex items-center gap-1.5">
@@ -2751,7 +3245,7 @@ export default function MatchArena({
                             ? `ULT ×${opt.availableUlts.length}`
                             : opt.ultStatus === "USED_HALF"
                             ? "USED"
-                            : "NO ULT"}
+                            : "NRM"}
                         </span>
                         <span
                           className={`font-impact text-xl leading-none ${
@@ -2786,10 +3280,10 @@ export default function MatchArena({
               }`}
             >
               {claimedReward?.result === "WIN"
-                ? "FULL TIME — WIN"
+                ? "WIN"
                 : claimedReward?.result === "DRAW"
-                ? "FULL TIME — DRAW"
-                : "FULL TIME — LOSS"}
+                ? "DRAW"
+                : "LOSS"}
             </h2>
           </div>
 
@@ -2952,7 +3446,7 @@ export default function MatchArena({
                   HALF TIME // 45&apos; WHISTLE
                 </div>
                 <h2 className="font-impact text-3xl md:text-4xl font-black uppercase">
-                  {match.homeScore} — {match.awayScore} // TACTICAL SUBSTITUTIONS
+                  {match.homeScore} — {match.awayScore} // SUBS
                 </h2>
               </div>
               <button
@@ -2965,14 +3459,17 @@ export default function MatchArena({
                 }}
                 className="manga-cut-badge px-5 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.18em] hover:bg-amber-300"
               >
-                START 2ND HALF (45&apos;–90&apos;) &rarr;
+                2ND HALF &rarr;
               </button>
             </div>
 
-            <div className="font-mono text-[11px] text-manga-white/70">
-              {htBenchIdx !== null && match.benchActors[htBenchIdx]
-                ? `SELECT A PITCH PLAYER BELOW TO REPLACE WITH ${match.benchActors[htBenchIdx].card.name}`
-                : "Select a backup bench player first, then click any Starting XI player to swap them in!"}
+            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-amber-300 uppercase">
+              <IconSwap className="w-3.5 h-3.5" />
+              <span>
+                {htBenchIdx !== null && match.benchActors[htBenchIdx]
+                  ? `SWAP IN ${match.benchActors[htBenchIdx].card.shortName} → CLICK XI`
+                  : "PICK SUB → CLICK XI"}
+              </span>
             </div>
 
             {/* Backup Bench Players */}
@@ -3105,8 +3602,8 @@ export default function MatchArena({
           >
             <div className="text-center animate-kickoff-slam px-4">
               <div className="font-mono text-xs md:text-sm font-bold tracking-[0.34em] uppercase text-amber-300">
-                {kickoffBanner.half === 1 ? "GAME START · 00'" : "SECOND HALF · 45'"} //{" "}
-                {kickoffBanner.phase === "ATTACK" ? "BLUE LOCK KICKOFF" : "RIVAL KICKOFF"}
+                {kickoffBanner.half === 1 ? "00'" : "45'"} ·{" "}
+                {kickoffBanner.phase === "ATTACK" ? "BLUE LOCK" : "RIVAL"}
               </div>
               <div
                 className="font-impact text-6xl md:text-8xl font-black uppercase text-manga-white mt-1 leading-none"
@@ -3115,7 +3612,7 @@ export default function MatchArena({
                 KICK OFF!!
               </div>
               <div className="font-mono text-[10px] tracking-[0.26em] uppercase text-manga-white/75 mt-2">
-                {kickoffBanner.phase === "ATTACK" ? "BLUE LOCK ATTACK" : "BLUE LOCK DEFENSE"}
+                {kickoffBanner.phase === "ATTACK" ? "ATTACK" : "DEFENSE"}
               </div>
             </div>
           </div>
@@ -3145,9 +3642,10 @@ export default function MatchArena({
             <button
               type="button"
               onClick={() => setEndModalDismissed(true)}
-              className="absolute top-4 right-4 px-2.5 py-1 border border-manga-white/25 font-mono text-[10px] uppercase text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
+              aria-label="Close"
+              className="absolute top-4 right-4 p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
             >
-              CLOSE [X]
+              <IconClose className="w-4 h-4" />
             </button>
 
             {/* Full-Time Banner */}
@@ -3192,7 +3690,7 @@ export default function MatchArena({
                     ))}
                   </ul>
                 ) : (
-                  <div className="font-mono text-xs text-manga-white/35">NO GOALS</div>
+                  <div className="font-mono text-xs text-manga-white/35">—</div>
                 )}
               </div>
 
@@ -3221,7 +3719,7 @@ export default function MatchArena({
                     ))}
                   </ul>
                 ) : (
-                  <div className="font-mono text-xs text-manga-white/35">NO GOALS</div>
+                  <div className="font-mono text-xs text-manga-white/35">—</div>
                 )}
               </div>
             </div>
@@ -3230,7 +3728,7 @@ export default function MatchArena({
             {claimedReward && (
               <div className="space-y-2.5">
                 <div className="text-center font-mono text-[10px] tracking-[0.24em] uppercase text-manga-white/60">
-                  MATCH REWARDS ACQUIRED
+                  REWARDS
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono">
                   <div className="border border-ego-cyan/55 bg-ego-cyan/10 p-3.5 flex items-center justify-between sm:col-span-2">
@@ -3382,7 +3880,7 @@ export default function MatchArena({
             {/* Stadium Digital LED Stoppage Board */}
             <div className="mx-auto max-w-xs border-2 border-emerald-400/75 bg-black py-5 px-6 shadow-[inset_0_0_32px_rgba(16,185,129,0.28)]">
               <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-300/80">
-                MINIMUM ADDED TIME
+                ADDED TIME
               </div>
               <div
                 className="font-impact text-7xl sm:text-8xl font-black text-emerald-400 leading-none mt-1 animate-score-flip"
@@ -3392,22 +3890,12 @@ export default function MatchArena({
               </div>
             </div>
 
-            <p className="font-mono text-xs text-manga-white/75 leading-relaxed">
-              <strong className="text-amber-300">
-                +{addedTimePopup.minutes}{" "}
-                {addedTimePopup.minutes === 1 ? "minute" : "minutes"}
-              </strong> of{" "}
-              {addedTimePopup.half === 1 ? "first-half stoppage time" : "extra / added time"}!{" "}
-              If a <strong className="text-emerald-300">GOAL</strong> is scored — or once the +{addedTimePopup.minutes}&apos; runs out — the{" "}
-              {addedTimePopup.half === 1 ? "halftime" : "final"} whistle blows immediately!
-            </p>
-
             <button
               type="button"
               onClick={handleDismissAddedTime}
               className="manga-cut-badge px-7 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-black uppercase tracking-[0.2em] hover:bg-emerald-300 transition-colors"
             >
-              PLAY ADDED TIME &rarr;
+              PLAY &rarr;
             </button>
           </div>
         </div>

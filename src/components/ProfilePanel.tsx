@@ -18,10 +18,23 @@ import { useAuth } from "@/store/authStore";
 import { useGameStore } from "@/store/gameStore";
 import { FacilityPortrait } from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
+import {
+  IconCheck,
+  IconClose,
+  IconCopy,
+  IconEdit,
+  IconMusic,
+  IconVolume,
+} from "./GameIcons";
 
 interface ProfilePanelProps {
   open: boolean;
   onClose: () => void;
+  audioEnabled: boolean;
+  onToggleAudio: () => void;
+  bgmEnabled: boolean;
+  onToggleBgm: () => void;
+  onOpenSettings: () => void;
   onOpenWorld?: () => void;
   onGoToSquad: () => void;
   onGoToBag: () => void;
@@ -53,6 +66,11 @@ function formatJerseyNumber(jersey: string): string {
 export default function ProfilePanel({
   open,
   onClose,
+  audioEnabled,
+  onToggleAudio,
+  bgmEnabled,
+  onToggleBgm,
+  onOpenSettings,
   onOpenWorld,
   onGoToSquad,
   onGoToBag,
@@ -262,7 +280,7 @@ export default function ProfilePanel({
       onClick={onClose}
     >
       <div
-        className="ovl-dialog animate-modal-pop bl-panel relative w-full max-w-5xl max-h-[92dvh] flex flex-col border-2 border-ego-cyan/75 bg-[#050912] shadow-[0_0_80px_rgba(0,209,255,0.28)] overflow-hidden"
+        className="ovl-dialog animate-modal-pop bl-panel relative w-full max-w-[1320px] max-h-[95dvh] flex flex-col border-2 border-ego-cyan/75 bg-[#050912] shadow-[0_0_80px_rgba(0,209,255,0.28)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
@@ -277,19 +295,74 @@ export default function ProfilePanel({
               }}
             />
             <div className="min-w-0">
-              <div className="font-mono text-[8.5px] lg:text-[10px] tracking-[0.22em] text-ego-cyan uppercase truncate">
-                BLUE LOCK // EGOIST LICENSE CARD
-              </div>
               <h2
                 id="profile-panel-title"
-                className="font-impact text-xl sm:text-2xl lg:text-4xl font-black uppercase tracking-wide leading-none mt-0.5 truncate"
+                className="font-impact text-xl sm:text-2xl lg:text-4xl font-black uppercase tracking-wide leading-none truncate"
               >
-                PLAYER PROFILE
+                PROFILE
               </h2>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleBgm}
+              aria-pressed={bgmEnabled}
+              aria-label={bgmEnabled ? "Mute BGM" : "Enable BGM"}
+              title={bgmEnabled ? "BGM: ON" : "BGM: OFF"}
+              className={`inline-flex items-center gap-1.5 min-h-[32px] lg:min-h-[38px] px-2 lg:px-2.5 py-1 border font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.12em] transition-colors ${
+                bgmEnabled
+                  ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
+                  : "border-manga-white/25 text-manga-white/45 hover:text-manga-white"
+              }`}
+            >
+              <IconMusic className="w-3.5 h-3.5 shrink-0" muted={!bgmEnabled} />
+              <span className="hidden md:inline">BGM</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              aria-pressed={audioEnabled}
+              aria-label={audioEnabled ? "Mute SFX" : "Enable SFX"}
+              title={audioEnabled ? "SFX: ON" : "SFX: OFF"}
+              className={`inline-flex items-center gap-1.5 min-h-[32px] lg:min-h-[38px] px-2 lg:px-2.5 py-1 border font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.12em] transition-colors ${
+                audioEnabled
+                  ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
+                  : "border-manga-white/25 text-manga-white/45 hover:text-manga-white"
+              }`}
+            >
+              <IconVolume className="w-3.5 h-3.5 shrink-0" muted={!audioEnabled} />
+              <span className="hidden md:inline">SFX</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              aria-label="Open Settings"
+              title="Settings"
+              className="group inline-flex items-center gap-1.5 min-h-[32px] lg:min-h-[38px] px-2 lg:px-3 py-1 border border-manga-white/25 bg-[#071326]/80 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.12em] transition-colors"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="w-3.5 h-3.5 shrink-0 transition-transform duration-300 group-hover:rotate-45"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+              <span className="hidden md:inline">SETTINGS</span>
+            </button>
+
             {onOpenWorld && (
               <button
                 type="button"
@@ -305,9 +378,10 @@ export default function ProfilePanel({
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 min-h-[32px] lg:min-h-[38px] px-2.5 lg:px-3 py-1 lg:py-1.5 border border-manga-white/25 font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.16em] text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+              aria-label="Close"
+              className="shrink-0 min-h-[32px] min-w-[32px] lg:min-h-[38px] lg:min-w-[38px] p-1.5 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors flex items-center justify-center"
             >
-              CLOSE [X]
+              <IconClose className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -469,9 +543,11 @@ export default function ProfilePanel({
                         <button
                           type="button"
                           onClick={() => setEditingName(true)}
-                          className="px-2 py-0.5 border border-manga-white/20 text-manga-white/60 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[9px] uppercase tracking-[0.14em]"
+                          aria-label="Edit display name"
+                          title="Edit name"
+                          className="p-1.5 border border-manga-white/20 text-manga-white/60 hover:border-ego-cyan hover:text-ego-cyan"
                         >
-                          EDIT
+                          <IconEdit className="w-3.5 h-3.5" />
                         </button>
                       )}
                       {nameMsg && (
@@ -496,9 +572,11 @@ export default function ProfilePanel({
                   <button
                     type="button"
                     onClick={() => void handleCopyId()}
-                    className="px-2 py-1 border border-ego-cyan/50 text-ego-cyan hover:bg-ego-cyan hover:text-pitch text-[9.5px] font-bold uppercase transition-colors"
+                    aria-label="Copy Player ID"
+                    title={copiedId ? "Copied" : "Copy ID"}
+                    className="p-1.5 border border-ego-cyan/50 text-ego-cyan hover:bg-ego-cyan hover:text-pitch transition-colors"
                   >
-                    {copiedId ? "COPIED" : "COPY"}
+                    {copiedId ? <IconCheck className="w-3.5 h-3.5" /> : <IconCopy className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>
@@ -603,9 +681,6 @@ export default function ProfilePanel({
                     </button>
                   );
                 })}
-              </div>
-              <div className="font-mono text-[9.5px] text-manga-white/45 uppercase tracking-[0.14em]">
-                Click any player above (or your cover character) to inspect stats &amp; Ults.
               </div>
             </section>
 

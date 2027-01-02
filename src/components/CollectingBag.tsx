@@ -14,6 +14,7 @@ import { computeCardStats } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 import FifaCard from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
+import { IconGrid, IconList, IconSearch } from "./GameIcons";
 
 interface CollectingBagProps {
   onGoToScout: () => void;
@@ -128,12 +129,10 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
       {/* Header & Progress Bar */}
       <div className="mob-hero bl-hero border p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-[240px]">
-          <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase">
-            EGOIST VAULT // PLAYER COLLECTING BAG
-          </div>
-          <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-wide mt-1">
-            COLLECTED {collectionStats.owned}{" "}
-            <span className="text-manga-white/40">/ {collectionStats.total}</span>
+          <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-wide leading-none">
+            BAG{" "}
+            <span className="text-ego-cyan">{collectionStats.owned}</span>
+            <span className="text-manga-white/40">/{collectionStats.total}</span>
           </h1>
           <div className="mt-2.5 h-1.5 w-full max-w-xs bg-pitch/90 border border-ego-cyan/25 overflow-hidden">
             <div
@@ -201,13 +200,14 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
         {/* Search Input + Ownership Filter */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex items-center w-full sm:w-auto">
+            <IconSearch className="w-3.5 h-3.5 text-manga-white/45 absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="SEARCH NAME OR RARITY..."
-              aria-label="Search player name or rarity in bag"
-              className="mob-input w-full sm:w-72 min-h-[44px] sm:min-h-0 pl-3 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+              placeholder="SEARCH..."
+              aria-label="Search bag"
+              className="mob-input w-full sm:w-56 min-h-[44px] sm:min-h-0 pl-8 pr-8 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
             />
             {searchQuery && (
               <button
@@ -293,7 +293,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                     : "border-manga-white/20 text-manga-white/65 hover:text-manga-white"
                 }`}
               >
-                {p === "ALL" ? "ALL POS" : p}
+                {p}
               </button>
             ))}
           </div>
@@ -312,7 +312,7 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
                   : "border-manga-white/20 text-manga-white/65 hover:text-manga-white"
               }`}
             >
-              {sortMode === "OVR_ASC" ? "SORT: OVR ↑" : "SORT: OVR ↓"}
+              {sortMode === "OVR_ASC" ? "OVR ↑" : "OVR ↓"}
             </button>
             <button
               type="button"
@@ -331,35 +331,40 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             <button
               type="button"
               onClick={() => setViewMode("BY_CHARACTER")}
-              className={`px-2.5 py-1 border uppercase ${
+              title="Group by Character"
+              className={`px-2.5 py-1 border uppercase inline-flex items-center gap-1 ${
                 viewMode === "BY_CHARACTER"
                   ? "border-ego-cyan text-ego-cyan font-bold"
                   : "border-manga-white/20 text-manga-white/60"
               }`}
             >
-              BY STRIKER
+              <IconList className="w-3 h-3" />
+              <span>PLAYER</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode("BY_RARITY")}
+              title="Group by Rarity"
               className={`px-2.5 py-1 border uppercase ${
                 viewMode === "BY_RARITY"
                   ? "border-amber-400 text-amber-300 font-bold"
                   : "border-manga-white/20 text-manga-white/60"
               }`}
             >
-              BY RARITY
+              TIER
             </button>
             <button
               type="button"
               onClick={() => setViewMode("GRID")}
-              className={`px-2.5 py-1 border uppercase ${
+              aria-label="Grid View"
+              title="Grid View"
+              className={`p-1.5 border ${
                 viewMode === "GRID"
-                  ? "border-ego-cyan text-ego-cyan font-bold"
+                  ? "border-ego-cyan text-ego-cyan"
                   : "border-manga-white/20 text-manga-white/60"
               }`}
             >
-              ALL CARDS
+              <IconGrid className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

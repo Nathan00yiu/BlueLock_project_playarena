@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { withBasePath } from "@/lib/assetPath";
+import { IconMusic } from "./GameIcons";
 
 interface StartMenuProps {
   onStart: () => void;
@@ -348,33 +349,19 @@ export default function StartMenu({
         }}
       >
         <div className="relative h-full w-full sm:p-3">
-        {/* Top-Left Bracket & Project Tag */}
+        {/* Top-Left Bracket */}
         <div aria-hidden="true" className="absolute left-0 top-0 flex items-start gap-2.5">
           <span className="h-5 w-5 border-l-2 border-t-2 border-ego-cyan/55" />
-          <div className="start-menu-hud-meta flex items-center gap-2 pt-0.5 font-mono text-[10px] uppercase tracking-[0.26em] text-manga-white/55">
-            <span className="inline-block h-1.5 w-1.5 bg-ego-cyan shadow-[0_0_8px_#00D1FF]" />
-            <span>PROJECT // BLUE LOCK</span>
-          </div>
         </div>
 
-        {/* Top-Right Bracket & Arena Spec */}
+        {/* Top-Right Bracket */}
         <div aria-hidden="true" className="absolute right-0 top-0 flex items-start gap-2.5">
-          <span className="start-menu-hud-meta pt-0.5 font-mono text-[10px] uppercase tracking-[0.26em] text-manga-white/45">
-            11v11 // EGO FIELD
-          </span>
           <span className="h-5 w-5 border-r-2 border-t-2 border-ego-cyan/55" />
         </div>
 
-        {/* Bottom-Left Bracket & Live Lock Status */}
+        {/* Bottom-Left Bracket */}
         <div aria-hidden="true" className="absolute bottom-0 left-0 flex items-end gap-2.5">
           <span className="h-5 w-5 border-b-2 border-l-2 border-manga-white/25" />
-          <span
-            className={`start-menu-hud-meta pb-0.5 font-mono text-[10px] uppercase tracking-[0.26em] transition-colors duration-300 ${
-              startHovered ? "text-ego-cyan" : "text-manga-white/40"
-            }`}
-          >
-            {startHovered ? "EGO LOCK // ENGAGED" : "SYSTEM // STANDBY"}
-          </span>
         </div>
 
         {/* Bottom-Right Bracket & Subtle BGM Toggle */}
@@ -385,28 +372,17 @@ export default function StartMenu({
               onClick={onToggleBgm}
               disabled={locked}
               aria-pressed={bgmEnabled}
-              title={bgmEnabled ? "Mute Background Music" : "Enable Background Music"}
-              className={`pointer-events-auto mb-0.5 flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.2em] backdrop-blur-sm transition-colors ${
+              aria-label={bgmEnabled ? "Mute BGM" : "Enable BGM"}
+              title={bgmEnabled ? "BGM: ON" : "BGM: OFF"}
+              className={`pointer-events-auto mb-0.5 flex items-center justify-center border p-2 backdrop-blur-sm transition-colors ${
                 bgmEnabled
                   ? "border-ego-cyan/55 bg-ego-cyan/10 text-ego-cyan hover:border-ego-cyan hover:bg-ego-cyan/20"
-                  : "border-manga-white/20 bg-pitch/70 text-manga-white/50 hover:border-manga-white/45 hover:text-manga-white"
+                  : "border-manga-white/20 bg-pitch/70 text-manga-white/45 hover:border-manga-white/45 hover:text-manga-white"
               }`}
             >
-              <span
-                aria-hidden="true"
-                className={`inline-block h-1.5 w-1.5 rounded-full ${
-                  bgmEnabled
-                    ? "bg-ego-cyan shadow-[0_0_8px_#00D1FF] animate-pulse"
-                    : "bg-manga-white/35"
-                }`}
-              />
-              <span>{bgmEnabled ? "BGM: ON" : "BGM: OFF"}</span>
+              <IconMusic className="w-4 h-4" muted={!bgmEnabled} />
             </button>
-          ) : (
-            <span className="start-menu-hud-meta pb-0.5 font-mono text-[10px] uppercase tracking-[0.26em] text-manga-white/40">
-              EGO ARENA
-            </span>
-          )}
+          ) : null}
           <span className="h-5 w-5 border-b-2 border-r-2 border-manga-white/25" />
         </div>
         </div>
@@ -618,15 +594,7 @@ export default function StartMenu({
               </button>
             )}
           </div>
-        ) : (
-          <p
-            className={`start-menu-hint mt-7 font-mono text-[10px] uppercase tracking-[0.3em] text-manga-white/45 ${
-              revealed ? "animate-start-hint" : "opacity-0"
-            }`}
-          >
-            Click Start to Login or Register
-          </p>
-        )}
+        ) : null}
       </div>
     </div>
   );

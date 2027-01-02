@@ -22,6 +22,14 @@ import FifaCard, { FacilityPortrait } from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
 import SelectionArrow from "./SelectionArrow";
 import FootballPitchSurface from "./FootballPitchSurface";
+import {
+  IconEdit,
+  IconEye,
+  IconSearch,
+  IconShield,
+  IconSwap,
+  IconSwords,
+} from "./GameIcons";
 
 interface SquadBuilderProps {
   onGoToScout?: () => void;
@@ -267,10 +275,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       <div className="squad-preset-bar bl-panel border p-3.5 md:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase font-bold">
-            <span>SAVED SQUAD PRESETS ({state.activeTeamIndex + 1} / {state.teams.length})</span>
-            <span className="text-manga-white/45 hidden sm:inline">
-              // EDIT UP TO 5 TEAMS &amp; SWITCH BEFORE ANY MATCH
-            </span>
+            <span>SQUADS ({state.activeTeamIndex + 1}/{state.teams.length})</span>
           </div>
 
           {editingTeamName ? (
@@ -312,9 +317,10 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 setDraftTeamName(activeTeam?.name ?? `TEAM ${state.activeTeamIndex + 1}`);
                 setEditingTeamName(true);
               }}
-              className="px-2.5 py-1 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[10px] uppercase tracking-wider transition-colors"
+              className="px-2.5 py-1 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[10px] uppercase tracking-wider transition-colors inline-flex items-center gap-1.5"
             >
-              ✎ RENAME TEAM
+              <IconEdit className="w-3 h-3" />
+              <span>RENAME</span>
             </button>
           )}
         </div>
@@ -371,20 +377,22 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <div className="font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase">
-              {activeTeam?.name ?? "STARTING XI"} // DRAG &amp; DROP TACTICAL LINEUP
+              {activeTeam?.name ?? "STARTING XI"}
             </div>
             <div className="flex flex-wrap items-baseline gap-4 mt-1">
               <span className="font-impact text-4xl font-black">
                 OVR <span className="text-emerald-300">{summary.avgOvr}</span>
               </span>
-              <span className="font-mono text-xs text-ego-cyan">
-                TEAM ATK {summary.totalAttack}
+              <span className="inline-flex items-center gap-1 font-mono text-xs text-ego-cyan">
+                <IconSwords className="w-3.5 h-3.5" />
+                {summary.totalAttack}
               </span>
-              <span className="font-mono text-xs text-emerald-300">
-                TEAM DEF {summary.totalDefense}
+              <span className="inline-flex items-center gap-1 font-mono text-xs text-emerald-300">
+                <IconShield className="w-3.5 h-3.5" />
+                {summary.totalDefense}
               </span>
               <span className="font-mono text-xs text-amber-300">
-                BEST POS {summary.bestPosCount}/11
+                POS {summary.bestPosCount}/11
               </span>
             </div>
           </div>
@@ -420,17 +428,22 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Interactive 2D Formation Pitch */}
         <div className="xl:col-span-7 bl-panel border p-3 md:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-manga-white/65 mb-3">
             {draggedCard ? (
               <strong className="text-ego-cyan">
-                DRAGGING {draggedCard.shortName} ({draggedCard.bestPosition}) — DROP ON ANY PITCH SLOT!
+                DROP {draggedCard.shortName} ({draggedCard.bestPosition})
               </strong>
             ) : (
               <span />
             )}
-            <span className="text-emerald-300">
-              BEST = +20% (GK +150%) // FIT = +5% // OUT = -15% (GK -50%)
-            </span>
+            <div
+              className="flex items-center gap-2 text-[9.5px] font-bold"
+              title="BEST = +20% (GK +150%) · FIT = +5% · OUT = -15% (GK -50%)"
+            >
+              <span className="text-emerald-300">● +20%</span>
+              <span className="text-sky-300">● +5%</span>
+              <span className="text-rose-400">● -15%</span>
+            </div>
           </div>
 
           <div className="squad-pitch-canvas relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border-2 border-ego-cyan/60 shadow-[0_0_32px_rgba(0,102,255,0.24)] select-none overflow-hidden bg-[#0b4f18]">
@@ -659,12 +672,13 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
           {/* 5-SLOT HALFTIME BACKUP SUBSTITUTES BENCH */}
           <div className="mt-5 border-t border-amber-400/30 pt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.16em]">
-              <span className="text-amber-300 font-bold">
-                BACKUP BENCH ({state.bench.length}/{MAX_BENCH_SIZE}) // HALFTIME SUBSTITUTES
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold">
+                <IconSwap className="w-3.5 h-3.5" />
+                BENCH ({state.bench.length}/{MAX_BENCH_SIZE})
               </span>
               {selectedBenchIndex !== null && (
                 <span className="text-manga-white/65 text-[10px]">
-                  PICK A PLAYER ON RIGHT TO FILL SUB #{selectedBenchIndex + 1}
+                  → SUB #{selectedBenchIndex + 1}
                 </span>
               )}
             </div>
@@ -809,9 +823,6 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                           <span className="block font-mono text-xs font-black uppercase truncate text-manga-white drop-shadow">
                             {subCard.shortName}
                           </span>
-                          <span className="block font-mono text-[8.5px] text-ego-cyan/85 uppercase tracking-wider mt-0.5">
-                            {isSubSelected ? "CLICK AGAIN TO INSPECT" : "CLICK TO SELECT"}
-                          </span>
                         </div>
                       </>
                     ) : (
@@ -854,20 +865,20 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               <div className="flex-1 space-y-2 font-mono text-xs">
                 <div className="text-[10px] text-ego-cyan tracking-[0.2em] uppercase">
                   {inspectingSub && selectedBenchIndex !== null
-                    ? `BACKUP SUB #${selectedBenchIndex + 1} // HALFTIME SUBSTITUTE`
-                    : `SLOT #${activeSlotDef.slotIndex + 1} // ${activeSlotDef.label} (${activeSlotDef.role})`}
+                    ? `SUB #${selectedBenchIndex + 1}`
+                    : `${activeSlotDef.label} (${activeSlotDef.role})`}
                 </div>
                 <div className="font-impact text-3xl font-black uppercase leading-none">
                   {activeCard.name}
                 </div>
                 <div className="text-manga-white/70">
-                  Best Position:{" "}
+                  POS{" "}
                   <strong className="text-emerald-300">
                     {activeCard.bestPosition} ({activeCard.positionLabel})
                   </strong>
                   {activeCard.secondaryPosition && (
                     <span className="text-sky-300 ml-2">
-                      Sub: {activeCard.secondaryPosition}
+                      · {activeCard.secondaryPosition}
                     </span>
                   )}
                 </div>
@@ -891,9 +902,12 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <span className="px-2.5 py-1 border border-amber-400/40 bg-amber-400/10 font-mono text-[10px] text-amber-300 font-bold uppercase">
-                    LIMIT BREAK {"★".repeat(activeOwned.stars)}
-                    {"☆".repeat(5 - activeOwned.stars)} (★{activeOwned.stars}/5)
+                  <span
+                    title={`Limit Break ★${activeOwned.stars}/5`}
+                    className="px-2.5 py-1 border border-amber-400/40 bg-amber-400/10 font-mono text-[11px] text-amber-300 font-bold tracking-wider"
+                  >
+                    {"★".repeat(activeOwned.stars)}
+                    {"☆".repeat(5 - activeOwned.stars)}
                   </span>
 
                   {state.devMode && (
@@ -928,9 +942,10 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                   <button
                     type="button"
                     onClick={() => setPreviewCard(activeCard)}
-                    className="px-3 py-1.5 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[10px] uppercase tracking-wider"
+                    className="px-3 py-1.5 border border-manga-white/25 hover:border-ego-cyan hover:text-ego-cyan font-mono text-[10px] uppercase tracking-wider inline-flex items-center gap-1.5"
                   >
-                    INSPECT CARD
+                    <IconEye className="w-3.5 h-3.5" />
+                    <span>INFO</span>
                   </button>
                 </div>
               </div>
@@ -943,8 +958,8 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
               <div>
                 <div className="font-mono text-[11px] font-bold uppercase tracking-[0.15em] text-manga-white/85">
                   {selectedBenchIndex !== null
-                    ? `ASSIGN TO BACKUP BENCH SUB #${selectedBenchIndex + 1}`
-                    : `ASSIGN → ${activeSlotDef.label} (${activeSlotDef.role})`}
+                    ? `→ SUB #${selectedBenchIndex + 1}`
+                    : `→ ${activeSlotDef.label} (${activeSlotDef.role})`}
                 </div>
               </div>
 
@@ -997,13 +1012,14 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
 
             {/* Player Name Search Bar */}
             <div className="relative flex items-center">
+              <IconSearch className="w-3.5 h-3.5 text-manga-white/45 absolute left-3 pointer-events-none" />
               <input
                 type="text"
                 value={benchSearchQuery}
                 onChange={(e) => setBenchSearchQuery(e.target.value)}
-                placeholder="SEARCH PLAYER NAME..."
-                aria-label="Search player name in squad roster"
-                className="mob-input w-full min-h-[44px] sm:min-h-0 pl-3 pr-9 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
+                placeholder="SEARCH..."
+                aria-label="Search player"
+                className="mob-input w-full min-h-[44px] sm:min-h-0 pl-8 pr-9 py-1.5 bg-pitch border border-manga-white/25 focus:border-ego-cyan text-manga-white placeholder:text-manga-white/40 font-mono text-[11px] uppercase tracking-wider outline-none transition-colors"
               />
               {benchSearchQuery && (
                 <button
@@ -1111,10 +1127,11 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
                           e.stopPropagation();
                           setPreviewCard(card);
                         }}
+                        aria-label={`Inspect ${card.name}`}
                         title={`Inspect ${card.name}`}
-                        className="mt-1 px-2 py-[1px] bg-pitch/95 border border-ego-cyan/75 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-mono text-[8.5px] font-bold uppercase tracking-wider shadow-sm transition-colors"
+                        className="mt-1 px-2 py-0.5 bg-pitch/95 border border-ego-cyan/60 text-ego-cyan hover:bg-ego-cyan hover:text-pitch inline-flex items-center justify-center shadow-sm transition-colors"
                       >
-                        INSPECT
+                        <IconEye className="w-3 h-3" />
                       </button>
                     )}
                   </div>

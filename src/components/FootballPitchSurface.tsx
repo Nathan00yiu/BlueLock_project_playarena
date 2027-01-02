@@ -21,7 +21,7 @@ interface FootballPitchSurfaceProps {
  * 18-yard boxes, 6-yard goal boxes, penalty spots, penalty D-arcs, corner quarter-arcs,
  * and protruding white netted goals) fused with Blue Lock blue stadium floodlighting.
  */
-export default function FootballPitchSurface({
+const FootballPitchSurface = React.memo(function FootballPitchSurface({
   theme = "bluelock",
   showCenterEmblem = true,
   highlightSide = null,
@@ -106,23 +106,6 @@ export default function FootballPitchSurface({
               strokeWidth="0.28"
             />
           </pattern>
-
-          {/* Subtle turf shadow beneath chalk lines so white paint feels grounded on grass */}
-          <filter
-            id={`chalk-shadow-${uid}`}
-            x="-5%"
-            y="-5%"
-            width="110%"
-            height="110%"
-          >
-            <feDropShadow
-              dx="0"
-              dy="0.35"
-              stdDeviation="0.35"
-              floodColor="#021807"
-              floodOpacity="0.55"
-            />
-          </filter>
         </defs>
 
         {/* Outer Stadium Grass Apron + Alternating Vertical Mowed Stripes */}
@@ -220,7 +203,6 @@ export default function FootballPitchSurface({
           strokeWidth="2.1"
           strokeLinecap="square"
           strokeLinejoin="miter"
-          filter={`url(#chalk-shadow-${uid})`}
           opacity="0.94"
         >
           {/* Outer Touchlines & Goal Lines */}
@@ -311,11 +293,11 @@ export default function FootballPitchSurface({
         <img
           src={withBasePath("/bluelock-arena-mark-transparent.png")}
           alt=""
-          className="absolute left-1/2 top-1/2 h-[22%] w-auto -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.17] mix-blend-screen"
+          className="pitch-center-emblem absolute left-1/2 top-1/2 h-[22%] w-auto -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.17] mix-blend-screen"
           style={{
             filter: isRival
-              ? "hue-rotate(120deg) saturate(1.4) drop-shadow(0 0 10px rgba(255,30,86,0.45))"
-              : "brightness(1.45) drop-shadow(0 0 12px rgba(0,209,255,0.6))",
+              ? "hue-rotate(120deg) saturate(1.4)"
+              : "brightness(1.35)",
           }}
         />
       )}
@@ -389,4 +371,6 @@ export default function FootballPitchSurface({
       )}
     </div>
   );
-}
+});
+
+export default FootballPitchSurface;

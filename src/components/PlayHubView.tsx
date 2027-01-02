@@ -6,6 +6,7 @@ import { RIVAL_STAGES } from "@/data/stages";
 import { STORY_CHAPTERS } from "@/data/story";
 import { INFINITY_TOTAL_FLOORS } from "@/engine/infinityTower";
 import { useGameStore } from "@/store/gameStore";
+import { IconBook, IconSwords, IconTower } from "./GameIcons";
 
 export type PlayMode = "MATCH" | "STORY" | "INFINITY";
 
@@ -27,9 +28,9 @@ export default function PlayHubView({ onSelectMode }: PlayHubViewProps) {
 
   const modes: {
     id: PlayMode;
-    eyebrow: string;
+    icon: React.ComponentType<{ className?: string }>;
+    tag: string;
     title: string;
-    description: string;
     progressLabel: string;
     progressValue: string;
     pct: number;
@@ -40,63 +41,52 @@ export default function PlayHubView({ onSelectMode }: PlayHubViewProps) {
   }[] = [
     {
       id: "MATCH",
-      eyebrow: "PVE STAGES & ONLINE PVP",
+      icon: IconSwords,
+      tag: "PVE · PVP",
       title: "11v11 MATCH",
-      description:
-        "Battle 15 categorized rival squads or challenge real players in the Async PvP Arena & Top 50 ELO Leaderboard.",
-      progressLabel: "PVE CLEARED",
+      progressLabel: "STAGES",
       progressValue: `${pveCleared} / ${RIVAL_STAGES.length}`,
       pct: Math.round((pveCleared / Math.max(1, RIVAL_STAGES.length)) * 100),
       accent: "#00D1FF",
       bgFrom: "rgba(0, 209, 255, 0.22)",
       cardId: "isagi_ur",
-      cta: "ENTER MATCH ARENA",
+      cta: "PLAY",
     },
     {
       id: "STORY",
-      eyebrow: "CHAPTER 1 TO U-20 WORLD CUP",
+      icon: IconBook,
+      tag: "18 CH",
       title: "STORY MODE",
-      description:
-        "Relive 18 canonical Blue Lock chapters from First Selection through the U-20 World Cup finale.",
-      progressLabel: "CHAPTERS CLEARED",
+      progressLabel: "CHAPTERS",
       progressValue: `${storyCleared} / ${STORY_CHAPTERS.length}`,
       pct: Math.round((storyCleared / Math.max(1, STORY_CHAPTERS.length)) * 100),
       accent: "#F5C451",
       bgFrom: "rgba(245, 196, 81, 0.22)",
       cardId: "rin_ssr",
-      cta: "CONTINUE SAGA",
+      cta: "STORY",
     },
     {
       id: "INFINITY",
-      eyebrow: "40-FLOOR WEEKLY CLIMB",
+      icon: IconTower,
+      tag: "40F · WEEKLY",
       title: "INFINITY TOWER",
-      description:
-        "Conquer 40 escalating randomized 11v11 squads to farm Ego Gems every week.",
-      progressLabel: `BEST FLOOR (RUN ${towerCurrent}F)`,
+      progressLabel: `BEST (RUN ${towerCurrent}F)`,
       progressValue: `${towerBest}F / ${INFINITY_TOTAL_FLOORS}F`,
       pct: Math.round((towerBest / INFINITY_TOTAL_FLOORS) * 100),
       accent: "#FF3B7F",
       bgFrom: "rgba(255, 59, 127, 0.24)",
       cardId: "kaiser_ur",
-      cta: "CLIMB TOWER",
+      cta: "CLIMB",
     },
   ];
 
   return (
     <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Compact Header */}
-      <div className="border border-ego-cyan/35 bg-[#060c18]/90 px-5 sm:px-7 py-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="font-mono text-[10px] tracking-[0.26em] text-ego-cyan uppercase">
-            BLUE LOCK // PLAY ARENA HUB
-          </div>
-          <h1 className="font-impact text-4xl sm:text-5xl font-black uppercase tracking-tight leading-none mt-1">
-            SELECT GAME MODE
-          </h1>
-        </div>
-        <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-manga-white/60">
-          3 MODES // 11v11 MATCH · STORY · INFINITY
-        </div>
+      <div className="border border-ego-cyan/35 bg-[#060c18]/90 px-5 sm:px-7 py-4 flex items-center justify-between gap-4">
+        <h1 className="font-impact text-4xl sm:text-5xl font-black uppercase tracking-tight leading-none">
+          PLAY
+        </h1>
       </div>
 
       {/* 3 Mode Selection Cards */}
@@ -105,13 +95,14 @@ export default function PlayHubView({ onSelectMode }: PlayHubViewProps) {
           const featured = CARD_BY_ID[mode.cardId] ?? CARD_BY_ID["isagi_n"];
           const art =
             featured?.cutoutImage || featured?.thumbImage || featured?.panelImage;
+          const ModeIcon = mode.icon;
 
           return (
             <button
               key={mode.id}
               type="button"
               onClick={() => onSelectMode(mode.id)}
-              className="group relative border-2 text-left flex flex-col justify-between overflow-hidden min-h-[340px] lg:min-h-[390px] transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ego-cyan cursor-pointer"
+              className="group relative border-2 text-left flex flex-col justify-between overflow-hidden min-h-[320px] lg:min-h-[370px] transition-all duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ego-cyan cursor-pointer"
               style={{
                 borderColor: `${mode.accent}66`,
                 background: `radial-gradient(ellipse 90% 65% at 70% 25%, ${mode.bgFrom} 0%, #070b14 70%, #05070d 100%)`,
@@ -142,17 +133,15 @@ export default function PlayHubView({ onSelectMode }: PlayHubViewProps) {
               {/* Content Top */}
               <div className="relative z-10 p-5 sm:p-6 space-y-2.5 max-w-[78%]">
                 <div
-                  className="inline-block px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.2em] text-pitch"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-pitch"
                   style={{ backgroundColor: mode.accent }}
                 >
-                  {mode.eyebrow}
+                  <ModeIcon className="w-3.5 h-3.5" />
+                  <span>{mode.tag}</span>
                 </div>
                 <h2 className="font-impact text-4xl lg:text-5xl font-black uppercase tracking-wide leading-[0.92] text-manga-white">
                   {mode.title}
                 </h2>
-                <p className="font-mono text-[11px] leading-relaxed text-manga-white/75 pt-1">
-                  {mode.description}
-                </p>
               </div>
 
               {/* Content Bottom: Progress + CTA */}

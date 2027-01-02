@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  MatchState,
-  PassTargetEvaluation,
-  SelectableOption,
+import {
+  getAvailableUltsForActor,
+  type MatchState,
+  type PassTargetEvaluation,
+  type SelectableOption,
 } from "@/engine/matchEngine";
 import {
   computeDeoverlappedPositions,
@@ -138,6 +139,7 @@ export default function TacticalPitch2D({
   const rafRef = useRef<number | null>(null);
   const lastTsRef = useRef<number>(0);
   const lastFxIdRef = useRef<number>(-1);
+  const isLiteDeviceRef = useRef(false);
   const [fxActive, setFxActive] = useState(false);
 
   useEffect(() => {
@@ -145,9 +147,18 @@ export default function TacticalPitch2D({
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
+    const liteMq = window.matchMedia(
+      "(hover: none) and (pointer: coarse), (orientation: landscape) and (max-height: 540px)"
+    );
+    isLiteDeviceRef.current = liteMq.matches;
+
     const syncSize = () => {
+      isLiteDeviceRef.current = liteMq.matches;
       const rect = container.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap canvas backing buffer to 1x on mobile/touch to avoid 4x-9x Retina GPU fill-rate heat
+      const dpr = isLiteDeviceRef.current
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.max(1, Math.round(rect.width * dpr));
       const h = Math.max(1, Math.round(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -179,7 +190,9 @@ export default function TacticalPitch2D({
 
       const cw = canvas.width;
       const ch = canvas.height;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = isLiteDeviceRef.current
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, 1.5);
 
       ctx.clearRect(0, 0, cw, ch);
 
@@ -271,8 +284,14 @@ export default function TacticalPitch2D({
       const r = 8.5 * dpr * fx.ballScale;
 
       ctx.save();
-      ctx.shadowColor = fx.color;
-      ctx.shadowBlur = 18 * dpr;
+      // Fast layered radial glow (avoids expensive Canvas2D shadowBlur Gaussian passes on mobile GPUs!)
+      ctx.fillStyle = fx.color;
+      ctx.globalAlpha = 0.26;
+      ctx.beginPath();
+      ctx.arc(bx, by, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
       ctx.fillStyle = "#F5F5F5";
       ctx.strokeStyle = fx.color;
       ctx.lineWidth = 2.2 * dpr;
@@ -281,7 +300,6 @@ export default function TacticalPitch2D({
       ctx.fill();
       ctx.stroke();
 
-      ctx.shadowBlur = 0;
       ctx.fillStyle = "#050507";
       ctx.beginPath();
       ctx.arc(bx, by, r * 0.36, 0, Math.PI * 2);
@@ -410,7 +428,7 @@ export default function TacticalPitch2D({
           className="absolute right-[2.8%] top-[20%] bottom-[20%] w-[15.3%] bg-ego-cyan/12 border-l-2 border-dashed border-ego-cyan/80 pointer-events-none flex items-end justify-center pb-1.5"
         >
           <span className="font-mono text-[8px] font-black tracking-[0.18em] text-ego-cyan uppercase bg-pitch/85 border border-ego-cyan/50 px-1.5 py-[1px] shadow-[0_0_10px_rgba(0,209,255,0.45)]">
-            PA ZONE
+            PA
           </span>
         </div>
       ) : (
@@ -426,8 +444,7 @@ export default function TacticalPitch2D({
             aria-hidden="true"
             className="inline-block w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-ego-cyan border border-white shrink-0"
           />
-          <span className="hidden sm:inline">YOUR XI (BLUE LOCK)</span>
-          <span className="sm:hidden">YOU</span> &rarr;
+          <span>YOU</span> &rarr;
         </span>
         <span
           className={`px-1.5 sm:px-2.5 py-0.5 font-bold border truncate max-w-[48%] sm:max-w-none ${
@@ -445,22 +462,22 @@ export default function TacticalPitch2D({
           }`}
         >
           {match.extraTimeFinalAttack
-            ? "🔥 EXTRA TIME FINAL ATTACK!!"
+            ? "🔥 FINAL ATTACK"
             : passMode
             ? passUltActive
-              ? "PASS ULT // SELECT TARGET"
-              : "PASS MODE // SELECT TARGET"
+              ? "PASS ULT"
+              : "PASS"
             : match.activeChain
-            ? `⚡ ${match.activeChain.steps.length}× ULT CHAIN (+${Math.round(
+            ? `⚡ ${match.activeChain.steps.length}× CHAIN (+${Math.round(
                 match.activeChain.chainBonusPct * 100
               )}%)`
             : isAttack
-            ? `ATTACK ${match.minute}'`
+            ? `ATK ${match.minute}'`
             : match.incomingThreat?.intent === "PASS"
-            ? `DEFENSE ${match.minute}' // RIVAL PASS`
+            ? `DEF ${match.minute}' · PASS`
             : match.incomingThreat?.intent === "DRIBBLE"
-            ? `DEFENSE ${match.minute}' // RIVAL DRIBBLE`
-            : `⚠️ DEFENSE ${match.minute}' // RIVAL SHOT`}
+            ? `DEF ${match.minute}' · DRB`
+            : `⚠️ DEF ${match.minute}' · SHOT`}
         </span>
         <span className="inline-flex items-center gap-1 sm:gap-1.5 text-manga-white font-bold bg-rose-700/90 px-1.5 sm:px-2.5 py-0.5 border border-rose-300 shadow-[0_0_12px_rgba(255,30,86,0.4)] shrink-0 max-w-[34%] sm:max-w-none">
           &larr; <span className="truncate">{match.stage.name}</span>
@@ -481,12 +498,21 @@ export default function TacticalPitch2D({
         const selectionOrder = selectedSlots.indexOf(actor.slotIndex);
         const isSelected = selectionOrder !== -1;
         const isBallCarrier = isAttack && match.ballCarrierSlot === actor.slotIndex;
-        const isPassTarget = passMode && isAttack && !isBallCarrier;
+        const isKickoffTarget =
+          isAttack && match.isKickoffPass && Boolean(passEval?.isKickoffTarget);
+        const isPassTarget =
+          (passMode && isAttack && !isBallCarrier) || isKickoffTarget;
         const isExhaustedDef = !isAttack && Boolean(opt?.isExhaustedDefender);
         const isNearBallDef = !isAttack && !isExhaustedDef && Boolean(opt?.isNearBall);
+        const isUnavailableDef = !isAttack && (isExhaustedDef || opt?.isAvailable === false);
+        const hasReadyAttackUlt =
+          isAttack &&
+          !isBallCarrier &&
+          getAvailableUltsForActor(match, actor, ["SHOOT", "PASS", "DRIBBLE"]).length > 0;
         const canToggle =
           !lockedInput &&
           !match.isFinished &&
+          !(isAttack && match.isKickoffPass && !isKickoffTarget) &&
           !(passMode && isBallCarrier) &&
           !isExhaustedDef &&
           opt?.isAvailable !== false;
@@ -494,7 +520,8 @@ export default function TacticalPitch2D({
           (isNearBallDef || highlightedSlots.has(actor.slotIndex)) &&
           canToggle &&
           !isSelected &&
-          !passMode;
+          !passMode &&
+          !match.isKickoffPass;
 
         const passPct = passEval
           ? passUltActive
@@ -518,12 +545,8 @@ export default function TacticalPitch2D({
             onClick={() => onSelectPlayer(actor.slotIndex)}
             title={
               isPassTarget
-                ? `${passUltActive ? "Pass Ult" : "Pass"} to ${actor.card.name} (${passPct}% · ${
-                    passEval?.nearbyDefenders.length ?? 0
-                  } defenders nearby)`
-                : `${actor.card.name} — ${opt?.ultName} (${
-                    isAttack ? "ATK" : "DEF"
-                  } ${opt?.projectedPower})`
+                ? `${passUltActive ? "Pass Ult" : "Pass"} to ${actor.card.name} (${passPct}%)`
+                : `${actor.card.name} (${isAttack ? "ATK" : "DEF"} ${opt?.projectedPower})`
             }
             style={{
               left: `${x}%`,
@@ -532,10 +555,12 @@ export default function TacticalPitch2D({
               transitionDuration: `${homeMoveMs}ms`,
             }}
             className={`absolute flex flex-col items-center transition-all ${
-              isSelected || isBallCarrier ? "z-30 scale-115" : "z-20"
+              isSelected || isBallCarrier || isKickoffTarget ? "z-30 scale-115" : "z-20"
             } ${
               canToggle
                 ? "cursor-pointer hover:scale-120 hover:z-30"
+                : isUnavailableDef || (isAttack && match.isKickoffPass && !isBallCarrier)
+                ? "opacity-35 cursor-not-allowed"
                 : "opacity-55 cursor-not-allowed"
             }`}
           >
@@ -548,21 +573,21 @@ export default function TacticalPitch2D({
               </span>
             )}
 
-            {/* Nearby Home Defender Press Indicator on Defense */}
+            {/* Nearby Home Defender Press Indicator on Defense (kept visible on mobile for direct pitch picking!) */}
             {!passMode && !isAttack && !isSelected && isNearBallDef && (
               <span
-                className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
+                className="pitch-badge-top pitch-near-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-emerald-400 text-pitch border border-pitch shadow-[0_0_10px_rgba(52,211,153,0.9)] whitespace-nowrap"
               >
                 {opt?.proximityMult && opt.proximityMult >= 1.18
-                  ? "⚡ PRESS +20%"
-                  : "⚡ SUPPORT +10%"}
+                  ? "+20%"
+                  : "+10%"}
               </span>
             )}
 
-            {/* Exhausted Non-Ult Defender Lock Badge (cannot defend again until block/goal!) */}
+            {/* Exhausted Non-Ult Defender Lock Badge */}
             {!passMode && !isAttack && isExhaustedDef && (
               <span
-                className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
+                className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-slate-700 text-slate-200 border border-slate-500 whitespace-nowrap"
               >
                 BEAT
               </span>
@@ -573,11 +598,11 @@ export default function TacticalPitch2D({
               <span
                 className="pitch-badge-top pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-manga-white text-pitch border border-ego-cyan shadow-[0_0_10px_rgba(0,209,255,0.9)] whitespace-nowrap"
               >
-                ● BALL
+                ⚽
               </span>
             )}
 
-            {/* Pass Target Live Success % badge in Pass Mode */}
+            {/* Pass Target Live Success % badge in Pass Mode / Kickoff */}
             {isPassTarget && (
               <span
                 className="pitch-badge-top absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7.5px] font-black uppercase text-pitch border border-pitch whitespace-nowrap shadow"
@@ -592,7 +617,7 @@ export default function TacticalPitch2D({
             {(isTopPick || isSelected || isPassTarget || isBallCarrier) && (
               <span
                 aria-hidden="true"
-                className="absolute -inset-1.5 rounded-full animate-ping opacity-35 pointer-events-none"
+                className="pitch-ping-ring absolute -inset-1.5 rounded-full animate-ping opacity-35 pointer-events-none"
                 style={{
                   backgroundColor: isPassTarget
                     ? passColor
@@ -602,67 +627,112 @@ export default function TacticalPitch2D({
                     ? "#00FFA3"
                     : flowArmed
                     ? "#F5C451"
+                    : !isAttack && opt?.ultReady
+                    ? "#34D399"
                     : "#00D1FF",
                 }}
               />
             )}
 
-            {/* HOME TOKEN: Glowing CYAN-BLUE Circle (distinct silhouette & color from red Rival shields!) */}
-            <div
-              className={`pitch-token-home relative w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 rounded-full border-[1.5px] sm:border-2 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
-                isPassTarget
-                  ? "shadow-[0_0_14px_rgba(52,211,153,0.8)]"
-                  : isSelected
-                  ? "shadow-[0_0_15px_rgba(255,216,77,0.8)]"
-                  : isBallCarrier
-                  ? "shadow-[0_0_16px_rgba(0,255,163,0.8)]"
-                  : "shadow-[0_0_10px_rgba(0,209,255,0.6)]"
-              }`}
-              style={{
-                borderColor: isPassTarget
-                  ? passColor
-                  : isSelected
-                  ? "#FFD84D"
-                  : isBallCarrier
-                  ? "#00FFA3"
-                  : flowArmed && opt?.ultReady
-                  ? "#F5C451"
-                  : "#00D1FF",
-              }}
-            >
-              {actor.card.cutoutImage || actor.card.thumbImage ? (
-                <img
-                  src={actor.card.cutoutImage || actor.card.thumbImage}
-                  alt={actor.card.shortName}
-                  className={`w-full h-full object-cover object-top ${
-                    opt?.ultReady || isPassTarget || isBallCarrier ? "" : "opacity-85"
-                  }`}
-                />
-              ) : (
-                <span className="font-impact text-xs font-black text-ego-cyan">
-                  {actor.slotLabel}
-                </span>
-              )}
+            {/* HOME TOKEN: Glowing CYAN-BLUE Circle + Ult-Ready Indicator */}
+            <div className="relative">
+              <div
+                className={`pitch-token-home relative w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 rounded-full border-[1.5px] sm:border-2 bg-pitch overflow-hidden flex items-center justify-center transition-shadow ${
+                  isPassTarget
+                    ? "shadow-[0_0_14px_rgba(52,211,153,0.8)]"
+                    : isSelected
+                    ? "shadow-[0_0_15px_rgba(255,216,77,0.8)]"
+                    : isBallCarrier
+                    ? "shadow-[0_0_16px_rgba(0,255,163,0.8)]"
+                    : !isAttack && opt?.ultReady
+                    ? "shadow-[0_0_12px_rgba(52,211,153,0.75)]"
+                    : "shadow-[0_0_10px_rgba(0,209,255,0.6)]"
+                }`}
+                style={{
+                  borderColor: isPassTarget
+                    ? passColor
+                    : isSelected
+                    ? "#FFD84D"
+                    : isBallCarrier
+                    ? "#00FFA3"
+                    : flowArmed && opt?.ultReady
+                    ? "#F5C451"
+                    : !isAttack && opt?.ultReady
+                    ? "#34D399"
+                    : "#00D1FF",
+                }}
+              >
+                {actor.card.cutoutImage || actor.card.thumbImage ? (
+                  <img
+                    src={actor.card.cutoutImage || actor.card.thumbImage}
+                    alt={actor.card.shortName}
+                    className={`w-full h-full object-cover object-top ${
+                      opt?.ultReady || isPassTarget || isBallCarrier ? "" : "opacity-85"
+                    }`}
+                  />
+                ) : (
+                  <span className="font-impact text-xs font-black text-ego-cyan">
+                    {actor.slotLabel}
+                  </span>
+                )}
 
-              {opt?.ultStatus === "USED_HALF" && !isPassTarget && (
-                <div className="absolute inset-0 bg-pitch/55 flex items-center justify-center font-mono text-[7px] font-bold text-amber-300">
-                  USED
-                </div>
+                {opt?.ultStatus === "USED_HALF" && !isPassTarget && (
+                  <div className="absolute inset-0 bg-pitch/55 flex items-center justify-center font-mono text-[7px] font-bold text-amber-300">
+                    USED
+                  </div>
+                )}
+              </div>
+
+              {/* Tiny crisp ULT-ready indicator dot on token corner (Attack & Defense) */}
+              {((!isAttack && opt?.ultReady && !isUnavailableDef) ||
+                (isAttack && hasReadyAttackUlt && !match.isKickoffPass)) && (
+                <span
+                  aria-hidden="true"
+                  className={`pitch-ult-dot absolute -top-0.5 -right-0.5 z-30 w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full flex items-center justify-center text-[7px] font-black leading-none border border-pitch shadow ${
+                    !isAttack
+                      ? "bg-emerald-400 text-pitch shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                      : "bg-amber-300 text-pitch shadow-[0_0_8px_rgba(245,196,81,0.9)]"
+                  }`}
+                >
+                  ⚡
+                </span>
               )}
             </div>
 
             {/* Solid CYAN-BLUE Home Nameplate */}
-            <div className="pitch-nameplate mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-sm bg-sky-600/95 border border-cyan-300 font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)]">
+            <div
+              className={`pitch-nameplate mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-sm font-mono text-[6.5px] sm:text-[8px] leading-tight whitespace-nowrap flex items-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,209,255,0.45)] ${
+                isSelected
+                  ? "bg-amber-400 border border-amber-200 text-pitch"
+                  : !isAttack && opt?.ultReady && !isUnavailableDef
+                  ? "bg-emerald-700/95 border border-emerald-300 text-manga-white"
+                  : "bg-sky-600/95 border border-cyan-300 text-manga-white"
+              }`}
+            >
               <span
                 aria-hidden="true"
                 className="pitch-nameplate-extra hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-cyan-200 shrink-0"
               />
-              <span className="font-black text-manga-white drop-shadow-sm">
+              <span className="font-black drop-shadow-sm">
                 {actor.card.shortName}
               </span>
-              <span className="pitch-nameplate-extra hidden sm:inline px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
-                {opt?.projectedPower}
-              </span>
+              {!isAttack && !isUnavailableDef && opt?.projectedPower !== undefined ? (
+                <span
+                  className={`pitch-def-power px-1 rounded-[2px] font-bold ${
+                    isSelected
+                      ? "bg-pitch/85 text-amber-300"
+                      : opt.ultReady
+                      ? "bg-pitch/85 text-emerald-300"
+                      : "bg-pitch/80 text-slate-200"
+                  }`}
+                >
+                  {opt.projectedPower}
+                </span>
+              ) : (
+                <span className="pitch-nameplate-extra hidden sm:inline px-1 rounded-[2px] bg-pitch/80 font-bold text-cyan-200">
+                  {opt?.projectedPower}
+                </span>
+              )}
             </div>
           </button>
         );
@@ -702,12 +772,12 @@ export default function TacticalPitch2D({
             {isIncomingThreat && (
               <>
                 <span className="pitch-status-badge absolute -top-4 left-1/2 -translate-x-1/2 z-40 px-1.5 py-[1px] font-mono text-[7px] font-black uppercase bg-rose-500 text-manga-white border border-pitch shadow whitespace-nowrap">
-                  ● {match.incomingThreat?.intent === "SHOOT" ? "SHOOTING" : "BALL"}
+                  {match.incomingThreat?.intent === "SHOOT" ? "🎯" : "⚽"}
                 </span>
                 <span
                   aria-hidden="true"
                   style={{ clipPath: rivalOctagonClip }}
-                  className="absolute -inset-2 bg-rose-500/45 animate-ping pointer-events-none"
+                  className="pitch-ping-ring absolute -inset-2 bg-rose-500/45 animate-ping pointer-events-none"
                 />
               </>
             )}
@@ -719,14 +789,13 @@ export default function TacticalPitch2D({
 
             {/* RIVAL TOKEN: Crimson-Red Octagonal Shield (distinct angular shape vs Home circles!) */}
             <div
-              className="pitch-token-away relative w-7 h-7 sm:w-9 sm:h-9 md:w-11 md:h-11 flex items-center justify-center"
-              style={{
-                filter: isIncomingThreat
-                  ? "drop-shadow(0 0 8px rgba(255,30,86,0.8))"
+              className={`pitch-token-away relative w-7 h-7 sm:w-9 sm:h-9 md:w-11 md:h-11 flex items-center justify-center ${
+                isIncomingThreat
+                  ? "pitch-away-threat"
                   : isRivalPassTarget
-                  ? "drop-shadow(0 0 7px rgba(245,196,81,0.75))"
-                  : "drop-shadow(0 0 5px rgba(255,30,86,0.55))",
-              }}
+                  ? "pitch-away-target"
+                  : "pitch-away-glow"
+              }`}
             >
               <div
                 style={{ clipPath: rivalOctagonClip }}
@@ -773,7 +842,7 @@ export default function TacticalPitch2D({
               />
               <span>{actor.card.shortName}</span>
               {isIncomingThreat && (
-                <span className="pitch-nameplate-extra px-1 rounded-[2px] bg-pitch/80 text-rose-200 font-bold">
+                <span className="pitch-threat-power px-1 rounded-[2px] bg-pitch/85 text-rose-200 font-bold">
                   {match.incomingThreat?.threatAttackPower}
                 </span>
               )}

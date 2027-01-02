@@ -11,6 +11,7 @@ import {
 } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 import FifaCard from "./FifaCard";
+import { IconClose, IconLock } from "./GameIcons";
 
 interface CardPreviewModalProps {
   card: CharacterCard;
@@ -76,9 +77,10 @@ export default function CardPreviewModal({
         <button
           type="button"
           onClick={onClose}
-          className="cpm-close-btn absolute top-4 right-4 z-20 px-3 py-1 border border-manga-white/25 font-mono text-xs hover:border-ego-cyan hover:text-ego-cyan"
+          aria-label="Close"
+          className="cpm-close-btn absolute top-4 right-4 z-20 p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
         >
-          CLOSE [X]
+          <IconClose className="w-4 h-4" />
         </button>
 
         <div className="cpm-grid grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -168,8 +170,8 @@ export default function CardPreviewModal({
                   </span>
                 )}
                 {isLocked && (
-                  <span className="px-2 py-0.5 border border-amber-400/50 bg-amber-400/10 text-amber-200">
-                    LOCKED PREVIEW
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 border border-amber-400/50 bg-amber-400/10 text-amber-200">
+                    <IconLock className="w-3 h-3" /> LOCKED
                   </span>
                 )}
               </div>
@@ -282,28 +284,17 @@ export default function CardPreviewModal({
               })}
             </div>
 
-            {/* Footer: Limit Break Progress (power grows solely by pulling duplicates in Scout!) */}
+            {/* Footer: Limit Break Progress */}
             {owned ? (
               <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">
-                <div className="font-mono text-xs space-y-0.5">
-                  <div>
-                    <span className="text-manga-white/60">LIMIT BREAK: </span>
-                    <span className="text-amber-300 font-bold tracking-wider">
-                      {"★".repeat(owned.stars)}
-                      {"☆".repeat(5 - owned.stars)}
-                    </span>
-                    <span className="text-manga-white/55 ml-2">
-                      (★{owned.stars} / ★5 · {owned.copies}{" "}
-                      {owned.copies === 1 ? "COPY" : "COPIES"})
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-manga-white/55">
-                    {readOnly
-                      ? `Inspecting player card — Limit Break ★${owned.stars} / ★5`
-                      : owned.stars >= 5
-                      ? "MAX LIMIT BREAK ★5 REACHED!"
-                      : "Pull duplicate copies in SCOUT to increase Limit Break stars & stats."}
-                  </div>
+                <div className="font-mono text-xs flex items-center gap-2">
+                  <span className="text-amber-300 font-bold tracking-wider">
+                    {"★".repeat(owned.stars)}
+                    {"☆".repeat(5 - owned.stars)}
+                  </span>
+                  <span className="text-manga-white/55 text-[11px]">
+                    ({owned.copies}×)
+                  </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -360,10 +351,9 @@ export default function CardPreviewModal({
               </div>
             ) : (
               <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-xs text-manga-white/70">
-                  {devMode
-                    ? "Dev Mode ON — unlock this card instantly!"
-                    : "Locked in your Egoist Vault — unlock via Blue Lock Man Scout!"}
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs text-manga-white/65 uppercase">
+                  <IconLock className="w-3.5 h-3.5 text-amber-300" />
+                  <span>LOCKED</span>
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   {devMode && (

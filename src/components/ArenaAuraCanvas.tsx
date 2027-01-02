@@ -9,6 +9,8 @@ import { AURA_FRAGMENT_SHADER, AURA_VERTEX_SHADER } from "@/shaders/auraParticle
 interface ArenaAuraCanvasProps {
   preset: AuraShaderPreset;
   opacity?: number;
+  /** Pause/unmount WebGL rendering (e.g. during live 11v11 matches where the pitch covers the screen) */
+  paused?: boolean;
 }
 
 function buildParticleBuffers(count: number) {
@@ -61,7 +63,7 @@ function EgoField({
   tabHiddenRef: React.MutableRefObject<boolean>;
 }) {
   const { gl } = useThree();
-  const count = reducedMotion ? 2600 : 5400;
+  const count = reducedMotion ? 1400 : 2800;
   const buffers = useMemo(() => buildParticleBuffers(count), [count]);
 
   const geometry = useMemo(() => {
@@ -188,32 +190,49 @@ class WebGLErrorBoundary extends React.Component<
 export default function ArenaAuraCanvas({
   preset,
   opacity = 0.42,
+  paused = false,
 }: ArenaAuraCanvasProps) {
-  const [webglOk, setWebglOk] = useState(true);
+  // Default to lightweight CSS aura until mounted so mobile/touch devices never spin up a WebGL context
+  const [enableWebgl, setEnableWebgl] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
   const tabHiddenRef = useRef(false);
 
   useEffect(() => {
-    try {
-      const c = document.createElement("canvas");
-      const gl = c.getContext("webgl2") || c.getContext("webgl");
-      if (!gl) setWebglOk(false);
-    } catch {
-      setWebglOk(false);
-    }
+    const mobileMq = window.matchMedia(
+      "(hover: none) and (pointer: coarse), (orientation: landscape) and (max-height: 540px)"
+    );
+    const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const onMotionChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener?.("change", onMotionChange);
+    const checkWebglAvailable = () => {
+      try {
+        const c = document.createElement("canvas");
+        return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+      } catch {
+        return false;
+      }
+    };
+
+    const webglSupported = checkWebglAvailable();
+    const syncMode = () => {
+      setReducedMotion(motionMq.matches);
+      // Skip heavy 3D WebGL particle shader on mobile/touch viewports to prevent device overheating
+      setEnableWebgl(webglSupported && !mobileMq.matches);
+    };
+
+    syncMode();
+    mobileMq.addEventListener?.("change", syncMode);
+    motionMq.addEventListener?.("change", syncMode);
 
     const onVisibility = () => {
       tabHiddenRef.current = document.hidden;
+      setTabHidden(document.hidden);
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
-      mq.removeEventListener?.("change", onMotionChange);
+      mobileMq.removeEventListener?.("change", syncMode);
+      motionMq.removeEventListener?.("change", syncMode);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
@@ -221,14 +240,14 @@ export default function ArenaAuraCanvas({
   const fallback = (
     <div
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0"
+      className="fixed inset-0 pointer-events-none z-0 transition-[background] duration-500"
       style={{
-        background: `radial-gradient(ellipse 46% 62% at 50% 48%, ${preset.primaryColor}28, transparent 70%)`,
+        background: `radial-gradient(ellipse 52% 68% at 50% 48%, ${preset.primaryColor}26, ${preset.secondaryColor}12 48%, transparent 74%)`,
       }}
     />
   );
 
-  if (!webglOk) return fallback;
+  if (!enableWebgl || paused) return fallback;
 
   return (
     <div
@@ -237,12 +256,13 @@ export default function ArenaAuraCanvas({
     >
       <WebGLErrorBoundary fallback={fallback}>
         <Canvas
-          dpr={[1, 1.5]}
+          frameloop={tabHidden ? "never" : "always"}
+          dpr={[1, 1.25]}
           camera={{ position: [0, 0, 7.2], fov: 46, near: 0.1, far: 40 }}
           gl={{
             alpha: true,
             antialias: false,
-            powerPreference: "high-performance",
+            powerPreference: "default",
           }}
           style={{ width: "100%", height: "100%", pointerEvents: "none" }}
         >

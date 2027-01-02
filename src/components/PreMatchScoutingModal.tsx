@@ -18,6 +18,7 @@ import {
 import { useGameStore } from "@/store/gameStore";
 import CardPreviewModal from "./CardPreviewModal";
 import FootballPitchSurface from "./FootballPitchSurface";
+import { IconClose, IconSquad } from "./GameIcons";
 
 interface PreMatchScoutingModalProps {
   stage: RivalStage;
@@ -196,9 +197,6 @@ export default function PreMatchScoutingModal({
               >
                 {stage.difficulty}
               </span>
-              <span className="landscape-hide-short px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
-                PRE-MATCH SCOUTING
-              </span>
               <span
                 className={`px-2 py-0.5 font-bold ${
                   ovrDiff >= 4
@@ -209,10 +207,10 @@ export default function PreMatchScoutingModal({
                 }`}
               >
                 {ovrDiff >= 4
-                  ? `ADVANTAGE +${ovrDiff} OVR`
+                  ? `+${ovrDiff} OVR`
                   : ovrDiff >= -4
-                  ? "EVEN MATCH"
-                  : `UNDERDOG ${ovrDiff} OVR`}
+                  ? "EVEN"
+                  : `${ovrDiff} OVR`}
               </span>
             </div>
             <h2 className="font-impact text-xl sm:text-2xl lg:text-4xl font-black uppercase tracking-wide mt-0.5 lg:mt-1 truncate">
@@ -225,9 +223,10 @@ export default function PreMatchScoutingModal({
           <button
             type="button"
             onClick={onCancel}
-            className="shrink-0 min-h-[38px] lg:min-h-0 px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] uppercase hover:border-ego-cyan hover:text-ego-cyan"
+            aria-label="Close"
+            className="shrink-0 min-h-[38px] min-w-[38px] lg:min-h-0 lg:min-w-0 p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan flex items-center justify-center"
           >
-            CLOSE [X]
+            <IconClose className="w-4 h-4" />
           </button>
         </div>
 
@@ -342,7 +341,7 @@ export default function PreMatchScoutingModal({
             {/* 6 Core Stat Comparison Table (PAC / SHO / PAS / DRI / DEF / PHY) */}
             <div className="border border-manga-white/15 bg-pitch/80 p-3.5 space-y-2 font-mono text-xs">
               <div className="text-[10px] tracking-[0.2em] text-amber-300 uppercase font-bold">
-                AVERAGE TEAM ATTRIBUTES
+                STATS
               </div>
               {STAT_KEYS.map(({ key, label }) => {
                 const hv = homeAvg[key];
@@ -473,7 +472,7 @@ export default function PreMatchScoutingModal({
             {/* Opponent Starting XI Roster Breakdown */}
             <div className="border border-manga-white/15 bg-pitch/80 p-3.5 space-y-2.5">
               <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-amber-300 font-bold">
-                RIVAL LINEUP &amp; THREAT RATINGS
+                RIVAL XI
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1 font-mono text-xs">
                 {rivalRoster.map(({ slot, card, computed }) => (
@@ -543,9 +542,10 @@ export default function PreMatchScoutingModal({
                   onCancel();
                   onEditSquad();
                 }}
-                className="min-h-[40px] lg:min-h-0 px-3 py-1.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
+                className="min-h-[40px] lg:min-h-0 px-3 py-1.5 border border-manga-white/25 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan inline-flex items-center gap-1.5"
               >
-                EDIT SQUAD XI
+                <IconSquad className="w-3.5 h-3.5" />
+                <span>SQUAD</span>
               </button>
             )}
           </div>

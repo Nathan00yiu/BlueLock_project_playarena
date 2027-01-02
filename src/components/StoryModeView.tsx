@@ -11,6 +11,7 @@ import { computeTeamSummary } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 import MatchArena from "./MatchArena";
 import FifaCard from "./FifaCard";
+import { IconCheck, IconClose, IconLock } from "./GameIcons";
 
 interface StoryModeViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -128,15 +129,10 @@ export default function StoryModeView({
   return (
     <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Saga Header */}
-      <div className="mob-hero bl-hero border p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
-        <div className="max-w-2xl">
-          <div className="font-mono text-[10px] tracking-[0.26em] text-amber-300 uppercase">
-            BLUE LOCK CHRONICLES // CHAPTER 1 TO LATEST (11 vs 11)
-          </div>
-          <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight mt-1">
-            STORY MODE
-          </h1>
-        </div>
+      <div className="mob-hero bl-hero border p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-tight leading-none">
+          STORY MODE
+        </h1>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="mob-card-pad px-4 py-3 border border-amber-400/45 bg-amber-400/10 font-mono text-xs min-w-[165px]">
@@ -291,12 +287,12 @@ export default function StoryModeView({
                           </span>
 
                           {cleared ? (
-                            <span className="px-2 py-0.5 bg-emerald-400 text-pitch">
-                              CLEARED ✓
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-400 text-pitch">
+                              <IconCheck className="w-3 h-3" />
                             </span>
                           ) : !unlocked ? (
-                            <span className="px-2 py-0.5 bg-pitch/90 border border-manga-white/25 text-manga-white/70">
-                              🔒 LOCKED
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-pitch/90 border border-manga-white/25 text-manga-white/70">
+                              <IconLock className="w-3 h-3" />
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 bg-pitch/85 border border-amber-300/60 text-amber-300">
@@ -312,24 +308,19 @@ export default function StoryModeView({
 
                       {/* Chapter Content */}
                       <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
-                        <div>
-                          <h3 className="font-impact text-xl md:text-2xl font-black uppercase leading-tight">
-                            {ch.title}
-                          </h3>
-                          <p className="font-mono text-[10px] text-manga-white/60 leading-relaxed mt-1 line-clamp-2">
-                            {ch.synopsis}
-                          </p>
-                        </div>
+                        <h3 className="font-impact text-xl md:text-2xl font-black uppercase leading-tight">
+                          {ch.title}
+                        </h3>
 
                         <div className="pt-2 border-t border-manga-white/10 flex items-center justify-between font-mono text-[10px]">
                           <span className={ready ? "text-emerald-300" : "text-amber-300"}>
-                            REC OVR {ch.stage.recommendedOvr}
+                            OVR {ch.stage.recommendedOvr}
                           </span>
                           <span className="text-ego-cyan font-bold">
                             ◆ {cleared ? ch.stage.repeatGems : ch.stage.firstClearGems}
                           </span>
                           <span className="text-manga-white/80 group-hover:text-ego-cyan font-bold uppercase">
-                            {unlocked ? "BRIEFING →" : "CLEAR PREV"}
+                            {unlocked ? "PLAY →" : "LOCKED"}
                           </span>
                         </div>
                       </div>
@@ -365,9 +356,10 @@ export default function StoryModeView({
               <button
                 type="button"
                 onClick={() => setSelectedChapter(null)}
-                className="absolute top-3 right-3 px-3 py-1 bg-pitch/85 border border-manga-white/30 font-mono text-[10px] hover:border-ego-cyan hover:text-ego-cyan"
+                aria-label="Close"
+                className="absolute top-3 right-3 p-2 bg-pitch/85 border border-manga-white/30 text-manga-white/80 hover:border-ego-cyan hover:text-ego-cyan"
               >
-                CLOSE [X]
+                <IconClose className="w-4 h-4" />
               </button>
 
               <div className="absolute bottom-4 left-5 right-5 space-y-1">

@@ -149,25 +149,6 @@ export function GoalCelebrationOverlay({
         }}
         onClick={onDismiss}
       >
-        {/* Top Scorer Bar */}
-        <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-          <span
-            className="px-2.5 py-0.5 font-black shrink-0"
-            style={{
-              backgroundColor: accent,
-              color: isHomeGoal ? "#050507" : "#F5F5F5",
-            }}
-          >
-            {isHomeGoal ? "BLUE LOCK XI" : rivalTeamName} // {goalTimeLabel}
-          </span>
-          <span className="text-manga-white/85 font-bold truncate">
-            {scorerFull} — {winningUltName}
-          </span>
-          <span className="landscape-hide-short px-2.5 py-0.5 border border-amber-300/60 text-amber-300 font-bold animate-pulse shrink-0">
-            CLICK TO CONTINUE &rarr;
-          </span>
-        </div>
-
         {/* Full Uncropped Winning Character Manga Ult + BIG CENTERED ANIMATED SCOREBOARD + GOAL!! SLAM */}
         <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden p-2 sm:p-3">
           {winningPanel ? (
@@ -186,7 +167,7 @@ export function GoalCelebrationOverlay({
           <div className="ovl-goal-stage pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4 gap-3">
             {/* Animated GOAL!! Words */}
             <div
-              className="ovl-goal-word-box animate-goal-word-slam px-6 py-1.5 bg-pitch/85 border-y-2 backdrop-blur-[2px]"
+              className="ovl-goal-word-box animate-goal-word-slam px-7 py-2 bg-[#050810]/92 border-y-2 backdrop-blur-sm"
               style={{
                 borderColor: accent,
                 boxShadow: `0 0 44px ${accent}77`,
@@ -201,15 +182,15 @@ export function GoalCelebrationOverlay({
               >
                 {isSuperGoal ? "SUPER GOAL!!" : "GOAL!!"}
               </div>
-              <div className="font-mono text-xs sm:text-sm font-bold uppercase tracking-[0.24em] text-manga-white mt-0.5 drop-shadow">
-                ⚽ {scorerShort} · {goalTimeLabel} // {winningUltName}
+              <div className="font-mono text-xs sm:text-sm font-bold uppercase tracking-[0.22em] text-manga-white mt-1 drop-shadow">
+                ⚽ {scorerShort} · {goalTimeLabel}
               </div>
             </div>
 
             {/* BIG SCORE IN THE MIDDLE WITH ANIMATED FLIP */}
             {hasScoreData && (
               <div
-                className="ovl-goal-scorebox px-6 sm:px-10 py-3.5 sm:py-4 bg-pitch/92 border-2 backdrop-blur-md flex items-center justify-center gap-5 sm:gap-9 shadow-[0_0_70px_rgba(0,0,0,0.95)]"
+                className="ovl-goal-scorebox px-7 sm:px-10 py-3.5 sm:py-4 bg-[#050810]/95 border-2 backdrop-blur-md flex items-center justify-center gap-6 sm:gap-10 shadow-[0_0_70px_rgba(0,0,0,0.95)]"
                 style={{
                   borderColor: scoreFlipped ? accent : "rgba(245,245,245,0.35)",
                   boxShadow: scoreFlipped
@@ -218,14 +199,14 @@ export function GoalCelebrationOverlay({
                 }}
               >
                 {/* HOME SIDE */}
-                <div className="flex flex-col items-center min-w-[78px] sm:min-w-[130px]">
+                <div className="flex flex-col items-center min-w-[72px] sm:min-w-[110px]">
                   <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-ego-cyan">
-                    BLUE LOCK XI
+                    YOU
                   </span>
-                  <div className="relative mt-0.5 flex items-center justify-center">
+                  <div className="relative mt-1 flex items-center justify-center">
                     {scoreFlipped && isHomeGoal && (
                       <span
-                        className="ovl-goal-plusone animate-score-plus-one absolute -top-4 -right-6 font-impact text-2xl sm:text-3xl font-black"
+                        className="ovl-goal-plusone animate-score-plus-one absolute -top-2 -right-7 font-impact text-xl sm:text-2xl font-black"
                         style={{
                           color: accent,
                           textShadow: `0 0 18px ${accent}`,
@@ -253,23 +234,18 @@ export function GoalCelebrationOverlay({
                 </div>
 
                 {/* SEPARATOR */}
-                <div className="flex flex-col items-center">
-                  <span className="ovl-goal-sep font-impact text-5xl sm:text-7xl font-black text-manga-white/45 leading-none">
-                    -
-                  </span>
-                  <span className="font-mono text-[10px] font-bold text-amber-300 mt-0.5">
-                    {goalTimeLabel}
-                  </span>
-                </div>
+                <span className="ovl-goal-sep font-impact text-5xl sm:text-7xl font-black text-manga-white/45 leading-none">
+                  -
+                </span>
 
                 {/* AWAY SIDE */}
-                <div className="flex flex-col items-center min-w-[78px] sm:min-w-[130px]">
-                  <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-rose-400 max-w-[150px] truncate">
+                <div className="flex flex-col items-center min-w-[72px] sm:min-w-[110px]">
+                  <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.2em] uppercase text-rose-400 max-w-[120px] truncate">
                     {rivalTeamName}
                   </span>
-                  <div className="relative mt-0.5 flex items-center justify-center">
+                  <div className="relative mt-1 flex items-center justify-center">
                     {scoreFlipped && !isHomeGoal && (
-                      <span className="ovl-goal-plusone animate-score-plus-one absolute -top-4 -right-6 font-impact text-2xl sm:text-3xl font-black text-rose-400">
+                      <span className="ovl-goal-plusone animate-score-plus-one absolute -top-2 -right-7 font-impact text-xl sm:text-2xl font-black text-rose-400">
                         +1
                       </span>
                     )}
@@ -296,11 +272,12 @@ export function GoalCelebrationOverlay({
           </div>
         </div>
 
-        {/* Compact Footer — Waits for User Click to Continue */}
-        <div className="ovl-footer shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="font-mono text-xs text-manga-white/75 truncate max-w-[70%]">
-            {chainNames.length > 1 ? `CHAIN: ${chainNames.join(" → ")} · ` : ""}
-            {resolution.subline}
+        {/* Compact Footer — Ult Name + Continue Button */}
+        <div className="ovl-footer shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-2.5 flex items-center justify-between gap-3">
+          <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white/80 truncate">
+            {chainNames.length > 1
+              ? `${chainNames.join(" → ")} · ${winningUltName}`
+              : winningUltName}
           </div>
           <button
             type="button"
@@ -310,7 +287,7 @@ export function GoalCelebrationOverlay({
             }}
             className="manga-cut-badge shrink-0 px-6 py-2 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
           >
-            CLICK TO CONTINUE &rarr;
+            CONTINUE &rarr;
           </button>
         </div>
       </div>
@@ -444,14 +421,12 @@ export default function UltVsClashOverlay({
           {/* Top Header */}
           <div className="ovl-header shrink-0 border-b border-manga-white/15 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
             <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black shrink-0">
-              ⚡ ULT vs ULT CLASH ACTIVATED!!
+              ⚡ ULT CLASH
             </span>
             <span className="text-manga-white/75 truncate">
-              {homeMeta.label} VS {awayMeta.label} · {timeLabel}
+              {homeMeta.shortLabel} VS {awayMeta.shortLabel} · {timeLabel}
             </span>
-            <span className="landscape-hide-short px-2 py-0.5 border border-manga-white/25 text-manga-white/80 shrink-0">
-              STEP 1 / 2 · CLICK TO REVEAL &raquo;
-            </span>
+            <span className="text-manga-white/55 shrink-0">SKIP &raquo;</span>
           </div>
 
           {/* Split Activation Callout with Large Player Portrait Images */}
@@ -495,30 +470,20 @@ export default function UltVsClashOverlay({
                   </span>
                 </div>
 
-                <div>
-                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
-                    PLAYER
-                  </div>
-                  <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-ego-cyan leading-none mt-0.5">
-                    {clash.homeSide.actor.card.name}
-                  </div>
-                  {clash.homeSide.chainNames.length > 1 && (
-                    <div className="font-mono text-[10px] text-amber-300 mt-1 uppercase">
-                      CHAIN: {clash.homeSide.chainNames.join(" → ")}
-                    </div>
-                  )}
+                <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-ego-cyan leading-none">
+                  {clash.homeSide.actor.card.name}
                 </div>
+                {clash.homeSide.chainNames.length > 1 && (
+                  <div className="font-mono text-[10px] text-amber-300 uppercase">
+                    {clash.homeSide.chainNames.join(" → ")}
+                  </div>
+                )}
 
-                <div>
-                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
-                    ULTIMATE TECHNIQUE
-                  </div>
-                  <div
-                    className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95] mt-0.5"
-                    style={{ textShadow: `0 0 26px ${homeMeta.color}99` }}
-                  >
-                    {clash.homeSide.ultName}
-                  </div>
+                <div
+                  className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95]"
+                  style={{ textShadow: `0 0 26px ${homeMeta.color}99` }}
+                >
+                  {clash.homeSide.ultName}
                 </div>
               </div>
             </div>
@@ -545,25 +510,15 @@ export default function UltVsClashOverlay({
                   </span>
                 </div>
 
-                <div>
-                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
-                    PLAYER
-                  </div>
-                  <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-rose-400 leading-none mt-0.5">
-                    {clash.awaySide.actor.card.name}
-                  </div>
+                <div className="font-impact text-2xl sm:text-3xl font-black uppercase text-rose-400 leading-none">
+                  {clash.awaySide.actor.card.name}
                 </div>
 
-                <div>
-                  <div className="font-mono text-[10px] text-manga-white/55 uppercase tracking-[0.22em]">
-                    ULTIMATE TECHNIQUE
-                  </div>
-                  <div
-                    className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95] mt-0.5"
-                    style={{ textShadow: `0 0 26px ${awayMeta.color}99` }}
-                  >
-                    {clash.awaySide.ultName}
-                  </div>
+                <div
+                  className="font-impact text-3xl sm:text-4xl font-black uppercase text-manga-white leading-[0.95]"
+                  style={{ textShadow: `0 0 26px ${awayMeta.color}99` }}
+                >
+                  {clash.awaySide.ultName}
                 </div>
               </div>
 
@@ -589,10 +544,9 @@ export default function UltVsClashOverlay({
             </div>
           </div>
 
-          <div className="border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
-            <span>REVEALING CLASH PANELS &amp; RESULT...</span>
+          <div className="border-t border-manga-white/15 bg-black/70 px-5 py-2 flex items-center justify-end font-mono text-[10px] uppercase tracking-[0.18em]">
             <span className="text-amber-300 font-bold">
-              CLICK / SPACE TO REVEAL &rarr;
+              SKIP &rarr;
             </span>
           </div>
         </div>
@@ -633,24 +587,11 @@ export default function UltVsClashOverlay({
         }}
       >
         {/* Top Clash Header */}
-        <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black shrink-0">
-              ULT vs ULT CLASH
-            </span>
-            <span className="text-manga-white/75 truncate">
-              {homeMeta.label} VS {awayMeta.label} · {timeLabel}
-            </span>
-          </div>
-          <span
-            className="px-2.5 py-0.5 font-black shrink-0"
-            style={{
-              backgroundColor: homeVerdict.accentColor,
-              color: homeWon ? "#050507" : "#F5F5F5",
-            }}
-          >
-            YOUR ULT: {homeVerdict.shortStatus}
+        <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-4 py-2 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
+          <span className="px-2.5 py-0.5 bg-amber-400 text-pitch font-black shrink-0">
+            ⚡ ULT CLASH
           </span>
+          <span className="text-manga-white/60 shrink-0">{timeLabel}</span>
         </div>
 
         {/* Split Manga Panels: HOME ULT vs RIVAL ULT */}
@@ -811,8 +752,8 @@ export default function UltVsClashOverlay({
           </div>
         </div>
 
-        {/* Bottom Power Bar & Clear Success / Failed Verdict */}
-        <div className="ovl-footer relative shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3.5 space-y-2">
+        {/* Bottom Power Bar */}
+        <div className="ovl-footer relative shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-2.5">
           {/* Auto-skip 2s progress line */}
           <div
             aria-hidden="true"
@@ -827,30 +768,24 @@ export default function UltVsClashOverlay({
             />
           </div>
 
-          <div className="w-full h-2.5 bg-rose-500/75 border border-manga-white/25 overflow-hidden flex">
-            <div
-              className="h-full bg-ego-cyan transition-all duration-500"
-              style={{ width: `${homeBarPct}%` }}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div
-                className={`ovl-clash-verdict font-impact text-2xl sm:text-3xl font-black uppercase leading-none truncate ${
-                  homeWon ? "text-emerald-300" : "text-rose-400"
-                }`}
-              >
-                {homeVerdict.stampLabel} —{" "}
-                {homeVerdict.detailLabel}
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 flex-1 font-mono text-xs">
+              <span className="font-impact text-2xl text-ego-cyan leading-none shrink-0">
+                {clash.homeSide.power}
+              </span>
+              <div className="flex-1 h-2.5 bg-rose-500/75 border border-manga-white/25 overflow-hidden flex">
+                <div
+                  className="h-full bg-ego-cyan transition-all duration-500"
+                  style={{ width: `${homeBarPct}%` }}
+                />
               </div>
-              <div className="font-mono text-[10.5px] text-manga-white/75 mt-0.5 truncate">
-                {resolution.subline}
-              </div>
+              <span className="font-impact text-2xl text-rose-400 leading-none shrink-0">
+                {clash.awaySide.power}
+              </span>
             </div>
 
-            <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
-              AUTO · TAP TO SKIP
+            <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] text-manga-white/55">
+              SKIP &raquo;
             </span>
           </div>
         </div>
@@ -996,9 +931,7 @@ export function RivalUltOverlay({
               </span>
               <span className="text-manga-white/70">{timeLabel}</span>
             </div>
-            <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
-              STEP 1 / 2 · CLICK TO REVEAL &raquo;
-            </span>
+            <span className="text-manga-white/55">SKIP &raquo;</span>
           </div>
 
           <div className="ovl-intro-side relative z-10 px-6 sm:px-10 py-7 sm:py-10 flex flex-col md:flex-row items-center justify-center gap-6 sm:gap-9">
@@ -1040,48 +973,31 @@ export function RivalUltOverlay({
 
             <div className="flex flex-col items-center md:items-start text-center md:text-left gap-3 max-w-2xl min-w-0">
               <div
-                className="manga-cut-badge px-5 py-1.5 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-pitch shadow-xl"
+                className="manga-cut-badge px-4 py-1 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.24em] text-pitch shadow-xl"
                 style={{ backgroundColor: ultTypeMeta.color }}
               >
-                ⚠️ RIVAL {ultTypeMeta.label} ACTIVATED
+                ⚠️ RIVAL {ultTypeMeta.label}
               </div>
 
-              <div>
-                <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.26em] text-manga-white/60">
-                  RIVAL PLAYER
-                </div>
-                <div className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none text-rose-400 mt-0.5">
-                  {rivalUlt.actor.card.name}
-                </div>
+              <div className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none text-rose-400">
+                {rivalUlt.actor.card.name}
               </div>
 
-              <div className="space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-manga-white/55">
-                  ULTIMATE TECHNIQUE
-                </div>
-                <h2
-                  className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
-                  style={{
-                    textShadow:
-                      "0 0 34px rgba(255,30,86,0.75), 0 4px 16px rgba(0,0,0,0.95)",
-                  }}
-                >
-                  {rivalUlt.ultName}
-                </h2>
-                <div
-                  className="font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.24em] pt-0.5"
-                  style={{ color: ultTypeMeta.color }}
-                >
-                  {ultTypeMeta.tagline}
-                </div>
-              </div>
+              <h2
+                className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
+                style={{
+                  textShadow:
+                    "0 0 34px rgba(255,30,86,0.75), 0 4px 16px rgba(0,0,0,0.95)",
+                }}
+              >
+                {rivalUlt.ultName}
+              </h2>
             </div>
           </div>
 
-          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
-            <span>REVEALING RIVAL ULT PANEL &amp; OUTCOME...</span>
+          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2 flex items-center justify-end font-mono text-[10px] uppercase tracking-[0.18em]">
             <span className="text-rose-400 font-bold">
-              CLICK / SPACE TO SKIP &rarr;
+              SKIP &rarr;
             </span>
           </div>
         </div>
@@ -1111,9 +1027,9 @@ export function RivalUltOverlay({
           boxShadow: `0 0 85px ${verdict.accentColor}60`,
         }}
       >
-        <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <div className="ovl-clash-avatar w-9 h-9 rounded-full border-2 border-rose-500 overflow-hidden bg-pitch shrink-0 flex items-center justify-center">
+        <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="ovl-clash-avatar w-8 h-8 rounded-full border-2 border-rose-500 overflow-hidden bg-pitch shrink-0 flex items-center justify-center">
               {portraitImg ? (
                 <img
                   src={portraitImg}
@@ -1124,32 +1040,19 @@ export function RivalUltOverlay({
                 <FacilityPortrait card={rivalUlt.actor.card} />
               )}
             </div>
-            <span className="px-2.5 py-0.5 bg-rose-500 text-manga-white font-black shrink-0">
-              RIVAL
-            </span>
-            <span
-              className="px-2.5 py-0.5 font-black text-pitch shrink-0"
-              style={{ backgroundColor: ultTypeMeta.color }}
-            >
-              {ultTypeMeta.label}
-            </span>
             <span className="text-manga-white font-bold truncate">
-              {rivalUlt.actor.card.name} — {rivalUlt.ultName}
+              {rivalUlt.actor.card.shortName}
+            </span>
+            <span className="text-manga-white/35">·</span>
+            <span
+              className="font-bold truncate"
+              style={{ color: ultTypeMeta.color }}
+            >
+              {rivalUlt.ultName}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-manga-white/60">{timeLabel}</span>
-            <span
-              className="px-2.5 py-0.5 font-black"
-              style={{
-                backgroundColor: verdict.accentColor,
-                color: verdict.succeeded ? "#F5F5F5" : "#050507",
-              }}
-            >
-              RIVAL {verdict.shortStatus}
-            </span>
-          </div>
+          <span className="text-manga-white/60 shrink-0">{timeLabel}</span>
         </div>
 
         <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden p-2 sm:p-3">
@@ -1170,23 +1073,14 @@ export function RivalUltOverlay({
           {/* PROMINENT RIVAL SUCCESS / FAILED STAMP */}
           <div className="ovl-stamp-wrap pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center text-center px-4">
             <div
-              className="ovl-stamp-box animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 bg-pitch/90 border-2 backdrop-blur-sm"
+              className="ovl-stamp-box animate-ult-verdict-stamp px-6 sm:px-8 py-2 bg-pitch/92 border-2 backdrop-blur-sm"
               style={{
                 borderColor: verdict.accentColor,
                 boxShadow: `0 0 40px ${verdict.accentColor}77, 0 8px 28px rgba(0,0,0,0.92)`,
               }}
             >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] sm:text-xs font-black uppercase tracking-[0.22em]">
-                <span style={{ color: ultTypeMeta.color }}>
-                  RIVAL {ultTypeMeta.label}
-                </span>
-                <span className="text-manga-white/40">•</span>
-                <span style={{ color: verdict.accentColor }}>
-                  {verdict.detailLabel}
-                </span>
-              </div>
               <div
-                className="ovl-stamp-title font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
+                className="ovl-stamp-title font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none"
                 style={{
                   color: verdict.accentColor,
                   textShadow: `0 0 26px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
@@ -1215,15 +1109,15 @@ export function RivalUltOverlay({
 
           <div className="font-mono text-xs text-manga-white/80">
             <span className="text-rose-400 font-bold mr-2">
-              RIVAL ULT PWR {rivalUlt.power}
+              {rivalUlt.power}
             </span>
-            <span className="text-manga-white/40 mr-2">vs</span>
+            <span className="text-manga-white/40 mr-2">VS</span>
             <span className="text-ego-cyan font-bold">
-              YOUR PWR {resolution.homePower}
+              {resolution.homePower}
             </span>
           </div>
-          <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
-            AUTO · TAP TO SKIP
+          <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] text-manga-white/55">
+            SKIP &raquo;
           </span>
         </div>
       </div>

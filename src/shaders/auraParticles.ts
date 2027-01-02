@@ -140,7 +140,7 @@ export const AURA_VERTEX_SHADER = /* glsl */ `
 `;
 
 export const AURA_FRAGMENT_SHADER = /* glsl */ `
-  precision highp float;
+  precision mediump float;
 
   uniform vec3 uPrimaryColor;
   uniform vec3 uSecondaryColor;

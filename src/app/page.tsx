@@ -374,9 +374,10 @@ function EgoArenaShell() {
         />
       )}
 
-      {/* Persistent R3F WebGL Ego Aura */}
+      {/* Persistent R3F WebGL Ego Aura (auto-paused during live matches & replaced by lightweight CSS aura on mobile) */}
       <ArenaAuraCanvas
         preset={tabPreset}
+        paused={inLiveMatch}
         opacity={
           showStartMenu
             ? startHovered
@@ -402,13 +403,8 @@ function EgoArenaShell() {
         <NavigationHud
           activeTab={activeTab}
           onSelectTab={navigateToTab}
-          audioEnabled={audioEnabled}
-          onToggleAudio={handleToggleAudio}
-          bgmEnabled={bgmEnabled}
-          onToggleBgm={handleToggleBgm}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenWorld={() => setWorldOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
           accentColor={tabPreset.primaryColor}
         />
       )}
@@ -614,6 +610,11 @@ function EgoArenaShell() {
       <ProfilePanel
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
+        audioEnabled={audioEnabled}
+        onToggleAudio={handleToggleAudio}
+        bgmEnabled={bgmEnabled}
+        onToggleBgm={handleToggleBgm}
+        onOpenSettings={() => setSettingsOpen(true)}
         onOpenWorld={() => setWorldOpen(true)}
         onGoToSquad={() => navigateToTab("SQUAD")}
         onGoToBag={() => navigateToTab("BAG")}

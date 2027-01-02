@@ -20,6 +20,14 @@ import { useGameStore } from "@/store/gameStore";
 import MatchArena from "./MatchArena";
 import FifaCard from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
+import {
+  IconCheck,
+  IconClock,
+  IconCrown,
+  IconLock,
+  IconRefresh,
+  IconTower,
+} from "./GameIcons";
 
 interface InfinityTowerViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -209,23 +217,14 @@ export default function InfinityTowerView({
         />
 
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-6">
-          <div className="max-w-2xl space-y-2">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.22em] uppercase">
-              <span className="px-2 py-0.5 bg-rose-500 text-pitch font-black">
-                CLIMB TOWER // 40 FLOORS
-              </span>
-              <span className="text-rose-300">
-                RANDOMIZED OPPONENT XIs · SEED #{towerState.seed}
-              </span>
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-rose-500 text-pitch font-mono text-[10px] font-black tracking-[0.2em] uppercase">
+              <IconTower className="w-3.5 h-3.5" />
+              <span>40 FLOORS</span>
             </div>
-            <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
-              INFINITY MODE
+            <h1 className="mob-hero-title font-impact text-4xl md:text-5xl font-black uppercase tracking-tight leading-none">
+              INFINITY TOWER
             </h1>
-            <p className="font-mono text-xs text-manga-white/70 leading-relaxed">
-              Conquer 40 escalating floors against randomly generated 11v11 squads from Stratum
-              rookies up to ★5 World Apex bosses. Reset to regenerate 40 brand-new random teams
-              and claim fresh Ego Gem rewards!
-            </p>
           </div>
 
           {/* Progress & Squad Telemetry */}
@@ -291,31 +290,24 @@ export default function InfinityTowerView({
           <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
             {devMode ? (
               <span className="px-2.5 py-1 border border-emerald-400/70 bg-emerald-400/15 text-emerald-300 font-bold tracking-wider uppercase">
-                ● DEV MODE: UNLIMITED RESETS
+                DEV ∞
               </span>
             ) : resetStatus.canReset ? (
               <span className="px-2.5 py-1 border border-ego-cyan/60 bg-ego-cyan/15 text-ego-cyan font-bold tracking-wider uppercase">
-                ● WEEKLY RESET READY (1× PER 7 DAYS)
+                RESET READY
               </span>
             ) : (
-              <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border border-amber-400/60 bg-amber-400/10 text-amber-200">
-                <span className="text-[10px] text-amber-300/80 uppercase tracking-widest">
-                  NEXT RESET TIMER:
-                </span>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 border border-amber-400/60 bg-amber-400/10 text-amber-200">
+                <IconClock className="w-3.5 h-3.5 text-amber-300" />
                 <span className="font-bold text-amber-300 tracking-wider tabular-nums">
                   {formatResetCountdown(resetStatus.remainingMs)}
                 </span>
               </div>
             )}
 
-            {towerState.totalResets > 0 && (
-              <span className="text-[10px] text-manga-white/50 uppercase tracking-widest">
-                RESETS: {towerState.totalResets}
-              </span>
-            )}
             {resetFlash && (
               <span className="text-[11px] text-emerald-300 font-bold uppercase tracking-wider animate-pulse">
-                ✓ 40 NEW RANDOM TEAMS GENERATED!
+                ✓ NEW TOWER READY
               </span>
             )}
           </div>
@@ -324,7 +316,7 @@ export default function InfinityTowerView({
             type="button"
             disabled={!resetStatus.canReset}
             onClick={handleResetTower}
-            className={`manga-cut-badge px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.14em] border transition-all ${
+            className={`manga-cut-badge px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.14em] border transition-all inline-flex items-center gap-2 ${
               resetStatus.canReset
                 ? devMode
                   ? "border-emerald-400 bg-emerald-400 text-pitch hover:bg-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.45)] cursor-pointer active:scale-95"
@@ -332,11 +324,16 @@ export default function InfinityTowerView({
                 : "border-manga-white/15 bg-pitch/80 text-manga-white/35 cursor-not-allowed"
             }`}
           >
-            {devMode
-              ? "↻ RESET & REGENERATE 40 TEAMS (DEV ∞)"
-              : resetStatus.canReset
-              ? "↻ RESET & REGENERATE 40 TEAMS"
-              : `🔒 RESET LOCKED (${formatResetCountdown(resetStatus.remainingMs)})`}
+            {resetStatus.canReset ? (
+              <IconRefresh className="w-3.5 h-3.5" />
+            ) : (
+              <IconLock className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {resetStatus.canReset
+                ? "RESET TOWER"
+                : formatResetCountdown(resetStatus.remainingMs)}
+            </span>
           </button>
         </div>
       </div>
@@ -357,25 +354,24 @@ export default function InfinityTowerView({
                 : `NEXT CHALLENGE // FLOOR ${String(spotlightFloor.floor).padStart(2, "0")}`}
             </span>
             {spotlightFloor.isBoss && (
-              <span className="px-2 py-0.5 bg-amber-400 text-pitch">★ BOSS FLOOR</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-400 text-pitch">
+                <IconCrown className="w-3 h-3" /> BOSS
+              </span>
             )}
             <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
               {spotlightFloor.stage.formation} · ★{spotlightFloor.stage.opponentStars}
             </span>
             <span className="px-2 py-0.5 border border-emerald-400/50 text-emerald-300">
-              REC OVR {spotlightFloor.stage.recommendedOvr}
+              OVR {spotlightFloor.stage.recommendedOvr}
             </span>
             <span className="px-2 py-0.5 border border-ego-cyan/50 text-ego-cyan">
-              ◆ {spotlightFloor.stage.firstClearGems.toLocaleString()} GEMS
+              ◆ {spotlightFloor.stage.firstClearGems.toLocaleString()}
             </span>
           </div>
 
           <h2 className="font-impact text-3xl md:text-4xl font-black uppercase leading-none">
             {spotlightFloor.stage.name}
           </h2>
-          <p className="font-mono text-xs text-manga-white/65">
-            {spotlightFloor.stage.subtitle}
-          </p>
 
           {/* Compact Random Opponent XI Preview Chips */}
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -523,17 +519,19 @@ export default function InfinityTowerView({
                 </span>
 
                 {cleared ? (
-                  <span className="px-1.5 py-0.5 bg-emerald-400 text-pitch">
-                    CLEARED ✓
+                  <span className="inline-flex items-center px-1.5 py-0.5 bg-emerald-400 text-pitch">
+                    <IconCheck className="w-3 h-3" />
                   </span>
                 ) : isCurrent ? (
                   <span className="px-1.5 py-0.5 bg-rose-500 text-pitch animate-pulse">
-                    NEXT FLOOR
+                    NEXT
                   </span>
                 ) : !unlocked ? (
-                  <span className="text-manga-white/50">🔒 LOCKED</span>
+                  <span className="text-manga-white/50">
+                    <IconLock className="w-3 h-3" />
+                  </span>
                 ) : (
-                  <span className="text-amber-300">DEV OPEN</span>
+                  <span className="text-amber-300">OPEN</span>
                 )}
               </div>
 

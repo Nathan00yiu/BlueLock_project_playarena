@@ -433,7 +433,7 @@ export default function FifaCard({
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group relative inline-flex flex-col text-left select-none transition-transform duration-200 ${
+      className={`fifa-card-root group relative inline-flex flex-col text-left select-none transition-transform duration-200 ${
         SIZE_CLASSES[size]
       } ${
         draggable && !disabled
@@ -648,7 +648,7 @@ export default function FifaCard({
               alt={card.name}
               draggable={false}
               style={portraitShadowStyle}
-              className={`w-full h-full object-contain object-bottom transition-transform duration-200 ${rarityPortraitFilter} ${
+              className={`fifa-card-portrait w-full h-full object-contain object-bottom transition-transform duration-200 ${rarityPortraitFilter} ${
                 card.rarity === "UR"
                   ? "scale-[1.08] origin-bottom"
                   : card.rarity === "SSR"

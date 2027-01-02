@@ -18,6 +18,7 @@ import { useAuth } from "@/store/authStore";
 import { FacilityPortrait } from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
 import type { PublicSquadRow } from "./PvpArenaView";
+import { IconCheck, IconClose, IconCopy, IconRefresh, IconSearch } from "./GameIcons";
 
 interface WorldPanelProps {
   open: boolean;
@@ -198,16 +199,13 @@ export default function WorldPanel({
               }}
             />
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase truncate">
-                BLUE LOCK // GLOBAL EGOIST DIRECTORY ({filteredSquads.length})
-              </div>
               <h2
                 id="world-panel-title"
-                className="font-impact text-2xl sm:text-4xl font-black uppercase tracking-wide leading-none mt-0.5 truncate"
+                className="font-impact text-2xl sm:text-4xl font-black uppercase tracking-wide leading-none truncate"
               >
                 {selectedSquad
-                  ? `${selectedSquad.display_name.toUpperCase()} // ${selectedSquad.account_no}`
-                  : "WORLD PANEL"}
+                  ? `${selectedSquad.display_name.toUpperCase()} · ${selectedSquad.account_no}`
+                  : `WORLD (${filteredSquads.length})`}
               </h2>
             </div>
           </div>
@@ -219,7 +217,7 @@ export default function WorldPanel({
                 onClick={() => setSelectedSquad(null)}
                 className="min-h-[38px] px-3 py-1.5 border border-ego-cyan/60 text-ego-cyan font-mono text-[10px] font-bold uppercase tracking-[0.14em] hover:bg-ego-cyan/15"
               >
-                &larr; ALL ACCOUNTS
+                &larr; BACK
               </button>
             ) : (
               onOpenMyProfile && (
@@ -231,16 +229,17 @@ export default function WorldPanel({
                   }}
                   className="hidden sm:inline-flex items-center min-h-[38px] px-3 py-1.5 border border-emerald-400/50 text-emerald-300 font-mono text-[10px] font-bold uppercase tracking-[0.14em] hover:bg-emerald-400/15"
                 >
-                  MY PROFILE
+                  PROFILE
                 </button>
               )
             )}
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[38px] px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+              aria-label="Close"
+              className="min-h-[38px] min-w-[38px] p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors flex items-center justify-center"
             >
-              CLOSE [X]
+              <IconClose className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -366,9 +365,14 @@ export default function WorldPanel({
                   <button
                     type="button"
                     onClick={() => void handleCopyId(selectedSquad.account_no)}
-                    className="px-2 py-1 border border-ego-cyan/50 text-ego-cyan hover:bg-ego-cyan hover:text-pitch text-[9.5px] font-bold uppercase"
+                    aria-label="Copy ID"
+                    className="p-1.5 border border-ego-cyan/50 text-ego-cyan hover:bg-ego-cyan hover:text-pitch"
                   >
-                    {copiedId === selectedSquad.account_no ? "COPIED" : "COPY"}
+                    {copiedId === selectedSquad.account_no ? (
+                      <IconCheck className="w-3.5 h-3.5" />
+                    ) : (
+                      <IconCopy className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -407,9 +411,6 @@ export default function WorldPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
                   <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-ego-cyan">
                     STARTING XI ({selectedFormationId})
-                  </span>
-                  <span className="text-[9.5px] text-manga-white/50 uppercase">
-                    Click any card to inspect stats &amp; Ults
                   </span>
                 </div>
 
@@ -487,22 +488,25 @@ export default function WorldPanel({
           <div className="flex-1 min-h-0 flex flex-col">
             {/* Search / Sort / Filter Bar */}
             <div className="shrink-0 p-4 border-b border-manga-white/15 bg-pitch/80 flex flex-wrap items-center gap-2.5 font-mono text-xs">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by Player ID (e.g. BL-10002) or Display Name..."
-                className="flex-1 min-w-[220px] px-3.5 py-2 bg-[#080c14] border border-manga-white/25 focus:border-ego-cyan focus:outline-none text-manga-white placeholder:text-manga-white/35"
-              />
+              <div className="relative flex-1 min-w-[200px] flex items-center">
+                <IconSearch className="w-3.5 h-3.5 text-manga-white/45 absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ID OR NAME..."
+                  className="w-full pl-8 pr-3 py-2 bg-[#080c14] border border-manga-white/25 focus:border-ego-cyan focus:outline-none text-manga-white placeholder:text-manga-white/35"
+                />
+              </div>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as WorldSort)}
                 className="px-3 py-2 bg-[#080c14] border border-manga-white/25 focus:border-ego-cyan focus:outline-none text-manga-white"
               >
-                <option value="RATING">SORT: PVP ELO</option>
-                <option value="OVR">SORT: TEAM OVR</option>
-                <option value="WINS">SORT: PVP WINS</option>
-                <option value="RECENT">SORT: RECENTLY ACTIVE</option>
+                <option value="RATING">ELO</option>
+                <option value="OVR">OVR</option>
+                <option value="WINS">WINS</option>
+                <option value="RECENT">RECENT</option>
               </select>
               <label className="flex items-center gap-2 px-3 py-2 border border-manga-white/20 bg-[#080c14] text-[10px] uppercase cursor-pointer">
                 <input
@@ -516,9 +520,11 @@ export default function WorldPanel({
               <button
                 type="button"
                 onClick={() => void loadWorldAccounts()}
-                className="px-3.5 py-2 border border-ego-cyan/50 text-ego-cyan text-[10px] font-bold uppercase hover:bg-ego-cyan/15"
+                aria-label="Refresh"
+                title="Refresh"
+                className="p-2 border border-ego-cyan/50 text-ego-cyan hover:bg-ego-cyan/15"
               >
-                REFRESH
+                <IconRefresh className="w-4 h-4" />
               </button>
             </div>
 
@@ -630,7 +636,7 @@ export default function WorldPanel({
                           onClick={() => setSelectedSquad(sq)}
                           className="w-full py-2 border-t border-manga-white/12 bg-pitch/85 hover:bg-ego-cyan hover:text-pitch font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-ego-cyan transition-colors"
                         >
-                          VIEW ACCOUNT &amp; TEAM &rarr;
+                          VIEW &rarr;
                         </button>
                       </div>
                     );

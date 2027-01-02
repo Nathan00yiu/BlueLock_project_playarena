@@ -13,6 +13,7 @@ import {
   type BannerId,
 } from "@/engine/gacha";
 import { useGameStore } from "@/store/gameStore";
+import { IconClose } from "./GameIcons";
 
 interface BannerRatesModalProps {
   bannerId: BannerId;
@@ -114,9 +115,10 @@ export default function BannerRatesModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 border border-manga-white/25 font-mono text-xs uppercase hover:border-ego-cyan hover:text-ego-cyan"
+            aria-label="Close"
+            className="p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
           >
-            CLOSE [X]
+            <IconClose className="w-4 h-4" />
           </button>
         </div>
 

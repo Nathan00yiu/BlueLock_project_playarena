@@ -9,6 +9,7 @@ import {
   DEFAULT_TESTING_GEMS,
   useGameStore,
 } from "@/store/gameStore";
+import { IconBolt, IconClose, IconMusic, IconVolume } from "./GameIcons";
 
 interface SettingsModalProps {
   open: boolean;
@@ -86,24 +87,20 @@ export default function SettingsModal({
       >
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-4 border-b border-manga-white/15 bg-pitch/95">
-          <div>
-            <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase">
-              BLUE LOCK // SYSTEM PREFERENCES
-            </div>
-            <h2
-              id="settings-modal-title"
-              className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none mt-1"
-            >
-              SETTINGS
-            </h2>
-          </div>
+          <h2
+            id="settings-modal-title"
+            className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none"
+          >
+            SETTINGS
+          </h2>
 
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+            aria-label="Close"
+            className="min-h-[38px] min-w-[38px] p-2 border border-manga-white/25 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors flex items-center justify-center"
           >
-            CLOSE [X]
+            <IconClose className="w-4 h-4" />
           </button>
         </div>
 
@@ -225,70 +222,58 @@ export default function SettingsModal({
 
           {/* Section 1: Transitions */}
           <div className="border border-manga-white/15 bg-pitch/85 p-4 space-y-3">
-            <div className="font-mono text-[10px] font-bold tracking-[0.22em] text-ego-cyan uppercase">
-              TRANSITIONS &amp; VISUALS
-            </div>
-
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
-                  Skip Impact Transition
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <IconBolt className="w-4 h-4 text-ego-cyan shrink-0" />
+                <div>
+                  <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
+                    Skip Tab Transitions
+                  </div>
+                  <p className="font-mono text-[10px] text-manga-white/50">
+                    Fast lobby tab switching
+                  </p>
                 </div>
-                <p className="font-mono text-[11px] leading-relaxed text-manga-white/60">
-                  Skip the 1.75s Blue Lock blade transition when switching lobby tabs
-                  (11v11 Match / Story / Squad / Scout / Bag). Startup, Start, Kickoff,
-                  and returning to the lobby always play their mandatory Impact
-                  Transitions.
-                </p>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={skipImpact}
-                aria-label="Skip Impact Transition"
-                onClick={() => setSkipImpactTransition(!skipImpact)}
-                className={`shrink-0 min-h-[40px] min-w-[76px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
-                  skipImpact
-                    ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_16px_rgba(0,209,255,0.45)]"
-                    : "border-manga-white/25 bg-pitch text-manga-white/70 hover:border-ego-cyan/60 hover:text-manga-white"
-                }`}
-              >
-                {skipImpact ? "ON" : "OFF"}
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-manga-white/10 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-manga-white/45">
-                {skipImpact
-                  ? "Status: Skip enabled for lobby tabs (Kickoff & Back to Lobby always play)"
-                  : "Status: Full cinematic blade transition active"}
-              </span>
-              <button
-                type="button"
-                onClick={onPreviewTransition}
-                className="min-h-[36px] px-3 py-1 border border-ego-cyan/45 text-ego-cyan font-mono text-[10px] font-bold uppercase tracking-[0.14em] hover:bg-ego-cyan/15 transition-colors"
-              >
-                PREVIEW TRANSITION
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onPreviewTransition}
+                  className="min-h-[38px] px-2.5 py-1 border border-ego-cyan/45 text-ego-cyan font-mono text-[10px] font-bold uppercase tracking-[0.14em] hover:bg-ego-cyan/15 transition-colors"
+                >
+                  PREVIEW
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={skipImpact}
+                  aria-label="Skip Impact Transition"
+                  onClick={() => setSkipImpactTransition(!skipImpact)}
+                  className={`shrink-0 min-h-[38px] min-w-[68px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
+                    skipImpact
+                      ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_16px_rgba(0,209,255,0.45)]"
+                      : "border-manga-white/25 bg-pitch text-manga-white/70 hover:border-ego-cyan/60 hover:text-manga-white"
+                  }`}
+                >
+                  {skipImpact ? "ON" : "OFF"}
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Section 2: Audio */}
           <div className="border border-manga-white/15 bg-pitch/85 p-4 space-y-3">
-            <div className="font-mono text-[10px] font-bold tracking-[0.22em] text-ego-cyan uppercase">
-              AUDIO
-            </div>
-
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
-                  Background Music (BGM)
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <IconMusic className="w-4 h-4 text-ego-cyan shrink-0" muted={!bgmEnabled} />
+                <div>
+                  <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
+                    BGM
+                  </div>
+                  <p className="font-mono text-[10px] text-manga-white/50">
+                    Background music
+                  </p>
                 </div>
-                <p className="font-mono text-[11px] leading-relaxed text-manga-white/60">
-                  Dynamic Blue Lock soundtrack for the Start Menu, Lobby, and Live 11v11
-                  Matches.
-                </p>
               </div>
 
               <button
@@ -297,7 +282,7 @@ export default function SettingsModal({
                 aria-checked={bgmEnabled}
                 aria-label="Background Music"
                 onClick={onToggleBgm}
-                className={`shrink-0 min-h-[40px] min-w-[76px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
+                className={`shrink-0 min-h-[38px] min-w-[68px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
                   bgmEnabled
                     ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_16px_rgba(0,209,255,0.45)]"
                     : "border-manga-white/25 bg-pitch text-manga-white/70 hover:border-ego-cyan/60 hover:text-manga-white"
@@ -307,15 +292,17 @@ export default function SettingsModal({
               </button>
             </div>
 
-            <div className="pt-3 border-t border-manga-white/10 flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
-                  Match Sound Effects (SFX)
+            <div className="pt-3 border-t border-manga-white/10 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <IconVolume className="w-4 h-4 text-ego-cyan shrink-0" muted={!audioEnabled} />
+                <div>
+                  <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
+                    SFX
+                  </div>
+                  <p className="font-mono text-[10px] text-manga-white/50">
+                    Match sound effects
+                  </p>
                 </div>
-                <p className="font-mono text-[11px] leading-relaxed text-manga-white/60">
-                  Real football kicks, crowd goal roars, stadium ambience, and referee
-                  whistles.
-                </p>
               </div>
 
               <button
@@ -324,7 +311,7 @@ export default function SettingsModal({
                 aria-checked={audioEnabled}
                 aria-label="Match Sound Effects"
                 onClick={onToggleAudio}
-                className={`shrink-0 min-h-[40px] min-w-[76px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
+                className={`shrink-0 min-h-[38px] min-w-[68px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
                   audioEnabled
                     ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_16px_rgba(0,209,255,0.45)]"
                     : "border-manga-white/25 bg-pitch text-manga-white/70 hover:border-ego-cyan/60 hover:text-manga-white"
@@ -338,18 +325,13 @@ export default function SettingsModal({
           {/* Section 3: Sandbox & Developer Tools (STRICTLY DEV ACCOUNTS ONLY) */}
           {isDevAccount && (
             <div className="border border-emerald-400/35 bg-pitch/85 p-4 space-y-3">
-              <div className="font-mono text-[10px] font-bold tracking-[0.22em] text-emerald-300 uppercase">
-                DEV CLEARANCE // SANDBOX &amp; TESTING
-              </div>
-
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="font-mono text-xs font-bold uppercase tracking-wider text-manga-white">
-                    Dev Mode (&infin; Ego Gems)
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    DEV MODE (∞)
                   </div>
-                  <p className="font-mono text-[11px] leading-relaxed text-manga-white/60">
-                    Infinite Ego Gems, free scouting, and instant card unlocks across all
-                    stages. Exclusively unlocked for DEV accounts.
+                  <p className="font-mono text-[10px] text-manga-white/50">
+                    Free gems &amp; unlocks
                   </p>
                 </div>
 
@@ -359,7 +341,7 @@ export default function SettingsModal({
                   aria-checked={devMode}
                   aria-label="Dev Mode"
                   onClick={toggleDevMode}
-                  className={`shrink-0 min-h-[40px] min-w-[76px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
+                  className={`shrink-0 min-h-[38px] min-w-[68px] px-3 py-1.5 border font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
                     devMode
                       ? "border-emerald-400 bg-emerald-400 text-pitch shadow-[0_0_16px_rgba(52,211,153,0.45)]"
                       : "border-manga-white/25 bg-pitch text-manga-white/70 hover:border-emerald-400/60 hover:text-emerald-300"

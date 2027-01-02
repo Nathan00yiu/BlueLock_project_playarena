@@ -161,13 +161,11 @@ export default function UltCutInOverlay({
               </span>
               {resolution.usedFlow && (
                 <span className="px-2 py-0.5 bg-amber-300 text-pitch font-black">
-                  FLOW +32%!!
+                  FLOW +32%
                 </span>
               )}
             </div>
-            <span className="px-2 py-0.5 border border-manga-white/25 text-manga-white/80">
-              STEP 1 / 2 · CLICK TO REVEAL &raquo;
-            </span>
+            <span className="text-manga-white/55">SKIP &raquo;</span>
           </div>
 
           {/* Main Activation Centerpiece: Big Player Portrait + Player Name / Ult Name / Ult Type */}
@@ -227,53 +225,32 @@ export default function UltCutInOverlay({
             <div className="flex flex-col items-center md:items-start text-center md:text-left gap-3 max-w-2xl min-w-0">
               {/* Ult Type Pill */}
               <div
-                className="manga-cut-badge px-5 py-1.5 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-pitch shadow-xl"
+                className="manga-cut-badge px-4 py-1 font-mono text-xs sm:text-sm font-black uppercase tracking-[0.24em] text-pitch shadow-xl"
                 style={{
                   backgroundColor: ultTypeMeta.color,
                   boxShadow: `0 0 30px ${ultTypeMeta.color}88`,
                 }}
               >
-                ⚡ {ultTypeMeta.label} ACTIVATED
+                ⚡ {ultTypeMeta.label}
               </div>
 
               {/* Player Name */}
-              <div>
-                <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.26em] text-manga-white/60">
-                  PLAYER
-                </div>
-                <div
-                  className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none mt-0.5"
-                  style={{ color: presentation.actorAccentColor }}
-                >
-                  {presentation.playerName}
-                </div>
-                {presentation.playerJapaneseName && (
-                  <div className="font-mono text-[10px] text-manga-white/55 tracking-[0.18em] mt-0.5">
-                    {presentation.playerJapaneseName}
-                  </div>
-                )}
+              <div
+                className="font-impact text-3xl sm:text-4xl font-black uppercase tracking-wide leading-none"
+                style={{ color: presentation.actorAccentColor }}
+              >
+                {presentation.playerName}
               </div>
 
               {/* Huge Ult Name */}
-              <div className="space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-manga-white/55">
-                  ULTIMATE TECHNIQUE
-                </div>
-                <h2
-                  className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
-                  style={{
-                    textShadow: `0 0 34px ${ultTypeMeta.color}aa, 0 4px 16px rgba(0,0,0,0.95)`,
-                  }}
-                >
-                  {presentation.ultName}
-                </h2>
-                <div
-                  className="font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.24em] pt-0.5"
-                  style={{ color: ultTypeMeta.color }}
-                >
-                  {ultTypeMeta.tagline}
-                </div>
-              </div>
+              <h2
+                className="font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.94] text-manga-white"
+                style={{
+                  textShadow: `0 0 34px ${ultTypeMeta.color}aa, 0 4px 16px rgba(0,0,0,0.95)`,
+                }}
+              >
+                {presentation.ultName}
+              </h2>
             </div>
           </div>
 
@@ -307,11 +284,10 @@ export default function UltCutInOverlay({
             </div>
           )}
 
-          {/* Bottom Progress Bar Hint */}
-          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65">
-            <span>REVEALING ULT PANEL &amp; OUTCOME...</span>
+          {/* Bottom Hint */}
+          <div className="relative z-10 border-t border-manga-white/15 bg-black/70 px-5 py-2 flex items-center justify-end font-mono text-[10px] uppercase tracking-[0.18em]">
             <span style={{ color: ultTypeMeta.color }} className="font-bold">
-              CLICK / SPACE TO SKIP &rarr;
+              SKIP &rarr;
             </span>
           </div>
         </div>
@@ -338,11 +314,11 @@ export default function UltCutInOverlay({
           boxShadow: `0 0 75px ${verdict.accentColor}66`,
         }}
       >
-        {/* Top Identity Bar: Player Portrait + Ult Type + Player Name + Ult Name + Verdict Pill */}
-        <div className="ovl-header relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
+        {/* Top Identity Bar: Minimal Player + Ult Name */}
+        <div className="ovl-header relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+          <div className="flex items-center gap-2 min-w-0">
             <div
-              className="ovl-clash-avatar w-9 h-9 rounded-full border-2 overflow-hidden bg-pitch shrink-0 flex items-center justify-center"
+              className="ovl-clash-avatar w-8 h-8 rounded-full border-2 overflow-hidden bg-pitch shrink-0 flex items-center justify-center"
               style={{ borderColor: presentation.actorAccentColor }}
             >
               {presentation.playerImage ? (
@@ -355,40 +331,25 @@ export default function UltCutInOverlay({
                 <FacilityPortrait card={presentation.playerCard} />
               )}
             </div>
-            <span
-              className="px-2.5 py-0.5 font-black text-pitch shadow-lg"
-              style={{ backgroundColor: ultTypeMeta.color }}
-            >
-              {ultTypeMeta.label}
+            <span className="font-bold text-manga-white truncate">
+              {presentation.playerShortName}
             </span>
-            <span className="font-bold text-manga-white">
-              {presentation.playerName}
-            </span>
-            <span className="text-manga-white/45">//</span>
+            <span className="text-manga-white/35">·</span>
             <span
-              className="font-bold"
+              className="font-bold truncate"
               style={{ color: ultTypeMeta.color }}
             >
               {presentation.ultName}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-manga-white/60">{timeLabel}</span>
+          <div className="flex items-center gap-2 shrink-0">
             {resolution.usedFlow && (
               <span className="px-2 py-0.5 bg-amber-300 text-pitch font-black">
-                FLOW +32%!!
+                FLOW
               </span>
             )}
-            <span
-              className="px-2.5 py-0.5 font-black shadow-lg"
-              style={{
-                backgroundColor: verdict.accentColor,
-                color: verdict.succeeded ? "#050507" : "#F5F5F5",
-              }}
-            >
-              {verdict.shortStatus}
-            </span>
+            <span className="text-manga-white/60">{timeLabel}</span>
           </div>
         </div>
 
@@ -519,25 +480,14 @@ export default function UltCutInOverlay({
           {/* PROMINENT SUCCESS / FAILED VERDICT STAMP OVER THE ULT IMAGE */}
           <div className="ovl-stamp-wrap pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
             <div
-              className="ovl-stamp-box animate-ult-verdict-stamp px-6 sm:px-8 py-2.5 sm:py-3 bg-pitch/90 border-2 backdrop-blur-sm text-center"
+              className="ovl-stamp-box animate-ult-verdict-stamp px-6 sm:px-8 py-2 sm:py-2.5 bg-pitch/92 border-2 backdrop-blur-sm text-center"
               style={{
                 borderColor: verdict.accentColor,
                 boxShadow: `0 0 42px ${verdict.accentColor}77, 0 8px 28px rgba(0,0,0,0.92)`,
               }}
             >
-              <div className="flex items-center justify-center gap-2 font-mono text-[10px] sm:text-xs font-black uppercase tracking-[0.24em]">
-                <span style={{ color: ultTypeMeta.color }}>
-                  {ultTypeMeta.label}
-                </span>
-                <span className="text-manga-white/40">•</span>
-                <span
-                  style={{ color: verdict.accentColor }}
-                >
-                  {verdict.detailLabel}
-                </span>
-              </div>
               <div
-                className="ovl-stamp-title font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none mt-1"
+                className="ovl-stamp-title font-impact text-3xl sm:text-5xl font-black uppercase tracking-wider leading-none"
                 style={{
                   color: verdict.accentColor,
                   textShadow: `0 0 28px ${verdict.accentColor}aa, 0 3px 12px rgba(0,0,0,0.98)`,
@@ -549,9 +499,9 @@ export default function UltCutInOverlay({
           </div>
         </div>
 
-        {/* COMPACT BOTTOM BROADCAST BAR */}
+        {/* COMPACT BOTTOM POWER BAR */}
         <div
-          className="ovl-footer relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3.5"
+          className="ovl-footer relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-2.5"
           style={{ borderColor: verdict.accentColor }}
         >
           {/* Auto-skip 2s progress line */}
@@ -568,54 +518,30 @@ export default function UltCutInOverlay({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="ovl-clash-verdict font-impact text-2xl md:text-3xl font-black uppercase tracking-wide leading-none"
-                  style={{ color: verdict.accentColor }}
-                >
-                  {resolution.headline}
-                </span>
-                {resolution.scorerName && (
-                  <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 border border-amber-300/70 bg-amber-400/15 text-amber-200">
-                    ⚽ {resolution.scorerName} ({timeLabel})
-                  </span>
-                )}
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 flex-1 max-w-md font-mono text-xs">
+              <span className="font-impact text-2xl text-ego-cyan leading-none shrink-0">
+                {resolution.homePower}
+              </span>
+              <div className="flex-1 h-2 bg-rose-500/35 border border-manga-white/20 overflow-hidden flex">
+                <div
+                  className="h-full transition-all duration-500"
+                  style={{
+                    width: `${homePct}%`,
+                    background: verdict.succeeded
+                      ? `linear-gradient(90deg, ${verdict.accentColor}, #F5F5F5)`
+                      : `linear-gradient(90deg, #0066FF, ${verdict.accentColor})`,
+                  }}
+                />
               </div>
-              <div className="font-mono text-[11px] text-manga-white/75 mt-1 truncate max-w-xl">
-                {resolution.subline}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 shrink-0">
-              <div className="hidden md:flex flex-col items-end gap-1 font-mono text-xs min-w-[170px]">
-                <div className="flex items-center gap-2">
-                  <span className="font-impact text-2xl text-ego-cyan leading-none">
-                    {resolution.homePower}
-                  </span>
-                  <span className="text-manga-white/40 text-[10px]">VS</span>
-                  <span className="font-impact text-2xl text-rose-400 leading-none">
-                    {resolution.awayPower}
-                  </span>
-                </div>
-                <div className="w-full h-2 bg-rose-500/35 border border-manga-white/20 overflow-hidden flex">
-                  <div
-                    className="h-full transition-all duration-500"
-                    style={{
-                      width: `${homePct}%`,
-                      background: verdict.succeeded
-                        ? `linear-gradient(90deg, ${verdict.accentColor}, #F5F5F5)`
-                        : `linear-gradient(90deg, #0066FF, ${verdict.accentColor})`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
-                {preFlight ? "AUTO · TAP TO SKIP" : "TAP TO SKIP"}
+              <span className="font-impact text-2xl text-rose-400 leading-none shrink-0">
+                {resolution.awayPower}
               </span>
             </div>
+
+            <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] text-manga-white/55">
+              {preFlight ? "SKIP »" : "SKIP »"}
+            </span>
           </div>
         </div>
       </div>

@@ -20,6 +20,7 @@ import BlueLockManPullModal from "./BlueLockManPullModal";
 import CardPreviewModal from "./CardPreviewModal";
 import BannerRatesModal from "./BannerRatesModal";
 import ScoutRecordsModal from "./ScoutRecordsModal";
+import { IconBag, IconClock } from "./GameIcons";
 
 interface ScoutViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -109,16 +110,18 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
           <button
             type="button"
             onClick={() => setShowRecordsModal(true)}
-            className="px-3 py-2 border border-ego-cyan/40 bg-[#071529]/85 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-bold uppercase tracking-[0.14em] transition-colors"
+            className="px-3 py-2 border border-ego-cyan/40 bg-[#071529]/85 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-bold uppercase tracking-[0.14em] transition-colors inline-flex items-center gap-1.5"
           >
-            RECORDS{state.scoutRecords.length > 0 ? ` (${state.scoutRecords.length})` : ""}
+            <IconClock className="w-3.5 h-3.5" />
+            <span>LOG{state.scoutRecords.length > 0 ? ` (${state.scoutRecords.length})` : ""}</span>
           </button>
           <button
             type="button"
             onClick={onGoToBag}
-            className="px-3 py-2 border border-ego-cyan/30 bg-[#071529]/75 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.14em] transition-colors"
+            className="px-3 py-2 border border-ego-cyan/30 bg-[#071529]/75 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.14em] transition-colors inline-flex items-center gap-1.5"
           >
-            OPEN BAG &rarr;
+            <IconBag className="w-3.5 h-3.5" />
+            <span>BAG</span>
           </button>
         </div>
       </div>
@@ -139,26 +142,15 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
         <div className="scout-banner-grid relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left Banner Copy + Pull Controls */}
           <div className="lg:col-span-5 space-y-5">
-            <div>
-              <span
-                className="inline-block px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.22em] uppercase border mb-3"
-                style={{
-                  borderColor: banner.accentColor,
-                  color: banner.accentColor,
-                }}
-              >
-                BLUE LOCK MAN SHOOT-TO-PULL
-              </span>
-              <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
-                {banner.name}
-              </h1>
-            </div>
+            <h1 className="mob-hero-title font-impact text-5xl md:text-6xl font-black uppercase tracking-tight leading-none">
+              {banner.name}
+            </h1>
 
-            {/* Shot Outcome Rules Box */}
-            <div className="mob-card-pad border border-manga-white/15 bg-pitch/90 p-4 space-y-2 font-mono text-[11px]">
+            {/* Compact Drop Rates Box */}
+            <div className="mob-card-pad border border-manga-white/15 bg-pitch/90 p-3.5 space-y-2 font-mono text-[11px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-manga-white/50 tracking-[0.18em] uppercase text-[10px]">
-                  BLUE LOCK MAN GOAL TELEMETRY
+                  RATES
                 </span>
                 <button
                   type="button"
@@ -168,21 +160,23 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                   % DETAIL
                 </button>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-rose-400 font-bold">ULTRA SUPER GOAL</span>
-                <span className="text-rose-300">UR (0.6%)</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-amber-300 font-bold">SUPER GOAL (JACKPOT)</span>
-                <span className="text-amber-200">SSR (2.2%)</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-purple-300 font-bold">NORMAL GOAL</span>
-                <span className="text-purple-200">SR (10%)</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sky-300">PARRY / BLOCKED</span>
-                <span className="text-manga-white/70">R (40%) / N (47.2%)</span>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div className="flex items-center justify-between px-2 py-1 border border-rose-400/30 bg-rose-400/5">
+                  <span className="text-rose-400 font-black">UR</span>
+                  <span className="text-rose-200">0.6%</span>
+                </div>
+                <div className="flex items-center justify-between px-2 py-1 border border-amber-400/30 bg-amber-400/5">
+                  <span className="text-amber-300 font-black">SSR</span>
+                  <span className="text-amber-200">2.2%</span>
+                </div>
+                <div className="flex items-center justify-between px-2 py-1 border border-purple-400/30 bg-purple-400/5">
+                  <span className="text-purple-300 font-black">SR</span>
+                  <span className="text-purple-200">10%</span>
+                </div>
+                <div className="flex items-center justify-between px-2 py-1 border border-sky-400/25 bg-sky-400/5">
+                  <span className="text-sky-300 font-bold">R / N</span>
+                  <span className="text-manga-white/70">40 / 47.2%</span>
+                </div>
               </div>
             </div>
 
@@ -222,8 +216,8 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
             </div>
 
             {!canPull1 && (
-              <p className="font-mono text-[11px] text-rose-400">
-                Not enough Ego Gems! Win 11v11 matches in the MATCH tab or use +30K Test Gems below.
+              <p className="font-mono text-[11px] text-rose-400 uppercase">
+                NOT ENOUGH GEMS
               </p>
             )}
           </div>
@@ -231,9 +225,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
           {/* Right Featured FIFA Cards (Single Pick-Up renders large centerpiece!) */}
           <div className="lg:col-span-7 space-y-3">
             <div className="text-center font-mono text-[10px] tracking-[0.2em] uppercase text-manga-white/55">
-              {featuredCards.length === 1
-                ? "SINGLE PICK-UP RATE-UP SPOTLIGHT // CLICK CARD TO PREVIEW"
-                : "FEATURED RATE-UP POOL // CLICK ANY CARD TO PREVIEW"}
+              {featuredCards.length === 1 ? "RATE UP" : "FEATURED"}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 pt-2">
               {featuredCards.map((card, cardIdx) => {

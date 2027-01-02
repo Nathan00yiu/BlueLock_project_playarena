@@ -3129,48 +3129,40 @@ export function resolveTacticalPass(
   const ultParticipants = participants.filter((p) => p.usedUlt);
 
   const headline = passEval.isKickoffTarget
-    ? `KICKOFF PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
+    ? `KICKOFF · ${carrier.card.shortName} → ${target.card.shortName}`
     : chosenUlt
     ? success
       ? grantsExtraTimeFinalAttack
-        ? `FINAL ATTACK!! ${carrier.card.shortName} → ${target.card.shortName} (${
+        ? `FINAL ATTACK · ${carrier.card.shortName} → ${target.card.shortName} (${
             existingSteps.length + 1
-          }× CHAIN READY!)`
-        : `PASS ULT!! ${carrier.card.shortName} → ${target.card.shortName} (${
+          }×)`
+        : `PASS ULT · ${carrier.card.shortName} → ${target.card.shortName} (${
             existingSteps.length + 1
-          }× CHAIN READY!)`
+          }×)`
       : passLooseRecipient
-      ? `PASS ULT DEFLECTED!! LOOSE BALL → ${passLooseRecipient.actor.card.shortName}`
-      : `PASS ULT INTERCEPTED BY ${interceptor.card.shortName}!!`
+      ? `LOOSE BALL → ${passLooseRecipient.actor.card.shortName}`
+      : `INTERCEPTED · ${interceptor.card.shortName}`
     : success
     ? grantsExtraTimeFinalAttack
-      ? `FINAL ATTACK!! ${carrier.card.shortName} → ${target.card.shortName}`
-      : isGood
-      ? `GOOD PASS!! ${carrier.card.shortName} → ${target.card.shortName}`
-      : `PASS → ${target.card.shortName}`
+      ? `FINAL ATTACK · ${carrier.card.shortName} → ${target.card.shortName}`
+      : `PASS · ${carrier.card.shortName} → ${target.card.shortName}`
     : passLooseRecipient
-    ? `PASS BLOCKED — LOOSE BALL → ${passLooseRecipient.actor.card.shortName}!!`
-    : `PASS STOLEN BY ${interceptor.card.shortName}!!`;
+    ? `LOOSE BALL → ${passLooseRecipient.actor.card.shortName}`
+    : `STOLEN · ${interceptor.card.shortName}`;
 
   const subline = chosenUlt
     ? success
       ? grantsExtraTimeFinalAttack
-        ? `${chosenUlt.name} finds ${target.card.shortName} in the PA! Extra-time final attack continues until a play fails or you score!`
-        : `${chosenUlt.name} threads straight to ${target.card.shortName}! Chain another Pass/Dribble/Shoot Ult immediately!`
+        ? `${chosenUlt.name} · PA FINAL ATTACK`
+        : `${chosenUlt.name} · CHAIN READY`
       : passLooseRecipient
-      ? `${interceptor.card.shortName} deflected ${chosenUlt.name} (${homePower} vs ${awayPower}) — loose ball bounces to ${passLooseRecipient.actor.card.shortName} (${
-          looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
-        })`
-      : `${interceptor.card.shortName} read ${chosenUlt.name} and stole possession (${homePower} vs ${awayPower}).`
+      ? `${homePower} vs ${awayPower} · ${looseRecoveredByHome ? "YOUR BALL" : "RIVAL BALL"}`
+      : `${chosenUlt.name} · ${homePower} vs ${awayPower}`
     : success
-    ? `${target.card.shortName} receives the pass (+${Math.round(
-        nextDribbleBonus * 100
-      )}%).`
+    ? `+${Math.round(nextDribbleBonus * 100)}% BUILD-UP`
     : passLooseRecipient
-    ? `${interceptor.card.shortName} blocked the pass (${homePower} vs ${awayPower}) — loose ball bounces to ${passLooseRecipient.actor.card.shortName} (${
-        looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
-      })`
-    : `Heavy marking around ${target.card.shortName} allowed ${interceptor.card.shortName} to cleanly steal the pass (${homePower} vs ${awayPower})!`;
+    ? `${homePower} vs ${awayPower} · ${looseRecoveredByHome ? "YOUR BALL" : "RIVAL BALL"}`
+    : `${homePower} vs ${awayPower}`;
 
   const resolvedBallEndX = success
     ? nextTargetX
@@ -3736,41 +3728,31 @@ export function resolveTacticalDribble(
 
   const headline = chosenUlt
     ? success
-      ? `DRIBBLE ULT!! ${carrier.card.shortName} SURGES FORWARD!!`
+      ? `DRIBBLE ULT · ${carrier.card.shortName}`
       : dribbleLooseRecipient
-      ? `DRIBBLE ULT DEFLECTED!! LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}`
-      : `DRIBBLE ULT STOLEN BY ${marker.card.shortName}!!`
+      ? `LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}`
+      : `STOPPED · ${marker.card.shortName}`
     : success
-    ? isGood
-      ? `GOOD DRIBBLE!! ${carrier.card.shortName} ADVANCES`
-      : `DRIBBLE ADVANCE — ${carrier.card.shortName}`
+    ? `DRIBBLE · ${carrier.card.shortName}`
     : dribbleLooseRecipient
-    ? `DRIBBLE BLOCKED — LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}!!`
+    ? `LOOSE BALL → ${dribbleLooseRecipient.actor.card.shortName}`
     : rivalDefenseUlt
-    ? `DEFENSE ULT STEAL!! ${marker.card.shortName} (${rivalDefenseUlt.name})`
-    : awayPower >= homePower * 1.15
-    ? `STOLEN BY ${marker.card.shortName}!!`
-    : `DRIBBLE BLOCKED BY ${marker.card.shortName}!!`;
+    ? `DEF ULT · ${marker.card.shortName}`
+    : `STOLEN · ${marker.card.shortName}`;
 
   const subline = chosenUlt
     ? success
-      ? `${chosenUlt.name} beats ${marker.card.shortName}! Chain Shoot/Pass Ult now!`
+      ? `${chosenUlt.name} · CHAIN READY`
       : dribbleLooseRecipient
-      ? `${marker.card.shortName} poked ${chosenUlt.name} loose (${homePower} vs ${awayPower}) — ${dribbleLooseRecipient.actor.card.shortName} grabs it (${
-          looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
-        })`
-      : `${marker.card.shortName} cleanly shut down ${chosenUlt.name} (${homePower} vs ${awayPower}).`
+      ? `${homePower} vs ${awayPower} · ${looseRecoveredByHome ? "YOUR BALL" : "RIVAL BALL"}`
+      : `${chosenUlt.name} · ${homePower} vs ${awayPower}`
     : success
-    ? `${carrier.card.shortName} dribbles forward (+${Math.round(
-        nextDribbleBonus * 100
-      )}%).`
+    ? `+${Math.round(nextDribbleBonus * 100)}% BUILD-UP`
     : dribbleLooseRecipient
-    ? `${marker.card.shortName} deflected the dribble (${homePower} vs ${awayPower}) — loose ball bounces to ${dribbleLooseRecipient.actor.card.shortName} (${
-        looseRecoveredByHome ? "YOUR BALL!" : "Rival ball!"
-      })`
+    ? `${homePower} vs ${awayPower} · ${looseRecoveredByHome ? "YOUR BALL" : "RIVAL BALL"}`
     : rivalDefenseUlt
-    ? `${marker.card.shortName} fired ${rivalDefenseUlt.name} to cleanly steal the ball (${awayPower} vs ${homePower})!`
-    : `High-DEF marker ${marker.card.shortName} (DEF ${marker.computed.stats.def}) cleanly blocked & stole the dribble (${awayPower} vs ${homePower})!`;
+    ? `${rivalDefenseUlt.name} · ${awayPower} vs ${homePower}`
+    : `${awayPower} vs ${homePower}`;
 
   const resolvedBallEndX = success
     ? nextX
@@ -4156,15 +4138,15 @@ export function resolveTacticalShoot(
   const timeStamp = formatMatchMinute(clock.eventMinute, clock.eventAddedMinute);
   const headline = scored
     ? isSuperGoal
-      ? `${chainLabel}SUPER GOAL ${timeStamp}!! ${shooter.card.shortName}`
-      : `${chainLabel}GOAL ${timeStamp}!! ${shooter.card.shortName}`
+      ? `${chainLabel}SUPER GOAL ${timeStamp} · ${shooter.card.shortName}`
+      : `${chainLabel}GOAL ${timeStamp} · ${shooter.card.shortName}`
     : !paInfo.isNearPa
-    ? `TOO FAR FROM PA!! SAVED BY ${stopper.card.shortName}`
-    : `SAVED BY ${stopper.card.shortName}!!`;
+    ? `SAVED · ${stopper.card.shortName} (FAR)`
+    : `SAVED · ${stopper.card.shortName}`;
 
   const subline = scored
     ? `${allActorsInChain.map((a) => a.card.shortName).join(" → ")} · ${homePower} vs ${awayPower}`
-    : `${stopper.card.shortName} stopped ${shooter.card.shortName} (${homePower} vs ${awayPower})`;
+    : `${homePower} vs ${awayPower}`;
 
   const resolution: RoundResolution = {
     round: state.round,
@@ -4253,18 +4235,16 @@ export function resolveTacticalShoot(
       ...resolution,
       outcome: isPerfectBlockToGk ? "HOME_SAVED" : "HOME_CLOSE_MISS",
       headline: !paInfo.isNearPa
-        ? `TOO FAR FROM PA!! SAVED BY ${stopper.card.shortName}`
+        ? `SAVED · ${stopper.card.shortName} (FAR)`
         : isPerfectBlockToGk
         ? stopper.role === "GK"
-          ? `PERFECT SAVE!! GK ${awayGk.card.shortName} CLAIMS IT!`
-          : `PERFECT BLOCK BY ${stopper.card.shortName}!! BALL TO GK ${awayGk.card.shortName}`
-        : `BLOCKED — LOOSE REBOUND!! (${loose.actor.card.shortName})`,
+          ? `SAVE · GK ${awayGk.card.shortName}`
+          : `BLOCK · ${stopper.card.shortName} → GK`
+        : `REBOUND → ${loose.actor.card.shortName}`,
       ballRecovered: reboundToHome,
       subline: isPerfectBlockToGk
-        ? `Perfect block (${homePower} ATK vs ${awayPower} DEF) — ${stopper.card.shortName} stopped ${shooter.card.shortName}, ball safely claimed by GK ${awayGk.card.shortName}!`
-        : `Deflected block (${homePower} ATK vs ${awayPower} DEF) — loose ball randomly bounces to ${loose.actor.card.shortName} (${
-            reboundToHome ? "REBOUND ATTACK!" : "Rival recovers!"
-          })`,
+        ? `${homePower} vs ${awayPower} · GK ${awayGk.card.shortName}`
+        : `${homePower} vs ${awayPower} · ${reboundToHome ? "REBOUND" : "RIVAL BALL"}`,
       ballEndX: loose.actor.pitchX,
       ballEndY: loose.actor.pitchY,
     };
@@ -4882,15 +4862,13 @@ export function resolveTacticalDefense(
         awayPower,
         usedFlow: flowUsed,
         headline: looseRec
-          ? `${isPass ? "PASS" : "DRIBBLE"} BLOCKED — LOOSE BALL → ${looseRec.actor.card.shortName}!!`
+          ? `LOOSE BALL → ${looseRec.actor.card.shortName}`
           : isPass
-          ? `PASS INTERCEPTED!! ${leadHome.card.shortName} STEALS IT!`
-          : `TACKLE STEAL!! ${leadHome.card.shortName} STOPS ${awayActor.card.shortName}!`,
+          ? `INTERCEPT · ${leadHome.card.shortName}`
+          : `STEAL · ${leadHome.card.shortName}`,
         subline: looseRec
-          ? `${leadHome.card.shortName} deflected ${threat.ultName} (${homePower} vs ${awayPower}) — loose ball bounces to ${looseRec.actor.card.shortName} (${
-              recoveredByHome ? "YOUR BALL!" : "Rival recovers!"
-            })`
-          : `Nearby defender ${leadHome.card.shortName} cleanly stole ${threat.ultName} (${homePower} vs ${awayPower}) — Counter-attack!`,
+          ? `${homePower} vs ${awayPower} · ${recoveredByHome ? "YOUR BALL" : "RIVAL BALL"}`
+          : `${homePower} vs ${awayPower} · COUNTER`,
         ballStartX: awayActor.pitchX,
         ballStartY: awayActor.pitchY,
         ballEndX: nextBallX,
@@ -5110,21 +5088,11 @@ export function resolveTacticalDefense(
       headline: isRivalKickoff
         ? `RIVAL KICKOFF → ${newCarrier.card.shortName}`
         : isPass
-        ? `RIVAL PASS → ${newCarrier.card.shortName} (${newPaInfo.isNearPa ? "IN PA RANGE!!" : "ADVANCING"})`
-        : `RIVAL DRIBBLE!! ${awayActor.card.shortName} PUSHES TO ${newPaInfo.isNearPa ? "YOUR PA!!" : "MIDFIELD"}`,
+        ? `RIVAL PASS → ${newCarrier.card.shortName}${newPaInfo.isNearPa ? " (PA)" : ""}`
+        : `RIVAL DRIBBLE · ${awayActor.card.shortName}${newPaInfo.isNearPa ? " → PA" : ""}`,
       subline: isRivalKickoff
-        ? `${awayActor.card.shortName} tapped the kickoff pass cleanly to ${newCarrier.card.shortName}`
-        : isPass
-        ? `${awayActor.card.shortName} ${
-            threat.suppressesDefense && ultParticipants.length === 0
-              ? "suppressed your defense"
-              : `beat ${leadHome.card.shortName}'s press`
-          } (${awayPower} vs ${homePower}) → ${newCarrier.card.shortName}`
-        : `${awayActor.card.shortName} ${
-            threat.suppressesDefense && ultParticipants.length === 0
-              ? "suppressed your defense"
-              : `dribbled past ${leadHome.card.shortName}`
-          } (${awayPower} vs ${homePower})`,
+        ? `${awayActor.card.shortName} → ${newCarrier.card.shortName}`
+        : `${awayPower} vs ${homePower}`,
       ballStartX: awayActor.pitchX,
       ballStartY: awayActor.pitchY,
       ballEndX,
@@ -5425,18 +5393,18 @@ export function resolveTacticalDefense(
   const headline = saved
     ? isPerfectHomeBlockToGk
       ? leadHome.role === "GK"
-        ? `PERFECT SAVE!! GK ${homeGkActor.card.shortName} CLAIMS IT!`
-        : `PERFECT BLOCK!! ${leadHome.card.shortName} → GK ${homeGkActor.card.shortName}`
-      : `BLOCKED — LOOSE REBOUND!! (${looseRecipient?.actor.card.shortName ?? leadHome.card.shortName})`
-    : `RIVAL GOAL ${rivalTimeStamp} — ${awayActor.card.shortName}`;
+        ? `SAVE · GK ${homeGkActor.card.shortName}`
+        : `BLOCK · ${leadHome.card.shortName} → GK`
+      : `REBOUND → ${looseRecipient?.actor.card.shortName ?? leadHome.card.shortName}`
+    : `RIVAL GOAL ${rivalTimeStamp} · ${awayActor.card.shortName}`;
 
   const subline = saved
     ? isPerfectHomeBlockToGk
-      ? `Perfect block by ${leadHome.card.shortName} (${homePower} DEF vs ${awayPower} ATK) — ball safely claimed by GK ${homeGkActor.card.shortName}!`
-      : `Deflected block by ${leadHome.card.shortName} (${homePower} DEF vs ${awayPower} ATK) — loose ball randomly bounces to ${looseRecipient?.actor.card.shortName} (${
-          looseRecipient?.side === "HOME" ? "YOUR BALL!" : "Rival rebound!"
-        })`
-    : `${threat.ultName} broke through (${awayPower} vs ${homePower}).`;
+      ? `${homePower} vs ${awayPower} · GK ${homeGkActor.card.shortName}`
+      : `${homePower} vs ${awayPower} · ${
+          looseRecipient?.side === "HOME" ? "YOUR BALL" : "RIVAL BALL"
+        }`
+    : `${threat.ultName} · ${awayPower} vs ${homePower}`;
 
   const rivalUltShowcase: RivalUltShowcaseData | null =
     !ultVsClash && (Boolean(threat.ultId) || !saved)
