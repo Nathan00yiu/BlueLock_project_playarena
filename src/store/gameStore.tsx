@@ -519,7 +519,7 @@ export function sanitizeHydratedSave(
       CARD_BY_ID[migrateCardId(raw.coverCardId)] &&
       validOwned[migrateCardId(raw.coverCardId)]
         ? migrateCardId(raw.coverCardId)
-        : undefined,
+        : "isagi_n",
     bestMatch:
       raw.bestMatch &&
       typeof raw.bestMatch === "object" &&

@@ -929,24 +929,29 @@ select {
 
   .recruit-get-grid {
     display: grid !important;
-    grid-template-columns: 158px minmax(0, 1fr) !important;
-    gap: 12px !important;
+    grid-template-columns: 162px minmax(0, 1fr) !important;
+    gap: 14px !important;
     align-items: center !important;
-    padding: 8px 12px !important;
+    padding: 8px 14px !important;
+  }
+
+  .recruit-get-grid > * {
+    grid-column: auto !important;
   }
 
   .recruit-card-frame {
-    width: 148px !important;
-    height: 212px !important;
+    width: 152px !important;
+    height: 214px !important;
     display: flex !important;
     align-items: flex-start !important;
     justify-content: center !important;
     margin: 0 auto !important;
+    overflow: visible !important;
   }
 
   .recruit-card-scaler {
-    transform: scale(0.585);
-    transform-origin: top center;
+    transform: scale(0.58) !important;
+    transform-origin: top center !important;
   }
 
   .recruit-char-name {

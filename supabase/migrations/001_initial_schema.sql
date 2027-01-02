@@ -296,19 +296,30 @@ create policy "player_saves_update_own_active"
   using ((auth.uid() = user_id and public.is_active_user()) or public.is_dev())
   with check ((auth.uid() = user_id and public.is_active_user()) or public.is_dev());
 
+-- Safe helper so public_squads RLS can check ACTIVE status without exposing private profiles rows
+create or replace function public.is_profile_active(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = p_user_id
+      and status = 'ACTIVE'
+  );
+$$;
+
+grant execute on function public.is_profile_active(uuid) to authenticated;
+
 -- public_squads policies
 drop policy if exists "public_squads_select_authenticated" on public.public_squads;
 create policy "public_squads_select_authenticated"
   on public.public_squads for select
   to authenticated
-  using (
-    exists (
-      select 1 from public.profiles p
-      where p.id = public_squads.user_id
-        and p.status = 'ACTIVE'
-    )
-    or public.is_dev()
-  );
+  using (public.is_profile_active(user_id) or public.is_dev());
 
 drop policy if exists "public_squads_upsert_own" on public.public_squads;
 create policy "public_squads_upsert_own"

@@ -845,7 +845,7 @@ export default function BlueLockManPullModal({
               ) : (
                 /* PHASE 2: CHARACTER ACQUIRED!! (LARGE FIFA CARD + CHARACTER PROFILE + ULTS) */
                 <>
-                  <div className="relative flex-1 min-h-0 overflow-hidden flex items-center justify-center">
+                  <div className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex items-center justify-center">
                     {/* Background Blurred Ult Art + Rotating Blue Lock Pentagon Crest */}
                     {card.panelImage && (
                       <img
@@ -873,25 +873,27 @@ export default function BlueLockManPullModal({
                       {/* Left: Newly Acquired FIFA Card Slam */}
                       <div className="md:col-span-5 flex items-center justify-center">
                         <div className="recruit-card-frame">
-                          <div className="recruit-card-scaler animate-recruit-card-get">
-                            <FifaCard
-                              card={card}
-                              size="lg"
-                              owned={{
-                                cardId: card.id,
-                                level: 1,
-                                stars: currentRecruit.newStars,
-                                copies: 1,
-                                obtainedAt: 0,
-                              }}
-                              badgeText={
-                                currentRecruit.isNew
-                                  ? "NEW EGOIST!!"
-                                  : currentRecruit.newStars > 0
-                                  ? `LIMIT BREAK ★${currentRecruit.newStars}`
-                                  : "MAX ★5 (+GEMS)"
-                              }
-                            />
+                          <div className="recruit-card-scaler">
+                            <div className="animate-recruit-card-get">
+                              <FifaCard
+                                card={card}
+                                size="lg"
+                                owned={{
+                                  cardId: card.id,
+                                  level: 1,
+                                  stars: currentRecruit.newStars,
+                                  copies: 1,
+                                  obtainedAt: 0,
+                                }}
+                                badgeText={
+                                  currentRecruit.isNew
+                                    ? "NEW EGOIST!!"
+                                    : currentRecruit.newStars > 0
+                                    ? `LIMIT BREAK ★${currentRecruit.newStars}`
+                                    : "MAX ★5 (+GEMS)"
+                                }
+                              />
+                            </div>
                           </div>
                         </div>
                       </div>

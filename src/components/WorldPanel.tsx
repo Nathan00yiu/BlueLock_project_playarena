@@ -260,25 +260,27 @@ export default function WorldPanel({
              DETAILED VIEW: INSPECTING ANOTHER PLAYER'S ACCOUNT & TEAM
              ================================================================ */
           <div
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain grid grid-cols-1 lg:grid-cols-[290px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-manga-white/15"
+            className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-[195px_1fr] md:grid-cols-[240px_1fr] lg:grid-cols-[290px_1fr] divide-y sm:divide-y-0 sm:divide-x divide-manga-white/15 overflow-y-auto sm:overflow-hidden"
             style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
           >
             {/* Cover Character */}
             <div
-              className="relative flex flex-col justify-between p-4 min-h-[300px]"
+              className="relative flex flex-col justify-between p-3 lg:p-4 min-h-[250px] sm:min-h-0 sm:h-full overflow-hidden"
               style={{
                 background: `radial-gradient(ellipse 90% 70% at 50% 35%, ${selectedCover.accentColor}44 0%, rgba(5,9,18,0.92) 72%, #050912 100%)`,
               }}
             >
-              <div className="flex items-center justify-between font-mono text-[10px]">
-                <span className="px-2 py-0.5 bg-pitch/85 border border-manga-white/20 font-bold">
+              <div className="flex items-center justify-between font-mono text-[9px] lg:text-[10px]">
+                <span className="px-1.5 lg:px-2 py-0.5 bg-pitch/85 border border-manga-white/20 font-bold">
                   <span style={{ color: RARITY_META[selectedCover.rarity].color }}>
                     {selectedCover.rarity}
                   </span>{" "}
                   · {selectedCover.bestPosition}
                 </span>
-                <span className="font-impact text-3xl text-manga-white/25">
-                  #{selectedCover.jerseyNumber}
+                <span className="font-impact text-xl lg:text-3xl text-manga-white/25">
+                  {selectedCover.jerseyNumber.startsWith("#")
+                    ? selectedCover.jerseyNumber
+                    : `#${selectedCover.jerseyNumber}`}
                 </span>
               </div>
 
@@ -290,10 +292,10 @@ export default function WorldPanel({
                     owned: buildRemoteOwned(selectedCover.id, selectedSquad.card_stars),
                   })
                 }
-                className="relative flex-1 flex items-end justify-center my-2 min-h-[200px] group cursor-pointer"
+                className="relative flex-1 min-h-0 flex items-end justify-center my-1.5 lg:my-2 group cursor-pointer overflow-hidden"
               >
                 {selectedCover.isStarterFacility ? (
-                  <div className="w-44 h-52">
+                  <div className="h-full max-h-[160px] lg:max-h-[240px] aspect-[7/8]">
                     <FacilityPortrait card={selectedCover} />
                   </div>
                 ) : (
@@ -304,29 +306,32 @@ export default function WorldPanel({
                       selectedCover.panelImage
                     }
                     alt={selectedCover.name}
-                    className="max-h-[260px] lg:max-h-[320px] w-auto object-contain object-bottom drop-shadow-[0_14px_26px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.03]"
+                    className="max-h-full lg:max-h-[320px] w-auto object-contain object-bottom drop-shadow-[0_14px_26px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 )}
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 px-2.5 py-1 bg-pitch/90 border border-ego-cyan/60 font-mono text-[9.5px] font-bold uppercase text-ego-cyan">
+                <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 px-2 py-0.5 bg-pitch/90 border border-ego-cyan/60 font-mono text-[9px] font-bold uppercase text-ego-cyan">
                   INSPECT CARD
                 </span>
               </button>
 
-              <div className="pt-2 border-t border-manga-white/15">
+              <div className="shrink-0 pt-2 border-t border-manga-white/15">
                 <div
-                  className="font-mono text-[9.5px] font-bold uppercase tracking-[0.2em]"
+                  className="font-mono text-[8.5px] lg:text-[9.5px] font-bold uppercase tracking-[0.2em]"
                   style={{ color: selectedCover.accentColor }}
                 >
                   ACE SHOWCASE
                 </div>
-                <div className="font-impact text-2xl font-black uppercase truncate">
+                <div className="font-impact text-xl lg:text-2xl font-black uppercase truncate">
                   {selectedCover.name}
                 </div>
               </div>
             </div>
 
             {/* Account Summary & Clickable 11-Player Team */}
-            <div className="p-4 sm:p-5 space-y-4">
+            <div
+              className="sm:h-full sm:overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-5 space-y-3 lg:space-y-4"
+              style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
+            >
               <div className="border border-ego-cyan/35 bg-[#070d1b]/90 p-4 flex flex-wrap items-center justify-between gap-4 font-mono">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-[10px]">

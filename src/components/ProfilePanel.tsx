@@ -36,30 +36,18 @@ interface LivePvpStanding {
 
 const RARITY_ORDER: Rarity[] = ["UR", "SSR", "SR", "R", "N"];
 
-function resolveDefaultCoverCard(
+function resolveCoverCard(
   ownedCards: Record<string, { cardId: string; level: number; stars: number; copies: number; obtainedAt: number }>,
-  lineup: string[],
   preferredId?: string
 ): CharacterCard {
   if (preferredId && CARD_BY_ID[preferredId] && ownedCards[preferredId]) {
     return CARD_BY_ID[preferredId];
   }
-  // Pick highest-OVR owned collectible card (tie-break by rarity & stars)
-  const ownedList = Object.keys(ownedCards)
-    .map((id) => CARD_BY_ID[id])
-    .filter((c): c is CharacterCard => Boolean(c));
+  return CARD_BY_ID["isagi_n"];
+}
 
-  if (ownedList.length > 0) {
-    ownedList.sort((a, b) => {
-      const ovrA = computeCardStats(a, ownedCards[a.id]).ovr;
-      const ovrB = computeCardStats(b, ownedCards[b.id]).ovr;
-      if (ovrB !== ovrA) return ovrB - ovrA;
-      return RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity);
-    });
-    return ownedList[0];
-  }
-
-  return CARD_BY_ID[lineup[9]] ?? CARD_BY_ID["isagi_n"];
+function formatJerseyNumber(jersey: string): string {
+  return jersey.startsWith("#") ? jersey : `#${jersey}`;
 }
 
 export default function ProfilePanel({
@@ -128,8 +116,8 @@ export default function ProfilePanel({
   }, [open, user]);
 
   const coverCard = useMemo(
-    () => resolveDefaultCoverCard(state.ownedCards, state.lineup, state.coverCardId),
-    [state.ownedCards, state.lineup, state.coverCardId]
+    () => resolveCoverCard(state.ownedCards, state.coverCardId),
+    [state.ownedCards, state.coverCardId]
   );
   const coverOwned = state.ownedCards[coverCard.id];
   const coverStats = useMemo(
@@ -278,10 +266,10 @@ export default function ProfilePanel({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-manga-white/15 bg-pitch/95">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-3.5 sm:px-5 lg:px-6 py-2 sm:py-2.5 lg:py-3.5 border-b border-manga-white/15 bg-pitch/95">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="inline-block w-3 h-3 shrink-0"
+              className="inline-block w-2.5 h-2.5 lg:w-3 lg:h-3 shrink-0"
               style={{
                 backgroundColor: coverCard.accentColor,
                 boxShadow: `0 0 14px ${coverCard.accentColor}`,
@@ -289,12 +277,12 @@ export default function ProfilePanel({
               }}
             />
             <div className="min-w-0">
-              <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase truncate">
+              <div className="font-mono text-[8.5px] lg:text-[10px] tracking-[0.22em] text-ego-cyan uppercase truncate">
                 BLUE LOCK // EGOIST LICENSE CARD
               </div>
               <h2
                 id="profile-panel-title"
-                className="font-impact text-2xl sm:text-4xl font-black uppercase tracking-wide leading-none mt-0.5 truncate"
+                className="font-impact text-xl sm:text-2xl lg:text-4xl font-black uppercase tracking-wide leading-none mt-0.5 truncate"
               >
                 PLAYER PROFILE
               </h2>
@@ -309,7 +297,7 @@ export default function ProfilePanel({
                   onClose();
                   onOpenWorld();
                 }}
-                className="min-h-[38px] px-3 py-1.5 border border-ego-cyan/55 text-ego-cyan hover:bg-ego-cyan/15 font-mono text-[10px] font-bold uppercase tracking-[0.14em] transition-colors"
+                className="min-h-[32px] lg:min-h-[38px] px-2.5 lg:px-3 py-1 lg:py-1.5 border border-ego-cyan/55 text-ego-cyan hover:bg-ego-cyan/15 font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.14em] transition-colors"
               >
                 WORLD &rarr;
               </button>
@@ -317,23 +305,23 @@ export default function ProfilePanel({
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 min-h-[38px] px-3 py-1.5 border border-manga-white/25 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+              className="shrink-0 min-h-[32px] lg:min-h-[38px] px-2.5 lg:px-3 py-1 lg:py-1.5 border border-manga-white/25 font-mono text-[9.5px] lg:text-[10px] font-bold uppercase tracking-[0.16em] text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan transition-colors"
             >
               CLOSE [X]
             </button>
           </div>
         </div>
 
-        {/* Main Content Grid */}
+        {/* Main Content Grid — side-by-side 2-column layout on mobile landscape AND desktop */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain grid grid-cols-1 lg:grid-cols-[310px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-manga-white/15"
+          className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-[195px_1fr] md:grid-cols-[245px_1fr] lg:grid-cols-[310px_1fr] divide-y sm:divide-y-0 sm:divide-x divide-manga-white/15 overflow-y-auto sm:overflow-hidden"
           style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
         >
           {/* ================================================================
               LEFT COLUMN: ACCOUNT COVER CHARACTER SHOWCASE
              ================================================================ */}
           <div
-            className="relative flex flex-col justify-between overflow-hidden min-h-[320px] lg:min-h-full p-4"
+            className="relative flex flex-col justify-between overflow-hidden min-h-[260px] sm:min-h-0 sm:h-full p-3 lg:p-4"
             style={{
               background: `radial-gradient(ellipse 90% 70% at 50% 35%, ${coverCard.accentColor}44 0%, rgba(5,9,18,0.92) 72%, #050912 100%)`,
             }}
@@ -345,9 +333,9 @@ export default function ProfilePanel({
             />
 
             {/* Top Cover Badges */}
-            <div className="relative z-10 flex items-start justify-between gap-2">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-pitch/85 border border-manga-white/20 font-mono text-[9.5px] font-bold uppercase tracking-[0.16em]">
+            <div className="relative z-10 flex items-start justify-between gap-1.5">
+              <div className="space-y-0.5 lg:space-y-1">
+                <div className="inline-flex items-center gap-1 px-1.5 lg:px-2 py-0.5 bg-pitch/85 border border-manga-white/20 font-mono text-[8.5px] lg:text-[9.5px] font-bold uppercase tracking-[0.12em] lg:tracking-[0.16em]">
                   <span style={{ color: coverMeta.color }}>{coverCard.rarity}</span>
                   <span className="text-manga-white/40">//</span>
                   <span className="text-manga-white">{coverCard.bestPosition}</span>
@@ -355,14 +343,14 @@ export default function ProfilePanel({
                   <span className="text-emerald-300">OVR {coverStats.ovr}</span>
                 </div>
                 {coverOwned && coverOwned.stars > 0 && (
-                  <div className="font-mono text-[11px] text-amber-300 tracking-wider drop-shadow">
+                  <div className="font-mono text-[10px] lg:text-[11px] text-amber-300 tracking-wider drop-shadow">
                     {"★".repeat(coverOwned.stars)}
                     {"☆".repeat(5 - coverOwned.stars)}
                   </div>
                 )}
               </div>
-              <span className="font-impact text-3xl font-black text-manga-white/25 leading-none select-none">
-                #{coverCard.jerseyNumber}
+              <span className="font-impact text-xl lg:text-3xl font-black text-manga-white/25 leading-none select-none">
+                {formatJerseyNumber(coverCard.jerseyNumber)}
               </span>
             </div>
 
@@ -371,34 +359,34 @@ export default function ProfilePanel({
               type="button"
               onClick={() => setInspectedCard(coverCard)}
               title={`Inspect ${coverCard.name}`}
-              className="relative z-10 flex-1 flex items-end justify-center my-2 min-h-[210px] lg:min-h-[290px] cursor-pointer group"
+              className="relative z-10 flex-1 min-h-0 flex items-end justify-center my-1.5 lg:my-2 cursor-pointer group overflow-hidden"
             >
               {coverCard.isStarterFacility ? (
-                <div className="w-48 h-56 transition-transform duration-300 group-hover:scale-[1.03]">
+                <div className="h-full max-h-[160px] md:max-h-[210px] lg:max-h-[260px] aspect-[7/8]">
                   <FacilityPortrait card={coverCard} />
                 </div>
               ) : (
                 <img
                   src={coverArtSrc}
                   alt={coverCard.name}
-                  className="max-h-[260px] lg:max-h-[340px] w-auto object-contain object-bottom drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="max-h-full lg:max-h-[340px] w-auto object-contain object-bottom drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               )}
-              <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-3 px-2.5 py-1 bg-pitch/90 border border-ego-cyan/60 font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-ego-cyan">
+              <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 px-2 py-0.5 bg-pitch/90 border border-ego-cyan/60 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ego-cyan">
                 INSPECT CARD
               </span>
             </button>
 
             {/* Bottom Nameplate + Change Cover Button */}
-            <div className="relative z-10 space-y-2.5 pt-2 border-t border-manga-white/15 bg-gradient-to-t from-[#050912]/95 via-[#050912]/70 to-transparent -mx-4 -mb-4 px-4 pb-4">
+            <div className="relative z-10 shrink-0 space-y-2 pt-2 border-t border-manga-white/15 bg-gradient-to-t from-[#050912]/95 via-[#050912]/70 to-transparent -mx-3 -mb-3 px-3 pb-3 lg:-mx-4 lg:-mb-4 lg:px-4 lg:pb-4">
               <div>
                 <div
-                  className="font-mono text-[9.5px] font-bold uppercase tracking-[0.22em]"
+                  className="font-mono text-[8.5px] lg:text-[9.5px] font-bold uppercase tracking-[0.18em] truncate"
                   style={{ color: coverCard.accentColor }}
                 >
-                  COVER EGOIST // {coverCard.epithet}
+                  COVER // {coverCard.epithet}
                 </div>
-                <div className="font-impact text-2xl sm:text-3xl font-black uppercase tracking-wide leading-tight truncate">
+                <div className="font-impact text-lg sm:text-xl lg:text-3xl font-black uppercase tracking-wide leading-tight truncate">
                   {coverCard.name}
                 </div>
               </div>
@@ -406,9 +394,9 @@ export default function ProfilePanel({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="manga-cut-badge w-full min-h-[38px] bg-manga-white/10 hover:bg-ego-cyan hover:text-pitch border border-ego-cyan/60 text-ego-cyan font-mono text-[10.5px] font-bold uppercase tracking-[0.18em] transition-all"
+                className="manga-cut-badge w-full min-h-[32px] lg:min-h-[38px] bg-manga-white/10 hover:bg-ego-cyan hover:text-pitch border border-ego-cyan/60 text-ego-cyan font-mono text-[9px] lg:text-[10.5px] font-bold uppercase tracking-[0.14em] lg:tracking-[0.18em] transition-all"
               >
-                CHANGE COVER CHARACTER
+                CHANGE COVER
               </button>
             </div>
           </div>
@@ -416,7 +404,10 @@ export default function ProfilePanel({
           {/* ================================================================
               RIGHT COLUMN: ACCOUNT INFO, CURRENT TEAM, RECORDS & COLLECTION
              ================================================================ */}
-          <div className="p-4 sm:p-5 space-y-4">
+          <div
+            className="sm:h-full sm:overflow-y-auto overscroll-contain p-3 sm:p-4 lg:p-5 space-y-3 lg:space-y-4"
+            style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
+          >
             {/* 1. Account Detail / Player ID */}
             <section className="border border-ego-cyan/35 bg-[#070d1b]/90 p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">

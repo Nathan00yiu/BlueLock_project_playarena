@@ -48,9 +48,7 @@ export default function NavigationHud({
   const coverCard =
     (state.coverCardId && state.ownedCards[state.coverCardId]
       ? CARD_BY_ID[state.coverCardId]
-      : null) ??
-    CARD_BY_ID[state.lineup[9]] ??
-    CARD_BY_ID["isagi_n"];
+      : null) ?? CARD_BY_ID["isagi_n"];
   const coverThumb = coverCard?.thumbImage || coverCard?.cutoutImage || coverCard?.panelImage;
 
   const collectedCount = COLLECTIBLE_CARDS.filter(
