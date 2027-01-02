@@ -348,7 +348,7 @@ select {
     display: grid !important;
     grid-template-columns: 158px minmax(0, 1fr) !important;
     gap: 12px !important;
-    align-items: start !important;
+    align-items: stretch !important;
     grid-template-rows: minmax(0, 1fr) !important;
     flex: 1 1 0% !important;
     min-height: 0 !important;
@@ -379,9 +379,15 @@ select {
 
   .cpm-right {
     overflow-y: auto !important;
+    overflow-x: hidden !important;
+    align-self: stretch !important;
+    height: 100% !important;
     max-height: none !important;
     min-height: 0 !important;
     padding-right: 4px !important;
+    touch-action: pan-y !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .cpm-right > * + * {
@@ -389,7 +395,7 @@ select {
   }
 
   .cpm-panel-banner {
-    height: 52px !important;
+    height: 64px !important;
   }
 
   .cpm-ult-grid {
@@ -849,6 +855,8 @@ select {
   }
 
   .blm-reveal-shell {
+    width: 100%;
+    min-width: 0;
     margin-top: 0 !important;
     margin-bottom: 0 !important;
     height: calc(var(--app-vvh, 100dvh) - 12px);
@@ -877,26 +885,30 @@ select {
   .blm-reveal-scroll {
     flex: 1 1 0%;
     min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    min-width: 0;
+    overflow: hidden;
     padding-top: 6px;
     padding-bottom: 6px;
   }
 
   .blm-reveal-grid {
+    width: 100%;
+    min-width: 0;
     margin-top: 0 !important;
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 8px !important;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 6px !important;
+    overflow: hidden;
   }
 
   .blm-reveal-card {
-    width: 94px;
-    height: 135px;
+    width: 84px;
+    height: 120px;
     transform-origin: top center;
   }
 
   .blm-reveal-card > * {
-    transform: scale(0.68) !important;
+    transform: scale(0.6) !important;
     transform-origin: top center !important;
   }
 
