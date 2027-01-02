@@ -109,15 +109,18 @@ select {
   .landscape-nav-header > div {
     padding-top: 3px !important;
     padding-bottom: 3px !important;
-    gap: 6px !important;
+    gap: 4px !important;
+  }
+
+  .landscape-nav-header nav {
+    touch-action: pan-x;
   }
 
   .landscape-nav-header nav button,
   .landscape-nav-header button {
     min-height: 26px !important;
     min-width: 26px !important;
-    padding-top: 2px !important;
-    padding-bottom: 2px !important;
+    padding: 2px 6px !important;
     font-size: 9px !important;
   }
 
@@ -915,6 +918,84 @@ select {
   .blm-reveal-footer {
     display: none !important;
   }
+
+  /* SSR/UR Scout Recruit Animation: zero-scroll mobile landscape fit */
+  .recruit-shell {
+    height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+    max-height: calc(var(--app-vvh, 100dvh) - 12px) !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .recruit-get-grid {
+    display: grid !important;
+    grid-template-columns: 158px minmax(0, 1fr) !important;
+    gap: 12px !important;
+    align-items: center !important;
+    padding: 8px 12px !important;
+  }
+
+  .recruit-card-frame {
+    width: 148px !important;
+    height: 212px !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    margin: 0 auto !important;
+  }
+
+  .recruit-card-scaler {
+    transform: scale(0.585);
+    transform-origin: top center;
+  }
+
+  .recruit-char-name {
+    font-size: 26px !important;
+    line-height: 0.95 !important;
+  }
+
+  /* Start Menu compact mobile-landscape fit (e.g. 844x390, 667x375) */
+  .start-menu-stage {
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+
+  .start-menu-eyebrow {
+    margin-bottom: 6px !important;
+  }
+
+  .start-menu-title {
+    font-size: clamp(2.4rem, 11.5vh, 3.6rem) !important;
+  }
+
+  .start-menu-divider {
+    margin-top: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .start-menu-actions {
+    max-width: 248px !important;
+    gap: 8px !important;
+  }
+
+  .start-menu-btn-primary {
+    min-height: 44px !important;
+    font-size: 1.25rem !important;
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+  }
+
+  .start-menu-btn-secondary {
+    min-height: 38px !important;
+    font-size: 0.75rem !important;
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+  }
+
+  .start-menu-hint,
+  .start-menu-hud-meta {
+    display: none !important;
+  }
 }
 
 /* Safe-area inset helpers for iPhone Notch / Dynamic Island & Home Indicator */
@@ -1091,6 +1172,82 @@ select {
 
 .animate-ult-verdict-stamp {
   animation: ult-verdict-stamp 0.42s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+}
+
+@keyframes ult-autoskip-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-ult-autoskip-drain {
+  transform-origin: left center;
+  animation-name: ult-autoskip-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* =========================================================================
+   Scout SSR / UR Recruit Animation Keyframes
+   ========================================================================= */
+@keyframes recruit-flash-burst {
+  0% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-recruit-flash {
+  animation: recruit-flash-burst 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes recruit-panel-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) skewX(-3deg);
+    filter: brightness(2.2);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.99) skewX(0deg);
+    filter: brightness(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) skewX(0deg);
+    filter: brightness(1);
+  }
+}
+
+.animate-recruit-panel-slam {
+  animation: recruit-panel-slam 0.52s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes recruit-card-get {
+  0% {
+    opacity: 0;
+    transform: scale(1.32) translateY(-18px) rotate(-4deg);
+    filter: brightness(2.4);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.96) translateY(3px) rotate(1deg);
+    filter: brightness(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+
+.animate-recruit-card-get {
+  animation: recruit-card-get 0.58s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes hologram-shatter {
@@ -1346,6 +1503,541 @@ select {
   animation: score-plus-one 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* =========================================================================
+   Start Menu — Blue Lock Kinetic Title Screen Animations
+   ========================================================================= */
+@keyframes start-emblem-enter {
+  0% {
+    opacity: 0;
+    transform: scale(1.24);
+    filter: brightness(2) drop-shadow(0 0 42px rgba(0, 209, 255, 0.85));
+  }
+  65% {
+    opacity: 0.42;
+    transform: scale(0.985);
+    filter: brightness(1.15) drop-shadow(0 0 28px rgba(0, 209, 255, 0.45));
+  }
+  100% {
+    opacity: 0.34;
+    transform: scale(1);
+    filter: brightness(1) drop-shadow(0 0 22px rgba(0, 209, 255, 0.3));
+  }
+}
+
+@keyframes start-emblem-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: scale(1.032);
+    opacity: 0.44;
+  }
+}
+
+@keyframes start-ring-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes start-ring-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes start-pulse-wave {
+  0% {
+    transform: scale(0.76);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.52;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes start-slash-beam {
+  0% {
+    transform: translateX(-115%) rotate(-6.5deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(115%) rotate(-6.5deg);
+    opacity: 0;
+  }
+}
+
+@keyframes start-fade-down {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes start-title-slam-top {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(1.08) skewX(-5deg);
+    letter-spacing: 0.08em;
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(0.995) skewX(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) skewX(0deg);
+    letter-spacing: -0.035em;
+  }
+}
+
+@keyframes start-title-slam-bottom {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 18px, 0) scale(1.1) skewX(-7deg);
+    letter-spacing: 0.14em;
+    filter: brightness(1.9) drop-shadow(0 0 36px rgba(0, 209, 255, 0.95));
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(2px, -1px, 0) scale(0.99) skewX(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) skewX(0deg);
+    letter-spacing: -0.035em;
+    filter: brightness(1) drop-shadow(0 0 26px rgba(0, 209, 255, 0.42));
+  }
+}
+
+@keyframes start-divider-draw {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes start-btn-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) skewX(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) skewX(0deg);
+  }
+}
+
+@keyframes start-hud-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes start-sheen {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+  }
+  38%,
+  100% {
+    transform: translateX(280%) skewX(-24deg);
+  }
+}
+
+@keyframes start-arena-shimmer {
+  0%,
+  72% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes start-chevron-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes start-hint-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.82;
+  }
+}
+
+@keyframes start-core-glow {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+.animate-start-emblem {
+  animation:
+    start-emblem-enter 0.75s cubic-bezier(0.16, 1, 0.3, 1) both,
+    start-emblem-breathe 5.6s ease-in-out 0.85s infinite;
+}
+
+.animate-start-ring-cw {
+  animation: start-ring-cw 44s linear infinite;
+}
+
+.animate-start-ring-ccw {
+  animation: start-ring-ccw 30s linear infinite;
+}
+
+.animate-start-pulse-wave {
+  animation: start-pulse-wave 3.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-start-pulse-wave-delayed {
+  animation: start-pulse-wave 3.8s cubic-bezier(0.16, 1, 0.3, 1) 1.9s infinite;
+}
+
+.animate-start-slash {
+  animation: start-slash-beam 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+.animate-start-eyebrow {
+  animation: start-fade-down 0.48s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+.animate-start-title-top {
+  animation: start-title-slam-top 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+.animate-start-title-bottom {
+  animation: start-title-slam-bottom 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+}
+
+.animate-start-divider {
+  animation: start-divider-draw 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.34s both;
+}
+
+.animate-start-btn-1 {
+  animation: start-btn-rise 0.46s cubic-bezier(0.16, 1, 0.3, 1) 0.38s both;
+}
+
+.animate-start-btn-2 {
+  animation: start-btn-rise 0.46s cubic-bezier(0.16, 1, 0.3, 1) 0.47s both;
+}
+
+.animate-start-hud {
+  animation: start-hud-fade 0.65s ease-out 0.28s both;
+}
+
+.animate-start-sheen {
+  animation: start-sheen 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.start-arena-text {
+  background-image: linear-gradient(
+    112deg,
+    #00d1ff 0%,
+    #00d1ff 38%,
+    #e8fbff 50%,
+    #00d1ff 62%,
+    #26b4ff 100%
+  );
+  background-size: 260% 100%;
+  background-position: 200% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: start-arena-shimmer 5.2s ease-in-out 1.1s infinite;
+}
+
+.animate-start-core-glow {
+  animation: start-core-glow 4.8s ease-in-out infinite;
+}
+
+.animate-start-hint {
+  animation: start-hint-pulse 2.6s ease-in-out 0.9s infinite;
+}
+
+.group:hover .start-chevron-run,
+.group:focus-visible .start-chevron-run {
+  animation: start-chevron-nudge 0.65s ease-in-out infinite;
+}
+
+/* =========================================================================
+   Game-Wide Blue Lock Blue Design System & Kinetic Animations
+   ========================================================================= */
+.bl-hero {
+  position: relative;
+  background:
+    radial-gradient(ellipse 75% 110% at 12% 0%, rgba(0, 102, 255, 0.22), transparent 58%),
+    radial-gradient(ellipse 55% 90% at 92% 100%, rgba(0, 209, 255, 0.14), transparent 62%),
+    linear-gradient(155deg, rgba(6, 15, 30, 0.94) 0%, rgba(5, 7, 13, 0.96) 100%);
+  border-color: rgba(0, 209, 255, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 209, 255, 0.35),
+    0 14px 40px rgba(0, 8, 22, 0.55);
+}
+
+.bl-hero::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    #00d1ff 0%,
+    #0066ff 42%,
+    rgba(0, 209, 255, 0.22) 82%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.bl-panel {
+  position: relative;
+  background: linear-gradient(
+    160deg,
+    rgba(7, 16, 32, 0.92) 0%,
+    rgba(5, 7, 12, 0.95) 100%
+  );
+  border-color: rgba(0, 209, 255, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 209, 255, 0.16),
+    0 10px 28px rgba(0, 6, 18, 0.45);
+}
+
+.bl-card {
+  position: relative;
+  background: linear-gradient(
+    160deg,
+    rgba(7, 16, 32, 0.92) 0%,
+    rgba(5, 7, 12, 0.96) 100%
+  );
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    box-shadow 240ms ease;
+}
+
+.bl-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 12px 30px rgba(0, 12, 32, 0.6),
+    0 0 24px rgba(0, 209, 255, 0.2);
+}
+
+.bl-btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.bl-btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  left: -45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  transform: skewX(-24deg);
+  animation: start-sheen 4.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.bl-nav-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 16, 34, 0.97) 0%,
+    rgba(5, 7, 13, 0.95) 100%
+  );
+  box-shadow:
+    0 8px 28px rgba(0, 8, 22, 0.65),
+    0 1px 0 rgba(0, 209, 255, 0.24);
+}
+
+@keyframes bl-view-enter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Opacity-only on view sections so position:fixed modals inside never get trapped by a transform containing block */
+.animate-view-enter {
+  animation: bl-view-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes bl-stagger-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-stagger-in {
+  animation: bl-stagger-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(min(var(--stagger-i, 0), 10) * 42ms);
+}
+
+@keyframes bl-modal-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-modal-pop {
+  animation: bl-modal-pop 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes bl-marching-dash {
+  from {
+    stroke-dashoffset: 8;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-marching-dash {
+  animation: bl-marching-dash 2.6s linear infinite;
+}
+
+@keyframes bl-ball-aura {
+  0%,
+  100% {
+    box-shadow:
+      0 0 12px rgba(0, 209, 255, 0.85),
+      0 0 24px rgba(0, 102, 255, 0.5),
+      0 2px 6px rgba(0, 0, 0, 0.75);
+  }
+  50% {
+    box-shadow:
+      0 0 20px rgba(0, 209, 255, 1),
+      0 0 34px rgba(0, 102, 255, 0.72),
+      0 2px 6px rgba(0, 0, 0, 0.75);
+  }
+}
+
+.animate-ball-aura {
+  animation: bl-ball-aura 1.7s ease-in-out infinite;
+}
+
+@keyframes bl-bar-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.bl-progress-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.bl-progress-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  animation: bl-bar-shimmer 2.6s ease-in-out infinite;
+}
+
+@keyframes infinity-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes infinity-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 4px rgba(52, 211, 153, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(0, 209, 255, 0.95));
+  }
+}
+
+.animate-infinity-flow {
+  animation: infinity-flow 2.8s linear infinite;
+}
+
+.animate-infinity-flow-idle {
+  animation: infinity-flow 6.5s linear infinite;
+}
+
+.animate-infinity-glow {
+  animation: infinity-glow 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .selection-arrow,
   .selection-arrow-chevron,
@@ -1359,8 +2051,59 @@ select {
   .animate-cutin-slam,
   .animate-ult-intro-reveal,
   .animate-ult-verdict-stamp,
-  .animate-phone-rotate {
-    animation: none;
+  .animate-phone-rotate,
+  .animate-start-emblem,
+  .animate-start-ring-cw,
+  .animate-start-ring-ccw,
+  .animate-start-pulse-wave,
+  .animate-start-pulse-wave-delayed,
+  .animate-start-slash,
+  .animate-start-eyebrow,
+  .animate-start-title-top,
+  .animate-start-title-bottom,
+  .animate-start-divider,
+  .animate-start-btn-1,
+  .animate-start-btn-2,
+  .animate-start-hud,
+  .animate-start-sheen,
+  .animate-start-core-glow,
+  .animate-start-hint,
+  .start-arena-text,
+  .start-chevron-run,
+  .animate-view-enter,
+  .animate-stagger-in,
+  .animate-modal-pop,
+  .animate-marching-dash,
+  .animate-ball-aura,
+  .animate-recruit-panel-slam,
+  .animate-recruit-card-get,
+  .animate-infinity-flow,
+  .animate-infinity-flow-idle,
+  .animate-infinity-glow {
+    animation: none !important;
     opacity: 1;
+  }
+
+  .animate-recruit-flash {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .bl-btn-sheen::after,
+  .bl-progress-shimmer::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .animate-start-slash,
+  .animate-start-pulse-wave,
+  .animate-start-pulse-wave-delayed,
+  .animate-start-sheen {
+    opacity: 0 !important;
+  }
+
+  .start-arena-text {
+    color: #00d1ff;
+    background-image: none;
   }
 }

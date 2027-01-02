@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatMatchMinute,
   type RivalUltShowcaseData,
@@ -16,6 +16,7 @@ import {
   type GameSpeed,
 } from "@/engine/ultPresentation";
 import { FacilityPortrait } from "./FifaCard";
+import { arenaAudio } from "@/lib/audio";
 
 interface UltVsClashOverlayProps {
   resolution: RoundResolution;
@@ -28,6 +29,7 @@ interface UltVsClashOverlayProps {
 
 const CLASH_INTRO_MS = 1150;
 const RIVAL_INTRO_MS = 1050;
+const RESULT_AUTO_SKIP_MS = 2000;
 
 /**
  * Standalone Goal Celebration Popup — shown RIGHT AFTER the ball visibly hits the net!
@@ -376,14 +378,32 @@ export default function UltVsClashOverlay({
     return () => window.clearTimeout(t);
   }, [stage, gameSpeed]);
 
+  const clashAutoSkipMs = Math.round(
+    scaleByGameSpeed(RESULT_AUTO_SKIP_MS, gameSpeed)
+  );
+
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  // Play Step 2 Clash Verdict impact audio right as both Ult panels & winner stamp land!
   useEffect(() => {
-    if (stage !== "REVEALED" || !isGoal || deferGoalCelebration) return;
-    const t = window.setTimeout(
-      () => setStage("GOAL_CELEBRATION"),
-      Math.round(scaleByGameSpeed(1400, gameSpeed))
-    );
+    if (stage !== "REVEALED") return;
+    arenaAudio.playUltVerdict(homeWon, true);
+  }, [stage, homeWon]);
+
+  useEffect(() => {
+    if (stage !== "REVEALED") return;
+    if (isGoal && !deferGoalCelebration) {
+      const t = window.setTimeout(
+        () => setStage("GOAL_CELEBRATION"),
+        Math.round(scaleByGameSpeed(1400, gameSpeed))
+      );
+      return () => window.clearTimeout(t);
+    }
+    // Auto-skip after 2 seconds (scaled by gameSpeed) — no need to click Watch Play!
+    const t = window.setTimeout(() => onDismissRef.current(), clashAutoSkipMs);
     return () => window.clearTimeout(t);
-  }, [stage, isGoal, deferGoalCelebration, gameSpeed]);
+  }, [stage, isGoal, deferGoalCelebration, gameSpeed, clashAutoSkipMs]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -611,7 +631,6 @@ export default function UltVsClashOverlay({
         style={{
           borderColor: homeWon ? "#00FFA3" : "#FF1E56",
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Top Clash Header */}
         <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
@@ -793,7 +812,21 @@ export default function UltVsClashOverlay({
         </div>
 
         {/* Bottom Power Bar & Clear Success / Failed Verdict */}
-        <div className="ovl-footer shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3.5 space-y-2">
+        <div className="ovl-footer relative shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3.5 space-y-2">
+          {/* Auto-skip 2s progress line */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-manga-white/10 overflow-hidden"
+          >
+            <div
+              className="h-full w-full animate-ult-autoskip-drain"
+              style={{
+                backgroundColor: homeWon ? "#00FFA3" : "#FF1E56",
+                animationDuration: `${clashAutoSkipMs}ms`,
+              }}
+            />
+          </div>
+
           <div className="w-full h-2.5 bg-rose-500/75 border border-manga-white/25 overflow-hidden flex">
             <div
               className="h-full bg-ego-cyan transition-all duration-500"
@@ -816,13 +849,9 @@ export default function UltVsClashOverlay({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleAdvance}
-              className="manga-cut-badge shrink-0 px-5 py-2 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
-            >
-              WATCH PLAY &rarr;
-            </button>
+            <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
+              AUTO · TAP TO SKIP
+            </span>
           </div>
         </div>
       </div>
@@ -880,6 +909,25 @@ export function RivalUltOverlay({
     );
     return () => window.clearTimeout(t);
   }, [stage, gameSpeed]);
+
+  // Play Step 2 Rival Ult Verdict impact audio right as the rival Ult panel & stamp land!
+  useEffect(() => {
+    if (stage !== "RESULT") return;
+    arenaAudio.playUltVerdict(!verdict.succeeded, false);
+  }, [stage, verdict.succeeded]);
+
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  // Auto-skip Rival Ult Result after 2 seconds (scaled by gameSpeed) — no need to click Watch Play!
+  const rivalAutoSkipMs = Math.round(
+    scaleByGameSpeed(RESULT_AUTO_SKIP_MS, gameSpeed)
+  );
+  useEffect(() => {
+    if (stage !== "RESULT") return;
+    const t = window.setTimeout(() => onDismissRef.current(), rivalAutoSkipMs);
+    return () => window.clearTimeout(t);
+  }, [stage, rivalAutoSkipMs]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1062,7 +1110,6 @@ export function RivalUltOverlay({
           borderColor: verdict.accentColor,
           boxShadow: `0 0 85px ${verdict.accentColor}60`,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="ovl-header shrink-0 bg-pitch/95 border-b border-manga-white/15 px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em]">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -1151,7 +1198,21 @@ export function RivalUltOverlay({
           </div>
         </div>
 
-        <div className="ovl-footer shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="ovl-footer relative shrink-0 bg-pitch/95 border-t border-manga-white/15 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+          {/* Auto-skip 2s progress line */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-manga-white/10 overflow-hidden"
+          >
+            <div
+              className="h-full w-full animate-ult-autoskip-drain"
+              style={{
+                backgroundColor: verdict.accentColor,
+                animationDuration: `${rivalAutoSkipMs}ms`,
+              }}
+            />
+          </div>
+
           <div className="font-mono text-xs text-manga-white/80">
             <span className="text-rose-400 font-bold mr-2">
               RIVAL ULT PWR {rivalUlt.power}
@@ -1161,13 +1222,9 @@ export function RivalUltOverlay({
               YOUR PWR {resolution.homePower}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="manga-cut-badge px-6 py-2 bg-rose-500 text-manga-white font-mono text-xs font-bold uppercase tracking-wider hover:bg-rose-400"
-          >
-            {rivalUlt.ultCategory === "SHOOT" ? "WATCH SHOT →" : "WATCH PLAY →"}
-          </button>
+          <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
+            AUTO · TAP TO SKIP
+          </span>
         </div>
       </div>
     </div>

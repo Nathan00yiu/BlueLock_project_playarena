@@ -56,6 +56,28 @@ export type CharacterKey =
   | "teddy"
   | "onazi"
   | "bluelockman"
+  | "iemon"
+  | "fukaku"
+  | "blake"
+  | "silva"
+  | "nio"
+  | "darai"
+  | "neru"
+  | "bello"
+  | "oboabona"
+  | "leyden"
+  | "exum"
+  | "imamura"
+  | "keisuke_wanima"
+  | "luna"
+  | "cavasoz"
+  | "grim"
+  | "gesner"
+  | "kuso"
+  | "lockhart"
+  | "kira"
+  | "okawa"
+  | "junichi_wanima"
   | "facility_dfl"
   | "facility_dfc"
   | "facility_dfr";
@@ -304,6 +326,62 @@ export const COMBO_SYNERGIES: ComboSynergy[] = [
     bonusPct: 0.2,
     accentColor: "#60A5FA",
   },
+  {
+    id: "world_five_speed_scion",
+    members: ["loki", "luna"],
+    title: "WORLD FIVE // GODSPEED × ROYAL SCION",
+    playline: "Leonardo Luna toys with the backline and slips a silky through-ball into Loki's supersonic lane!",
+    bonusPct: 0.22,
+    accentColor: "#38BDF8",
+  },
+  {
+    id: "world_five_power_wall",
+    members: ["blake", "silva"],
+    title: "WORLD FIVE // GOAL JUNKIE × HEAVY TANK",
+    playline: "Adam Blake and Dada Silva crush the striker's advance with terrifying world-class physique!",
+    bonusPct: 0.21,
+    accentColor: "#EF4444",
+  },
+  {
+    id: "world_five_magic_axis",
+    members: ["luna", "cavasoz"],
+    title: "WORLD FIVE // RE AL SCION × ZERO-ERROR KICK",
+    playline: "Pablo Cavasoz bends a pinpoint curler straight into Leonardo Luna's effortless stride!",
+    bonusPct: 0.21,
+    accentColor: "#E2E8F0",
+  },
+  {
+    id: "wanima_twins",
+    members: ["junichi_wanima", "keisuke_wanima"],
+    title: "TEAM W // EYE CONTACT SYNCHRO",
+    playline: "The Wanima twins lock eyes across the pitch to execute a zero-tell one-two ambush!",
+    bonusPct: 0.14,
+    accentColor: "#FBBF24",
+  },
+  {
+    id: "nigeria_eagles",
+    members: ["onazi", "kuso"],
+    title: "NIGERIA U-20 // SKY EAGLE × PLAYMAKER",
+    playline: "Godwin Kuso slices past the press and floats a pinpoint lob for Onazi's sky-high volley!",
+    bonusPct: 0.17,
+    accentColor: "#34D399",
+  },
+  {
+    id: "england_u20_vanguard",
+    members: ["teddy", "lockhart"],
+    title: "ENGLAND U-20 // RAINBOW KNIGHT × IRON MAN",
+    playline: "Robin Lockhart bulldozes through midfield and releases Teddy Knight down the open flank!",
+    bonusPct: 0.19,
+    accentColor: "#E11D48",
+  },
+  {
+    id: "japan_u20_iron_wall",
+    members: ["aiku", "nio"],
+    title: "JAPAN U-20 // SERPENT × DOBERMAN",
+    playline: "Kazuma Nio locks onto the runner's hip while Oliver Aiku slams the defensive cage shut!",
+    bonusPct: 0.16,
+    accentColor: "#FB923C",
+  },
 ];
 
 export function findComboSynergy(keys: CharacterKey[]): ComboSynergy | null {
@@ -452,6 +530,29 @@ export const CHARACTER_ULT_PANELS: Partial<Record<CharacterKey, UltPanelSet>> = 
   noa:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
   teddy:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
   onazi:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  bluelockman:    { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  iemon:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  fukaku:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 2, conceded: 5 },
+  blake:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  silva:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  nio:            { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  darai:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  neru:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  bello:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  oboabona:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  leyden:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  exum:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 1, conceded: 5 },
+  imamura:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  keisuke_wanima: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  luna:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  cavasoz:        { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  grim:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  gesner:         { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  kuso:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  lockhart:       { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  kira:           { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  okawa:          { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
+  junichi_wanima: { superGoal: 1, goal: 2, blocked: 3, defenseSave: 4, conceded: 5 },
 };
 
 export function getCharacterUltPanel(
@@ -647,22 +748,140 @@ const RARITY_STAT_SCALE: Record<Rarity, number> = {
   UR: 1.0,
 };
 
-const UR_BASE_STAT_CAP = 110;
 export const STAT_CAP = 120;
 
-function scaleProfile(profile: FifaBaseStats, rarity: Rarity): FifaBaseStats {
-  const rarityScale =
-    RARITY_STAT_SCALE[rarity] *
-    (rarity === "UR" ? STAT_CAP / UR_BASE_STAT_CAP : 1);
-  const clamp = (v: number) =>
-    Math.max(36, Math.min(STAT_CAP, Math.round(v * rarityScale)));
+/**
+ * Canon-strength ★5 Max OVR targets so every card within a rarity tier stays tightly balanced:
+ * - SSR: 101 – 105 (ranked by Blue Lock / NEL / U-20 World Cup canon strength)
+ * - UR:  111 – 115 (World #1 & Masters 114–115, World Five & peak New Gen XI 112–113, Gamble Isagi 111)
+ */
+export const TARGET_STAR5_OVR: Partial<Record<string, number>> = {
+  // UR (111 – 115)
+  noa_ur: 115,
+  snuffy_ur: 115,
+  chris_prince_ur: 114,
+  lavinho_ur: 114,
+  loki_ur: 114,
+  luna_ur: 114,
+  blake_ur: 113,
+  silva_ur: 113,
+  cavasoz_ur: 113,
+  kaiser_ur: 113,
+  lorenzo_ur: 113,
+  sae_ur: 112,
+  hugo_ur: 112,
+  bunny_ur: 112,
+  teddy_ur: 112,
+  isagi_ur: 111,
+
+  // SSR (101 – 105)
+  rin_ssr: 105,
+  isagi_ssr: 105,
+  barou_ssr: 105,
+  shidou_ssr: 105,
+  aiku_ssr: 105,
+  gagamaru_ssr: 105,
+  lockhart_ssr: 105,
+  charles_ssr: 105,
+  bachira_ssr: 104,
+  chigiri_ssr: 104,
+  nagi_ssr: 104,
+  reo_ssr: 104,
+  hiori_ssr: 104,
+  karasu_ssr: 104,
+  ness_ssr: 104,
+  onazi_ssr: 104,
+  kunigami_ssr: 103,
+  yukimiya_ssr: 103,
+  otoya_ssr: 103,
+  agi_ssr: 103,
+  niko_ssr: 103,
+  aryu_ssr: 103,
+  kurona_ssr: 102,
+  tsurugi_ssr: 101,
+};
+
+function computeWeightedStar5Ovr(base: FifaBaseStats, pos: Position): number {
+  const s5 = (v: number) => Math.min(STAT_CAP, Math.round((v + 12) * 1.09));
+  const pac = s5(base.pac);
+  const sho = s5(base.sho);
+  const pas = s5(base.pas);
+  const dri = s5(base.dri);
+  const def = s5(base.def);
+  const phy = s5(base.phy);
+  let raw: number;
+  if (pos === "FW") {
+    raw = sho * 0.34 + dri * 0.24 + pac * 0.2 + pas * 0.1 + phy * 0.12;
+  } else if (pos === "MF") {
+    raw = pas * 0.28 + dri * 0.26 + pac * 0.16 + sho * 0.14 + def * 0.1 + phy * 0.06;
+  } else if (pos === "DF") {
+    raw = def * 0.4 + phy * 0.26 + pac * 0.16 + pas * 0.12 + dri * 0.06;
+  } else {
+    raw = def * 0.46 + phy * 0.28 + pac * 0.14 + pas * 0.12;
+  }
+  return Math.min(STAT_CAP, Math.round(raw));
+}
+
+function scaleProfile(
+  profile: FifaBaseStats,
+  rarity: Rarity,
+  pos: Position,
+  cardId: string
+): FifaBaseStats {
+  const clamp = (v: number) => Math.max(36, Math.min(STAT_CAP, Math.round(v)));
+  const targetMaxOvr = TARGET_STAR5_OVR[cardId];
+
+  if (targetMaxOvr !== undefined) {
+    // Binary-search a uniform scale factor so the character's relative stat identity stays intact
+    // while their ★5 OVR lands cleanly on their canon strength target.
+    let lo = 0.7;
+    let hi = 1.25;
+    let best: FifaBaseStats = {
+      pac: clamp(profile.pac),
+      sho: clamp(profile.sho),
+      pas: clamp(profile.pas),
+      dri: clamp(profile.dri),
+      def: clamp(profile.def),
+      phy: clamp(profile.phy),
+    };
+    let bestDiff = Math.abs(computeWeightedStar5Ovr(best, pos) - targetMaxOvr);
+
+    for (let iter = 0; iter < 24; iter += 1) {
+      const mid = (lo + hi) / 2;
+      const cand: FifaBaseStats = {
+        pac: clamp(profile.pac * mid),
+        sho: clamp(profile.sho * mid),
+        pas: clamp(profile.pas * mid),
+        dri: clamp(profile.dri * mid),
+        def: clamp(profile.def * mid),
+        phy: clamp(profile.phy * mid),
+      };
+      const ovr = computeWeightedStar5Ovr(cand, pos);
+      const diff = Math.abs(ovr - targetMaxOvr);
+      if (diff < bestDiff) {
+        best = cand;
+        bestDiff = diff;
+      }
+      if (ovr < targetMaxOvr) {
+        lo = mid;
+      } else if (ovr > targetMaxOvr) {
+        hi = mid;
+      } else {
+        best = cand;
+        break;
+      }
+    }
+    return best;
+  }
+
+  const rarityScale = RARITY_STAT_SCALE[rarity];
   return {
-    pac: clamp(profile.pac),
-    sho: clamp(profile.sho),
-    pas: clamp(profile.pas),
-    dri: clamp(profile.dri),
-    def: clamp(profile.def),
-    phy: clamp(profile.phy),
+    pac: clamp(profile.pac * rarityScale),
+    sho: clamp(profile.sho * rarityScale),
+    pas: clamp(profile.pas * rarityScale),
+    dri: clamp(profile.dri * rarityScale),
+    def: clamp(profile.def * rarityScale),
+    phy: clamp(profile.phy * rarityScale),
   };
 }
 
@@ -2100,7 +2319,7 @@ const BLUEPRINTS: Blueprint[] = [
     },
   },
 
-  // 18. ZANTETSU TSURUGI — N / R / SR (Best: FW, Secondary: MF)
+  // 18. ZANTETSU TSURUGI — N / R / SR / SSR (Best: FW, Secondary: MF)
   {
     key: "tsurugi",
     index: "18",
@@ -2123,7 +2342,7 @@ const BLUEPRINTS: Blueprint[] = [
       emberIntensity: 1.32,
     },
     ssrProfile: { pac: 95, sho: 87, pas: 72, dri: 84, def: 64, phy: 80 },
-    rarities: ["N", "R", "SR"],
+    rarities: ["N", "R", "SR", "SSR"],
     variants: {
       N: {
         epithet: "ZERO-TO-MAX",
@@ -2177,6 +2396,24 @@ const BLUEPRINTS: Blueprint[] = [
           impactWord: "INTERCEPT",
           multiplier: 1.3,
           description: "Sprints straight through the passing triangle to regain possession.",
+        },
+      },
+      SSR: {
+        epithet: "PXG HYPER-ACCELERATION",
+        panelNum: 4,
+        attackUlt: {
+          name: "Hyper-Speed Mach Blitz",
+          subtitle: "ZERO-TO-TOP IN ONE STEP",
+          impactWord: "HYPERSPEED!!",
+          multiplier: 1.63,
+          description: "Detonates instant PXG top-gear acceleration to blow past the backline straight into the box.",
+        },
+        defenseUlt: {
+          name: "Mach-Zero Recovery Clamp",
+          subtitle: "EXPLOSIVE TRACKBACK",
+          impactWord: "BLITZED!",
+          multiplier: 1.44,
+          description: "Closes a massive counterattack gap in three explosive strides to strip the ball.",
         },
       },
     },
@@ -2254,8 +2491,9 @@ export const COLLECTIBLE_CARDS: CharacterCard[] = ALL_BLUEPRINTS.flatMap((bp) =>
   bp.rarities.map((rarity) => {
     const v = bp.variants[rarity]!;
     const ultDir = v.ultPanelDir ?? bp.key;
+    const cardId = `${bp.key}_${rarity.toLowerCase()}`;
     return {
-      id: `${bp.key}_${rarity.toLowerCase()}`,
+      id: cardId,
       characterKey: bp.key,
       name: v.nameOverride ?? bp.name,
       shortName: v.shortNameOverride ?? bp.shortName,
@@ -2268,7 +2506,12 @@ export const COLLECTIBLE_CARDS: CharacterCard[] = ALL_BLUEPRINTS.flatMap((bp) =>
       secondaryPosition: bp.secondaryPosition,
       accentColor: v.accentColorOverride ?? bp.accentColor,
       secondaryColor: bp.secondaryColor,
-      baseStats: scaleProfile(v.baseStatsOverride ?? bp.ssrProfile, rarity),
+      baseStats: scaleProfile(
+        v.baseStatsOverride ?? bp.ssrProfile,
+        rarity,
+        bp.bestPosition,
+        cardId
+      ),
       ultType:
         bp.ultType ??
         (bp.bestPosition === "DF" || bp.bestPosition === "GK"
@@ -2307,53 +2550,9 @@ export const CHARACTER_DIRECTORY: CharacterMeta[] = ALL_BLUEPRINTS.map((bp) => (
   availableRarities: bp.rarities,
 }));
 
-// 4 Blue Lock Facility starter units so Day-1 players always have a full 11-man squad (including GK)
+// 3 Blue Lock Facility starter defender units so Day-1 players always have a full 11-man squad
+// (Blue Lock Man GK is now a full collectible N/R character with manga art in EXPANSION_BLUEPRINTS!)
 export const STARTER_FACILITY_CARDS: CharacterCard[] = [
-  {
-    id: "bluelockman_n",
-    characterKey: "bluelockman",
-    name: "BLUE LOCK MAN",
-    shortName: "BL MAN",
-    japaneseName: "ブルーロックマン",
-    jerseyNumber: "#01",
-    epithet: "HOLOGRAM AI GK",
-    rarity: "N",
-    bestPosition: "GK",
-    positionLabel: "GK",
-    accentColor: "#00D1FF",
-    secondaryColor: "#1E3A5F",
-    baseStats: { pac: 48, sho: 36, pas: 46, dri: 38, def: 56, phy: 54 },
-    ultType: "DEFENSE",
-    ults: [
-      {
-        id: "ult1",
-        category: "DEFENSE",
-        name: "Active Mode Reflex Save",
-        subtitle: "195CM HOLOGRAM AI",
-        impactWord: "AI BLOCK",
-        multiplier: 1.28,
-        description: "Tracks ball chip telemetry to deflect incoming strikes.",
-      },
-    ],
-    attackUlt: {
-      name: "Long Distribution",
-      subtitle: "AI SENSOR KICK",
-      impactWord: "LAUNCH",
-      multiplier: 1.05,
-      description: "Drives a flat restart downfield to spark an attack.",
-    },
-    defenseUlt: {
-      name: "Active Mode Reflex Save",
-      subtitle: "195CM HOLOGRAM AI",
-      impactWord: "AI BLOCK",
-      multiplier: 1.28,
-      description: "Tracks ball chip telemetry to deflect incoming strikes.",
-    },
-    panelImage: "",
-    thumbImage: "",
-    shader: HERO_AURA_PRESET,
-    isStarterFacility: true,
-  },
   {
     id: "facility_dfl_n",
     characterKey: "facility_dfl",
@@ -2501,15 +2700,15 @@ export const CARD_BY_ID: Record<string, CharacterCard> = Object.fromEntries(
 );
 
 export const STARTER_CARD_IDS: string[] = [
-  "isagi_n",
-  "barou_n",
-  "nagi_n",
-  "bachira_n",
+  "iemon_n",
+  "gagamaru_n",
+  "raichi_n",
+  "kuon_n",
+  "igarashi_n",
   "chigiri_n",
+  "imamura_n",
+  "bachira_n",
+  "naruhaya_n",
+  "isagi_n",
   "kunigami_n",
-  "reo_n",
-  "bluelockman_n",
-  "facility_dfl_n",
-  "facility_dfc_n",
-  "facility_dfr_n",
 ];

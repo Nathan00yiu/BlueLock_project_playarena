@@ -264,9 +264,8 @@ function getSlotFitScore(
  * Automatically builds the highest-value legal 11-player lineup for a given formation:
  * - Enforces at most 1 variant per characterKey on the pitch.
  * - Keeps the best owned true GK in goal whenever any GK is owned.
- * - Puts the highest-OVR owned players onto the Starting XI first (so stronger cards are never
- *   left on the subs bench behind weaker starters), then assigns them to their optimal formation
- *   positions using exact dynamic programming over DF / MF / FW slots.
+ * - Selects outfield players by how well they fit each formation role, using exact dynamic
+ *   programming over DF / MF / FW slots.
  */
 export function buildAutoBestLineup(
   ownedCards: Record<string, OwnedCardState>,
@@ -291,7 +290,7 @@ export function buildAutoBestLineup(
   });
   const chosenGk = gkPool[0];
 
-  // 2. Remaining unique characters sorted deterministically by OVR & total combat power
+  // 2. Remaining unique characters sorted deterministically for stable tie-breaking
   const pool = uniqueCards
     .filter((c) => !chosenGk || c.characterKey !== chosenGk.characterKey)
     .sort((a, b) => {
@@ -314,19 +313,16 @@ export function buildAutoBestLineup(
   const nMF = mfSlots.length;
   const nFW = fwSlots.length;
 
-  // Lexicographic weight: OVR dominates so the strongest players ALWAYS start on the team first,
-  // while slot fit score breaks OVR ties and places every starter in their optimal role.
-  const OVR_PRIORITY_WEIGHT = 100000;
+  // Optimize role fit directly so high-OVR specialists are not pulled out of their best position.
   const scoresDF = new Float64Array(n);
   const scoresMF = new Float64Array(n);
   const scoresFW = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const card = pool[i];
     const owned = ownedCards[card.id];
-    const base = computeCardStats(card, owned).ovr * OVR_PRIORITY_WEIGHT;
-    scoresDF[i] = base + getSlotFitScore(card, owned, "DF");
-    scoresMF[i] = base + getSlotFitScore(card, owned, "MF");
-    scoresFW[i] = base + getSlotFitScore(card, owned, "FW");
+    scoresDF[i] = getSlotFitScore(card, owned, "DF");
+    scoresMF[i] = getSlotFitScore(card, owned, "MF");
+    scoresFW[i] = getSlotFitScore(card, owned, "FW");
   }
 
   const strideF = nFW + 1;

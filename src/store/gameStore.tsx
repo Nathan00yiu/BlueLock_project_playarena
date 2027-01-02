@@ -1,13 +1,23 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useReducer, useRef } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   CARD_BY_ID,
   COLLECTIBLE_CARDS,
   STARTER_CARD_IDS,
   type CharacterCard,
+  type Rarity,
 } from "@/data/characters";
 import {
+  DEFAULT_STARTER_FORMATION,
   DEFAULT_STARTER_LINEUP,
   FORMATIONS,
   type FormationId,
@@ -15,8 +25,8 @@ import {
 import {
   buildAutoBench,
   buildAutoBestLineup,
+  computeTeamSummary,
   getMaxLevel,
-  getUpgradeCost,
   type OwnedCardState,
 } from "@/engine/stats";
 import {
@@ -26,20 +36,35 @@ import {
   type BannerId,
   type ScoutPullResult,
 } from "@/engine/gacha";
+import {
+  createRandomTowerSeed,
+  getInfinityResetStatus,
+  INFINITY_TOTAL_FLOORS,
+} from "@/engine/infinityTower";
+import { getSupabaseClient } from "@/lib/supabase";
+import { useAuth } from "@/store/authStore";
 
 export const STORAGE_KEY = "bluelock_ego_arena_save_v1";
+export const ACCOUNT_STORAGE_PREFIX = "bluelock_ego_arena_save_v2_";
+/** Starting Ego Gems for every newly registered account */
+export const DEFAULT_STARTER_GEMS = 5000;
+/** Testing gem grant button amount (DEV accounts only) */
 export const DEFAULT_TESTING_GEMS = 30000;
+
+export type CloudSyncStatus = "IDLE" | "SYNCING" | "SYNCED" | "ERROR";
 
 /** Reads the persisted skipImpactTransition flag synchronously before React state hydrates */
 export function readSavedSkipImpactTransition(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") return true;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return false;
+    if (!raw) return true;
     const parsed = JSON.parse(raw) as Partial<GameSaveState>;
-    return Boolean(parsed?.skipImpactTransition);
+    return typeof parsed?.skipImpactTransition === "boolean"
+      ? parsed.skipImpactTransition
+      : true;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -63,12 +88,38 @@ const DEFAULT_TEAM_NAMES = [
 ];
 
 const DEFAULT_TEAM_FORMATIONS: FormationId[] = [
-  "3-4-3",
   "4-3-3",
+  "3-4-3",
   "4-4-2",
   "3-5-2",
-  "3-4-3",
+  "4-3-3",
 ];
+
+export interface ScoutRecord {
+  id: string;
+  cardId: string;
+  rarity: Rarity;
+  bannerId: BannerId;
+  pullType: 1 | 10;
+  isNew: boolean;
+  newStars: number;
+  pulledAt: number;
+}
+
+export const MAX_SCOUT_RECORDS = 200;
+
+export interface InfinityTowerSave {
+  /** Deterministic seed generating the 40 random tower teams */
+  seed: number;
+  /** Highest floor cleared in the active tower run (0..40) */
+  highestClearedFloor: number;
+  /** All-time highest floor ever cleared across tower runs (0..40) */
+  bestEverFloor: number;
+  /** Epoch ms when a normal user last reset the tower (null if never reset) */
+  lastResetAt: number | null;
+  /** Total number of tower resets performed */
+  totalResets: number;
+}
 
 export interface GameSaveState {
   gems: number;
@@ -85,6 +136,10 @@ export interface GameSaveState {
   clearedStages: string[];
   matchesWon: number;
   totalPulls: number;
+  /** Recent scout pull history records (newest first, up to MAX_SCOUT_RECORDS) */
+  scoutRecords: ScoutRecord[];
+  /** Infinity Tower 40-floor climb state & weekly reset cooldown */
+  infinityTower: InfinityTowerSave;
   /** Ensures pre-existing local saves automatically receive the 30,000 testing gems upgrade once */
   testingGemsSeeded?: boolean;
   /** Developer mode: infinite Ego Gems & Training Data + unlock/max any player */
@@ -101,7 +156,7 @@ export interface PullHistoryEntry {
 
 function buildDefaultTeams(
   ownedCards: Record<string, OwnedCardState>,
-  primaryFormation: FormationId = "3-4-3",
+  primaryFormation: FormationId = DEFAULT_STARTER_FORMATION,
   primaryLineup: string[] = [...DEFAULT_STARTER_LINEUP],
   primaryBench?: string[]
 ): TeamPreset[] {
@@ -118,7 +173,7 @@ function buildDefaultTeams(
         bench: [...firstBench],
       };
     }
-    const form = DEFAULT_TEAM_FORMATIONS[idx] ?? "3-4-3";
+    const form = DEFAULT_TEAM_FORMATIONS[idx] ?? DEFAULT_STARTER_FORMATION;
     const lineup = [...DEFAULT_STARTER_LINEUP];
     return {
       id: idx,
@@ -147,7 +202,9 @@ function syncActiveTeam(
   };
 }
 
-function createInitialSave(): GameSaveState {
+export function createInitialSave(
+  startingGems: number = DEFAULT_STARTER_GEMS
+): GameSaveState {
   const now = Date.now();
   const ownedCards: Record<string, OwnedCardState> = {};
   for (const id of STARTER_CARD_IDS) {
@@ -161,7 +218,7 @@ function createInitialSave(): GameSaveState {
   }
   const teams = buildDefaultTeams(ownedCards);
   return {
-    gems: DEFAULT_TESTING_GEMS, // 30,000 Ego Gems for immediate Scout testing!
+    gems: Math.max(0, Math.round(startingGems)),
     trainingData: 2500,
     pityCount: 0,
     ownedCards,
@@ -173,18 +230,29 @@ function createInitialSave(): GameSaveState {
     clearedStages: [],
     matchesWon: 0,
     totalPulls: 0,
+    scoutRecords: [],
+    infinityTower: {
+      seed: 20270102,
+      highestClearedFloor: 0,
+      bestEverFloor: 0,
+      lastResetAt: null,
+      totalResets: 0,
+    },
     testingGemsSeeded: true,
     devMode: false,
-    skipImpactTransition: false,
+    skipImpactTransition: true,
   };
 }
 
 type Action =
-  | { type: "HYDRATE"; payload: GameSaveState }
+  | { type: "HYDRATE"; payload: GameSaveState; allowDevMode?: boolean }
+  | { type: "FORCE_DISABLE_DEV_MODE" }
   | {
       type: "APPLY_SCOUT";
       cost: number;
       result: ScoutPullResult;
+      bannerId: BannerId;
+      pullType: 1 | 10;
     }
   | { type: "LEVEL_UP_CARD"; cardId: string; levels?: number }
   | { type: "SELECT_TEAM"; teamIndex: number }
@@ -202,13 +270,15 @@ type Action =
       gems: number;
       trainingData: number;
     }
-  | { type: "ADD_TEST_GEMS"; amount: number }
-  | { type: "TOGGLE_DEV_MODE" }
+  | { type: "ADD_TEST_GEMS"; amount: number; allowDev?: boolean }
+  | { type: "TOGGLE_DEV_MODE"; allowDev?: boolean }
   | { type: "SET_SKIP_IMPACT_TRANSITION"; skip: boolean }
-  | { type: "UNLOCK_CARD"; cardId: string }
-  | { type: "UNLOCK_ALL_CARDS" }
-  | { type: "MAX_CARD"; cardId: string }
-  | { type: "ADJUST_CARD_STARS"; cardId: string; delta: number }
+  | { type: "UNLOCK_CARD"; cardId: string; allowDev?: boolean }
+  | { type: "UNLOCK_ALL_CARDS"; allowDev?: boolean }
+  | { type: "MAX_CARD"; cardId: string; allowDev?: boolean }
+  | { type: "ADJUST_CARD_STARS"; cardId: string; delta: number; allowDev?: boolean }
+  | { type: "COMPLETE_INFINITY_FLOOR"; floor: number }
+  | { type: "RESET_INFINITY_TOWER"; nextSeed: number; nowMs: number }
   | { type: "RESET_SAVE" };
 
 const LEGACY_CARD_ID_MIGRATION: Record<string, string> = {
@@ -221,7 +291,10 @@ function migrateCardId(id: string): string {
   return LEGACY_CARD_ID_MIGRATION[id] ?? id;
 }
 
-function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
+export function sanitizeHydratedSave(
+  raw: GameSaveState,
+  allowDevMode = false
+): GameSaveState {
   const fallback = createInitialSave();
   const validOwned: Record<string, OwnedCardState> = { ...fallback.ownedCards };
   if (raw.ownedCards && typeof raw.ownedCards === "object") {
@@ -240,7 +313,9 @@ function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
   }
 
   const validFormation: FormationId =
-    raw.formation && raw.formation in FORMATIONS ? raw.formation : "3-4-3";
+    raw.formation && raw.formation in FORMATIONS
+      ? raw.formation
+      : DEFAULT_STARTER_FORMATION;
 
   const rawLineup = Array.isArray(raw.lineup) && raw.lineup.length === 11
     ? raw.lineup.map(migrateCardId)
@@ -249,7 +324,10 @@ function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
     CARD_BY_ID[id] && validOwned[id] ? id : fallback.lineup[idx]
   );
 
-  const rawGems = typeof raw.gems === "number" && Number.isFinite(raw.gems) ? Math.max(0, Math.round(raw.gems)) : DEFAULT_TESTING_GEMS;
+  const rawGems =
+    typeof raw.gems === "number" && Number.isFinite(raw.gems)
+      ? Math.max(0, Math.round(raw.gems))
+      : DEFAULT_STARTER_GEMS;
 
   const rawBench = Array.isArray(raw.bench) ? raw.bench.map(migrateCardId) : [];
   const usedInLineup = new Set(
@@ -343,7 +421,7 @@ function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
   const activeTeam = validTeams[validActiveTeamIndex] ?? validTeams[0];
 
   return {
-    gems: raw.testingGemsSeeded ? rawGems : Math.max(rawGems, DEFAULT_TESTING_GEMS),
+    gems: rawGems,
     trainingData: typeof raw.trainingData === "number" && Number.isFinite(raw.trainingData) ? Math.max(0, Math.round(raw.trainingData)) : fallback.trainingData,
     pityCount: typeof raw.pityCount === "number" && Number.isFinite(raw.pityCount) ? Math.max(0, Math.round(raw.pityCount)) : 0,
     ownedCards: validOwned,
@@ -355,23 +433,89 @@ function sanitizeHydratedSave(raw: GameSaveState): GameSaveState {
     clearedStages: Array.isArray(raw.clearedStages) ? raw.clearedStages.filter((s): s is string => typeof s === "string") : [],
     matchesWon: typeof raw.matchesWon === "number" && Number.isFinite(raw.matchesWon) ? Math.max(0, Math.round(raw.matchesWon)) : 0,
     totalPulls: typeof raw.totalPulls === "number" && Number.isFinite(raw.totalPulls) ? Math.max(0, Math.round(raw.totalPulls)) : 0,
+    scoutRecords: Array.isArray(raw.scoutRecords)
+      ? raw.scoutRecords
+          .filter(
+            (r): r is ScoutRecord =>
+              Boolean(r) &&
+              typeof r === "object" &&
+              typeof (r as ScoutRecord).cardId === "string" &&
+              Boolean(CARD_BY_ID[migrateCardId((r as ScoutRecord).cardId)]) &&
+              typeof (r as ScoutRecord).pulledAt === "number"
+          )
+          .map((r) => ({
+            ...r,
+            cardId: migrateCardId(r.cardId),
+          }))
+          .slice(0, MAX_SCOUT_RECORDS)
+      : [],
+    infinityTower:
+      raw.infinityTower && typeof raw.infinityTower === "object"
+        ? {
+            seed:
+              typeof raw.infinityTower.seed === "number" &&
+              Number.isFinite(raw.infinityTower.seed) &&
+              raw.infinityTower.seed > 0
+                ? Math.round(raw.infinityTower.seed)
+                : fallback.infinityTower.seed,
+            highestClearedFloor:
+              typeof raw.infinityTower.highestClearedFloor === "number" &&
+              Number.isFinite(raw.infinityTower.highestClearedFloor)
+                ? Math.max(
+                    0,
+                    Math.min(
+                      INFINITY_TOTAL_FLOORS,
+                      Math.round(raw.infinityTower.highestClearedFloor)
+                    )
+                  )
+                : 0,
+            bestEverFloor:
+              typeof raw.infinityTower.bestEverFloor === "number" &&
+              Number.isFinite(raw.infinityTower.bestEverFloor)
+                ? Math.max(
+                    0,
+                    Math.min(
+                      INFINITY_TOTAL_FLOORS,
+                      Math.round(raw.infinityTower.bestEverFloor)
+                    )
+                  )
+                : 0,
+            lastResetAt:
+              typeof raw.infinityTower.lastResetAt === "number" &&
+              Number.isFinite(raw.infinityTower.lastResetAt)
+                ? raw.infinityTower.lastResetAt
+                : null,
+            totalResets:
+              typeof raw.infinityTower.totalResets === "number" &&
+              Number.isFinite(raw.infinityTower.totalResets)
+                ? Math.max(0, Math.round(raw.infinityTower.totalResets))
+                : 0,
+          }
+        : fallback.infinityTower,
     testingGemsSeeded: true,
-    devMode: Boolean(raw.devMode),
-    skipImpactTransition: Boolean(raw.skipImpactTransition),
+    devMode: allowDevMode ? Boolean(raw.devMode) : false,
+    skipImpactTransition:
+      typeof raw.skipImpactTransition === "boolean"
+        ? raw.skipImpactTransition
+        : true,
   };
 }
 
 function reducer(state: GameSaveState, action: Action): GameSaveState {
   switch (action.type) {
     case "HYDRATE":
-      return sanitizeHydratedSave(action.payload);
+      return sanitizeHydratedSave(action.payload, Boolean(action.allowDevMode));
+
+    case "FORCE_DISABLE_DEV_MODE":
+      return state.devMode ? { ...state, devMode: false } : state;
 
     case "APPLY_SCOUT": {
       const nextOwned = { ...state.ownedCards };
       let gemRefund = 0;
       const now = Date.now();
+      const newRecords: ScoutRecord[] = [];
 
-      for (const card of action.result.cards) {
+      action.result.cards.forEach((card, idx) => {
         const existing = nextOwned[card.id];
         if (existing) {
           const alreadyMaxed = existing.stars >= 5;
@@ -382,6 +526,16 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
             stars: nextStars,
             copies: existing.copies + 1,
           };
+          newRecords.push({
+            id: `${now}-${idx}-${card.id}`,
+            cardId: card.id,
+            rarity: card.rarity,
+            bannerId: action.bannerId,
+            pullType: action.pullType,
+            isNew: false,
+            newStars: nextStars,
+            pulledAt: now,
+          });
           // Duplicates of an already ★5 maxed card refund bonus Ego Gems!
           if (alreadyMaxed) {
             gemRefund +=
@@ -403,8 +557,18 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
             copies: 1,
             obtainedAt: now,
           };
+          newRecords.push({
+            id: `${now}-${idx}-${card.id}`,
+            cardId: card.id,
+            rarity: card.rarity,
+            bannerId: action.bannerId,
+            pullType: action.pullType,
+            isNew: true,
+            newStars: 0,
+            pulledAt: now,
+          });
         }
-      }
+      });
 
       return {
         ...state,
@@ -414,6 +578,10 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
         pityCount: action.result.newPityCount,
         ownedCards: nextOwned,
         totalPulls: state.totalPulls + action.result.cards.length,
+        scoutRecords: [...newRecords.reverse(), ...state.scoutRecords].slice(
+          0,
+          MAX_SCOUT_RECORDS
+        ),
       };
     }
 
@@ -589,12 +757,14 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
     }
 
     case "ADD_TEST_GEMS":
+      if (!action.allowDev) return state;
       return {
         ...state,
         gems: state.gems + Math.max(0, action.amount),
       };
 
     case "TOGGLE_DEV_MODE":
+      if (!action.allowDev) return state.devMode ? { ...state, devMode: false } : state;
       return {
         ...state,
         devMode: !state.devMode,
@@ -607,6 +777,7 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
       };
 
     case "UNLOCK_CARD": {
+      if (!action.allowDev) return state;
       const card = CARD_BY_ID[action.cardId];
       if (!card) return state;
       if (state.ownedCards[action.cardId]) return state;
@@ -626,6 +797,7 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
     }
 
     case "UNLOCK_ALL_CARDS": {
+      if (!action.allowDev) return state;
       const now = Date.now();
       const nextOwned = { ...state.ownedCards };
       for (const card of COLLECTIBLE_CARDS) {
@@ -646,6 +818,7 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
     }
 
     case "MAX_CARD": {
+      if (!action.allowDev) return state;
       const card = CARD_BY_ID[action.cardId];
       if (!card) return state;
       const existing = state.ownedCards[action.cardId];
@@ -665,6 +838,7 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
     }
 
     case "ADJUST_CARD_STARS": {
+      if (!action.allowDev) return state;
       const card = CARD_BY_ID[action.cardId];
       const existing = state.ownedCards[action.cardId];
       if (!card || !existing) return state;
@@ -684,6 +858,50 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
       };
     }
 
+    case "COMPLETE_INFINITY_FLOOR": {
+      const clamped = Math.max(
+        1,
+        Math.min(INFINITY_TOTAL_FLOORS, Math.round(action.floor))
+      );
+      const nextHighest = Math.max(state.infinityTower.highestClearedFloor, clamped);
+      const nextBest = Math.max(state.infinityTower.bestEverFloor, nextHighest);
+      return {
+        ...state,
+        infinityTower: {
+          ...state.infinityTower,
+          highestClearedFloor: nextHighest,
+          bestEverFloor: nextBest,
+        },
+      };
+    }
+
+    case "RESET_INFINITY_TOWER": {
+      const status = getInfinityResetStatus(
+        state.infinityTower.lastResetAt,
+        action.nowMs,
+        Boolean(state.devMode)
+      );
+      if (!status.canReset) return state;
+      // Clear previous tower run's floor IDs so regenerated floors grant fresh 1st-clear Ego Gems!
+      const cleanedStages = state.clearedStages.filter(
+        (id) => !id.startsWith("infinity_")
+      );
+      return {
+        ...state,
+        clearedStages: cleanedStages,
+        infinityTower: {
+          ...state.infinityTower,
+          seed: action.nextSeed,
+          highestClearedFloor: 0,
+          // Normal users record cooldown timestamp; Dev Mode keeps unlimited resets without locking out
+          lastResetAt: state.devMode
+            ? state.infinityTower.lastResetAt
+            : action.nowMs,
+          totalResets: state.infinityTower.totalResets + 1,
+        },
+      };
+    }
+
     case "RESET_SAVE":
       return createInitialSave();
 
@@ -695,6 +913,10 @@ function reducer(state: GameSaveState, action: Action): GameSaveState {
 interface GameContextValue {
   state: GameSaveState;
   hydrated: boolean;
+  syncStatus: CloudSyncStatus;
+  /** True strictly when signed-in account has server role === 'DEV' */
+  isDevAccount: boolean;
+  syncNow: () => Promise<void>;
   executeScout: (
     bannerId: BannerId,
     count: 1 | 10
@@ -721,45 +943,254 @@ interface GameContextValue {
   unlockAllCards: () => void;
   maxCard: (cardId: string) => void;
   adjustCardStars: (cardId: string, delta: number) => void;
+  completeInfinityFloor: (floor: number) => void;
+  resetInfinityTower: () => boolean;
   resetSave: () => void;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
 
+export { reducer as gameReducer };
+
 export function GameProvider({ children }: { children: React.ReactNode }) {
+  const { user, profile, isDevAccount, supabaseReady } = useAuth();
   const [state, dispatch] = useReducer(reducer, undefined, createInitialSave);
   const hydratedRef = useRef(false);
-  const [hydrated, setHydrated] = React.useState(false);
+  const loadedUserIdRef = useRef<string | null>(null);
+  const stateRef = useRef<GameSaveState>(state);
+  const [hydrated, setHydrated] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>("IDLE");
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as GameSaveState;
-        if (parsed && parsed.ownedCards && Array.isArray(parsed.lineup) && parsed.lineup.length === 11) {
-          dispatch({ type: "HYDRATE", payload: parsed });
+    stateRef.current = state;
+  }, [state]);
+
+  // Immediately strip devMode if user is not a DEV account
+  useEffect(() => {
+    if (!isDevAccount && state.devMode) {
+      dispatch({ type: "FORCE_DISABLE_DEV_MODE" });
+    }
+  }, [isDevAccount, state.devMode]);
+
+  const pushSaveToCloud = useCallback(
+    async (targetState: GameSaveState) => {
+      const supabase = getSupabaseClient();
+      if (!supabase || !user || !profile) return;
+
+      setSyncStatus("SYNCING");
+      try {
+        const sanitizedForSave: GameSaveState = isDevAccount
+          ? targetState
+          : { ...targetState, devMode: false };
+        const ownedCollectibleCount = COLLECTIBLE_CARDS.filter((c) =>
+          Boolean(sanitizedForSave.ownedCards[c.id])
+        ).length;
+        const summary = computeTeamSummary(
+          sanitizedForSave.lineup,
+          sanitizedForSave.ownedCards,
+          sanitizedForSave.formation
+        );
+        const cardStars: Record<string, number> = {};
+        for (const id of sanitizedForSave.lineup) {
+          cardStars[id] = sanitizedForSave.ownedCards[id]?.stars ?? 0;
+        }
+
+        const { error: saveErr } = await supabase.from("player_saves").upsert(
+          {
+            user_id: user.id,
+            save_data: sanitizedForSave,
+            gems: sanitizedForSave.gems,
+            training_data: sanitizedForSave.trainingData,
+            pity_count: sanitizedForSave.pityCount,
+            owned_card_count: ownedCollectibleCount,
+            matches_won: sanitizedForSave.matchesWon,
+            total_pulls: sanitizedForSave.totalPulls,
+            team_ovr: summary.avgOvr,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" }
+        );
+
+        const { error: squadErr } = await supabase.from("public_squads").upsert(
+          {
+            user_id: user.id,
+            account_no: profile.accountNo,
+            display_name: profile.displayName,
+            is_dev: isDevAccount,
+            formation: sanitizedForSave.formation,
+            lineup: sanitizedForSave.lineup,
+            card_stars: cardStars,
+            team_ovr: summary.avgOvr,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" }
+        );
+
+        if (saveErr || squadErr) {
+          setSyncStatus("ERROR");
+        } else {
+          setSyncStatus("SYNCED");
+        }
+      } catch {
+        setSyncStatus("ERROR");
+      }
+    },
+    [user, profile, isDevAccount]
+  );
+
+  // Hydrate save whenever the signed-in account changes
+  useEffect(() => {
+    const activeUserId = user?.id ?? null;
+
+    if (!activeUserId) {
+      loadedUserIdRef.current = null;
+      hydratedRef.current = false;
+      setSyncStatus("IDLE");
+      dispatch({ type: "RESET_SAVE" });
+      setHydrated(true);
+      return;
+    }
+
+    let cancelled = false;
+    hydratedRef.current = false;
+    setHydrated(false);
+
+    const hydrateForAccount = async () => {
+      const accountKey = `${ACCOUNT_STORAGE_PREFIX}${activeUserId}`;
+
+      // 1. Fast paint from per-account local cache if present
+      try {
+        const cachedRaw = window.localStorage.getItem(accountKey);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as GameSaveState;
+          if (
+            parsed &&
+            parsed.ownedCards &&
+            Array.isArray(parsed.lineup) &&
+            parsed.lineup.length === 11
+          ) {
+            dispatch({
+              type: "HYDRATE",
+              payload: parsed,
+              allowDevMode: isDevAccount,
+            });
+          }
+        }
+      } catch {
+        // Ignore corrupt local cache
+      }
+
+      // 2. Fetch authoritative cloud save from Supabase
+      const supabase = getSupabaseClient();
+      if (supabase && supabaseReady) {
+        setSyncStatus("SYNCING");
+        const { data, error } = await supabase
+          .from("player_saves")
+          .select("save_data, gems, training_data, pity_count")
+          .eq("user_id", activeUserId)
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (!error && data) {
+          const rawSave = data.save_data as Partial<GameSaveState> | null;
+          if (
+            rawSave &&
+            rawSave.ownedCards &&
+            Array.isArray(rawSave.lineup) &&
+            rawSave.lineup.length === 11
+          ) {
+            // Respect authoritative server columns (e.g., if a DEV admin edited gems/pity in /admin)
+            const merged: GameSaveState = {
+              ...(rawSave as GameSaveState),
+              gems: typeof data.gems === "number" ? data.gems : (rawSave.gems ?? DEFAULT_STARTER_GEMS),
+              trainingData:
+                typeof data.training_data === "number"
+                  ? data.training_data
+                  : (rawSave.trainingData ?? 2500),
+              pityCount:
+                typeof data.pity_count === "number"
+                  ? data.pity_count
+                  : (rawSave.pityCount ?? 0),
+            };
+            dispatch({
+              type: "HYDRATE",
+              payload: merged,
+              allowDevMode: isDevAccount,
+            });
+            setSyncStatus("SYNCED");
+          } else {
+            // Brand-new account: seed Team Z N starter pack + starting gems (5,000 or admin-specified)
+            const fresh = createInitialSave(
+              typeof data.gems === "number" ? data.gems : DEFAULT_STARTER_GEMS
+            );
+            dispatch({
+              type: "HYDRATE",
+              payload: fresh,
+              allowDevMode: isDevAccount,
+            });
+            loadedUserIdRef.current = activeUserId;
+            hydratedRef.current = true;
+            setHydrated(true);
+            void pushSaveToCloud(fresh);
+            return;
+          }
+        } else {
+          setSyncStatus("ERROR");
         }
       }
-    } catch {
-      // Ignore corrupt storage
-    } finally {
-      hydratedRef.current = true;
-      setHydrated(true);
-    }
-  }, []);
 
+      if (!cancelled) {
+        loadedUserIdRef.current = activeUserId;
+        hydratedRef.current = true;
+        setHydrated(true);
+      }
+    };
+
+    void hydrateForAccount();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, isDevAccount, supabaseReady, pushSaveToCloud]);
+
+  // Persist locally + debounced cloud sync whenever state updates for a signed-in user
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    const activeUserId = user?.id ?? null;
+    if (!hydratedRef.current || !activeUserId || loadedUserIdRef.current !== activeUserId) {
+      return;
+    }
+
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const accountKey = `${ACCOUNT_STORAGE_PREFIX}${activeUserId}`;
+      window.localStorage.setItem(accountKey, JSON.stringify(state));
+      // Mirror skipImpactTransition to legacy key so early boot reader sees preference
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ skipImpactTransition: state.skipImpactTransition ?? true })
+      );
     } catch {
       // Ignore quota errors
     }
-  }, [state]);
+
+    if (!supabaseReady || !profile) return;
+
+    const timer = window.setTimeout(() => {
+      void pushSaveToCloud(stateRef.current);
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [state, user?.id, profile, supabaseReady, pushSaveToCloud]);
+
+  const syncNow = useCallback(async () => {
+    if (!user || !profile) return;
+    await pushSaveToCloud(stateRef.current);
+  }, [user, profile, pushSaveToCloud]);
+
+  const effectiveDevMode = isDevAccount && Boolean(state.devMode);
 
   const executeScout = (bannerId: BannerId, count: 1 | 10) => {
     const cost = count === 10 ? TEN_PULL_COST : SINGLE_PULL_COST;
-    if (!state.devMode && state.gems < cost) return null;
+    if (!effectiveDevMode && state.gems < cost) return null;
 
     const result = rollScout(bannerId, count, state.pityCount);
     const seen = new Set<string>(Object.keys(state.ownedCards));
@@ -781,13 +1212,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    dispatch({ type: "APPLY_SCOUT", cost, result });
+    dispatch({ type: "APPLY_SCOUT", cost, result, bannerId, pullType: count });
     return { result, entries };
   };
 
   const value: GameContextValue = {
-    state,
+    state: effectiveDevMode ? state : { ...state, devMode: false },
     hydrated,
+    syncStatus,
+    isDevAccount,
+    syncNow,
     executeScout,
     levelUpCard: (cardId, levels = 1) =>
       dispatch({ type: "LEVEL_UP_CARD", cardId, levels }),
@@ -814,23 +1248,59 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         gems,
         trainingData,
       }),
-    addTestGems: (amount = DEFAULT_TESTING_GEMS) =>
-      dispatch({ type: "ADD_TEST_GEMS", amount }),
-    toggleDevMode: () => dispatch({ type: "TOGGLE_DEV_MODE" }),
+    addTestGems: (amount = DEFAULT_TESTING_GEMS) => {
+      if (!isDevAccount) return;
+      dispatch({ type: "ADD_TEST_GEMS", amount, allowDev: true });
+    },
+    toggleDevMode: () => {
+      if (!isDevAccount) return;
+      dispatch({ type: "TOGGLE_DEV_MODE", allowDev: true });
+    },
     setSkipImpactTransition: (skip) =>
       dispatch({ type: "SET_SKIP_IMPACT_TRANSITION", skip }),
-    unlockCard: (cardId) => dispatch({ type: "UNLOCK_CARD", cardId }),
-    unlockAllCards: () => dispatch({ type: "UNLOCK_ALL_CARDS" }),
-    maxCard: (cardId) => dispatch({ type: "MAX_CARD", cardId }),
-    adjustCardStars: (cardId, delta) =>
-      dispatch({ type: "ADJUST_CARD_STARS", cardId, delta }),
+    unlockCard: (cardId) => {
+      if (!isDevAccount) return;
+      dispatch({ type: "UNLOCK_CARD", cardId, allowDev: true });
+    },
+    unlockAllCards: () => {
+      if (!isDevAccount) return;
+      dispatch({ type: "UNLOCK_ALL_CARDS", allowDev: true });
+    },
+    maxCard: (cardId) => {
+      if (!isDevAccount) return;
+      dispatch({ type: "MAX_CARD", cardId, allowDev: true });
+    },
+    adjustCardStars: (cardId, delta) => {
+      if (!isDevAccount) return;
+      dispatch({ type: "ADJUST_CARD_STARS", cardId, delta, allowDev: true });
+    },
+    completeInfinityFloor: (floor) =>
+      dispatch({ type: "COMPLETE_INFINITY_FLOOR", floor }),
+    resetInfinityTower: () => {
+      const nowMs = Date.now();
+      const status = getInfinityResetStatus(
+        state.infinityTower.lastResetAt,
+        nowMs,
+        effectiveDevMode
+      );
+      if (!status.canReset) return false;
+      const nextSeed = createRandomTowerSeed(state.infinityTower.seed);
+      dispatch({ type: "RESET_INFINITY_TOWER", nextSeed, nowMs });
+      return true;
+    },
     resetSave: () => {
       try {
-        window.localStorage.removeItem(STORAGE_KEY);
+        if (user?.id) {
+          window.localStorage.removeItem(`${ACCOUNT_STORAGE_PREFIX}${user.id}`);
+        }
       } catch {
         // Ignore
       }
+      const fresh = createInitialSave(DEFAULT_STARTER_GEMS);
       dispatch({ type: "RESET_SAVE" });
+      if (user && profile) {
+        void pushSaveToCloud(fresh);
+      }
     },
   };
 

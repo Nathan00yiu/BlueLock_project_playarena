@@ -102,17 +102,19 @@ export const FORMATIONS: Record<FormationId, FormationDef> = {
 
 export const FORMATION_LIST: FormationDef[] = Object.values(FORMATIONS);
 
-/** Default starter lineup in 3-4-3 matching the 11 starter cards cleanly by position */
+export const DEFAULT_STARTER_FORMATION: FormationId = "4-3-3";
+
+/** Default starter lineup in 4-3-3 featuring all 11 canonical Team Z N cards */
 export const DEFAULT_STARTER_LINEUP: string[] = [
-  "bluelockman_n", // 0: GK
-  "facility_dfl_n", // 1: LCB
-  "facility_dfc_n", // 2: CB
-  "facility_dfr_n", // 3: RCB
-  "chigiri_n", // 4: LM (MF best)
-  "reo_n", // 5: LCM (MF best)
-  "bachira_n", // 6: RCM (MF best)
-  "kunigami_n", // 7: RM (FW / DF secondary)
-  "nagi_n", // 8: LW (FW best)
+  "iemon_n", // 0: GK (GK best)
+  "gagamaru_n", // 1: LB (GK best / DF fit)
+  "raichi_n", // 2: LCB (DF best)
+  "kuon_n", // 3: RCB (DF best)
+  "igarashi_n", // 4: RB (DF best)
+  "chigiri_n", // 5: LCM (MF best)
+  "imamura_n", // 6: CDM (MF best)
+  "bachira_n", // 7: RCM (MF best)
+  "naruhaya_n", // 8: LW (FW best)
   "isagi_n", // 9: ST (FW best)
-  "barou_n", // 10: RW (FW best)
+  "kunigami_n", // 10: RW (FW best)
 ];

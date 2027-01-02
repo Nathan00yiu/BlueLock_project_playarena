@@ -1,49 +1,67 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { COLLECTIBLE_CARDS, HERO_AURA_PRESET, type AuraShaderPreset } from "@/data/characters";
+import { AuthProvider, useAuth } from "@/store/authStore";
 import {
+  DEFAULT_STARTER_GEMS,
   DEFAULT_TESTING_GEMS,
   GameProvider,
-  readSavedSkipImpactTransition,
   useGameStore,
 } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
 import { playImpactLoader } from "@/lib/impact-loader";
 import ArenaAuraCanvas from "@/components/ArenaAuraCanvas";
+import AuthModal from "@/components/AuthModal";
 import LandscapeGuard from "@/components/LandscapeGuard";
 import NavigationHud, { type ActiveTab } from "@/components/NavigationHud";
 import MatchArena from "@/components/MatchArena";
 import StoryModeView from "@/components/StoryModeView";
+import InfinityTowerView from "@/components/InfinityTowerView";
 import SquadBuilder from "@/components/SquadBuilder";
 import ScoutView from "@/components/ScoutView";
 import CollectingBag from "@/components/CollectingBag";
 import SettingsModal from "@/components/SettingsModal";
+import StartMenu from "@/components/StartMenu";
 
 let impactLoaderPromise: Promise<void> | null = null;
 let impactLoaderDone = false;
 
 function EgoArenaShell() {
-  const { state, resetSave, addTestGems, toggleDevMode, unlockAllCards } = useGameStore();
-  const devMode = Boolean(state.devMode);
+  const {
+    profile,
+    isAuthenticated,
+    isDevAccount,
+    authLoading,
+    logout,
+  } = useAuth();
+  const { state, resetSave, addTestGems, toggleDevMode, unlockAllCards, syncNow } =
+    useGameStore();
+  const devMode = isDevAccount && Boolean(state.devMode);
   const ownedCollectibleCount = COLLECTIBLE_CARDS.filter((c) => Boolean(state.ownedCards[c.id])).length;
   const [activeTab, setActiveTab] = useState<ActiveTab>("MATCH");
   const [inLiveMatch, setInLiveMatch] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
   const [auraOverride, setAuraOverride] = useState<AuraShaderPreset | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalInitialMode, setAuthModalInitialMode] = useState<"LOGIN" | "REGISTER">("LOGIN");
+  const [showStartMenu, setShowStartMenu] = useState(true);
+  const [startHovered, setStartHovered] = useState(false);
   const [introMounted, setIntroMounted] = useState(impactLoaderDone);
   const [isTransitioning, setIsTransitioning] = useState(!impactLoaderDone);
   const activeTransitionRef = useRef<Promise<void> | null>(null);
-  const skipImpactRef = useRef(Boolean(state.skipImpactTransition));
+  const skipImpactRef = useRef(state.skipImpactTransition ?? true);
 
   useEffect(() => {
-    skipImpactRef.current = Boolean(state.skipImpactTransition);
+    skipImpactRef.current = state.skipImpactTransition ?? true;
   }, [state.skipImpactTransition]);
 
-  // Play the Blue Lock Impact Loader once on initial page load unless skipped in Settings
+  // The opening Impact Transition is mandatory and always leads into the start menu.
   useEffect(() => {
-    if (impactLoaderDone || readSavedSkipImpactTransition()) {
+    if (impactLoaderDone) {
       impactLoaderDone = true;
       setIntroMounted(true);
       setIsTransitioning(false);
@@ -117,7 +135,7 @@ function EgoArenaShell() {
           setActiveTab(tab);
         },
         undefined,
-        tab === "MATCH" ? { force: true } : undefined
+        inLiveMatch ? { force: true } : undefined
       );
     },
     [activeTab, inLiveMatch, runImpactTransition]
@@ -125,14 +143,33 @@ function EgoArenaShell() {
 
   useEffect(() => {
     setAudioEnabled(arenaAudio.isEnabled());
-    return arenaAudio.subscribe(setAudioEnabled);
+    setBgmEnabled(arenaAudio.isBgmEnabled());
+    const unsubSfx = arenaAudio.subscribe(setAudioEnabled);
+    const unsubBgm = arenaAudio.subscribeBgm(setBgmEnabled);
+    return () => {
+      unsubSfx();
+      unsubBgm();
+    };
   }, []);
 
-  // Scroll inner pane back to top when switching tabs or entering a live match
+  // Automatically switch BGM track across Start Menu -> Lobby -> Live 11v11 Match
+  useEffect(() => {
+    const track = showStartMenu ? "start" : inLiveMatch ? "match" : "lobby";
+    arenaAudio.setBgmTrack(track);
+  }, [showStartMenu, inLiveMatch]);
+
+  // Scroll inner pane back to top when switching top-level tabs
   useEffect(() => {
     const pane = document.querySelector(".app-scroll-pane");
     if (pane) pane.scrollTop = 0;
-  }, [activeTab, inLiveMatch]);
+  }, [activeTab]);
+
+  // Only scroll to top when ENTERING a live match (preserve caller's scroll position on exit!)
+  useEffect(() => {
+    if (!inLiveMatch) return;
+    const pane = document.querySelector(".app-scroll-pane");
+    if (pane) pane.scrollTop = 0;
+  }, [inLiveMatch]);
 
   // Keep app shell synced to iOS visualViewport so keyboard open/close never pushes content off-screen
   useEffect(() => {
@@ -153,34 +190,108 @@ function EgoArenaShell() {
     };
   }, []);
 
-  const tabPreset: AuraShaderPreset =
-    auraOverride ??
-    (activeTab === "SCOUT"
+  const tabPreset: AuraShaderPreset = showStartMenu
+    ? startHovered
       ? {
-          primaryColor: "#F5C451",
-          secondaryColor: "#2979FF",
-          turbulence: 1.35,
-          speed: 1.35,
-          vortexStrength: 1.4,
-          curlScale: 0.95,
-          emberIntensity: 1.25,
+          ...HERO_AURA_PRESET,
+          turbulence: 1.38,
+          speed: 1.5,
+          vortexStrength: 1.65,
+          curlScale: 0.9,
+          emberIntensity: 1.5,
         }
-      : activeTab === "BAG"
-      ? {
-          primaryColor: "#C084FC",
-          secondaryColor: "#00D1FF",
-          turbulence: 1.0,
-          speed: 1.0,
-          vortexStrength: 1.1,
-          curlScale: 0.78,
-          emberIntensity: 1.0,
+      : {
+          ...HERO_AURA_PRESET,
+          turbulence: 1.1,
+          speed: 1.12,
+          vortexStrength: 1.28,
+          emberIntensity: 1.22,
         }
-      : HERO_AURA_PRESET);
+    : auraOverride ??
+      (activeTab === "SCOUT"
+        ? {
+            primaryColor: "#F5C451",
+            secondaryColor: "#2979FF",
+            turbulence: 1.35,
+            speed: 1.35,
+            vortexStrength: 1.4,
+            curlScale: 0.95,
+            emberIntensity: 1.25,
+          }
+        : activeTab === "INFINITY"
+        ? {
+            primaryColor: "#FF3B7F",
+            secondaryColor: "#7C3AED",
+            turbulence: 1.45,
+            speed: 1.45,
+            vortexStrength: 1.5,
+            curlScale: 1.0,
+            emberIntensity: 1.35,
+          }
+        : activeTab === "BAG"
+        ? {
+            primaryColor: "#C084FC",
+            secondaryColor: "#00D1FF",
+            turbulence: 1.0,
+            speed: 1.0,
+            vortexStrength: 1.1,
+            curlScale: 0.78,
+            emberIntensity: 1.0,
+          }
+        : HERO_AURA_PRESET);
 
   const handleToggleAudio = () => {
     const next = arenaAudio.toggle();
     setAudioEnabled(next);
   };
+
+  const handleToggleBgm = () => {
+    const next = arenaAudio.toggleBgm();
+    setBgmEnabled(next);
+  };
+
+  const handleStart = () => {
+    if (isTransitioning || authLoading) return;
+    arenaAudio.ensureUnlocked();
+    if (!isAuthenticated) {
+      setAuthModalInitialMode("LOGIN");
+      setAuthModalOpen(true);
+      return;
+    }
+    runImpactTransition(
+      () => setShowStartMenu(false),
+      undefined,
+      { force: true }
+    );
+  };
+
+  const handleAuthSuccess = () => {
+    setAuthModalOpen(false);
+    arenaAudio.ensureUnlocked();
+    runImpactTransition(
+      () => setShowStartMenu(false),
+      undefined,
+      { force: true }
+    );
+  };
+
+  const handleLogout = async () => {
+    await syncNow();
+    await logout();
+    setSettingsOpen(false);
+    setInLiveMatch(false);
+    setAuraOverride(null);
+    setShowStartMenu(true);
+  };
+
+  // If session expires or account gets banned while inside the game, return cleanly to Start Menu
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated && !showStartMenu) {
+      setInLiveMatch(false);
+      setAuraOverride(null);
+      setShowStartMenu(true);
+    }
+  }, [authLoading, isAuthenticated, showStartMenu]);
 
   return (
     <div
@@ -198,8 +309,46 @@ function EgoArenaShell() {
         />
       )}
 
+      {showStartMenu && (
+        <StartMenu
+          onStart={handleStart}
+          onOpenSettings={() => setSettingsOpen(true)}
+          locked={isTransitioning}
+          settingsOpen={settingsOpen}
+          authModalOpen={authModalOpen}
+          accountBadge={
+            isAuthenticated && profile
+              ? {
+                  accountNo: profile.accountNo,
+                  displayName: profile.displayName,
+                  isDev: isDevAccount,
+                }
+              : null
+          }
+          onSwitchAccount={() => {
+            setAuthModalInitialMode("LOGIN");
+            setAuthModalOpen(true);
+          }}
+          onLogout={() => void handleLogout()}
+          bgmEnabled={bgmEnabled}
+          onToggleBgm={handleToggleBgm}
+          onStartHoverChange={setStartHovered}
+        />
+      )}
+
       {/* Persistent R3F WebGL Ego Aura */}
-      <ArenaAuraCanvas preset={tabPreset} opacity={auraOverride ? 0.72 : 0.34} />
+      <ArenaAuraCanvas
+        preset={tabPreset}
+        opacity={
+          showStartMenu
+            ? startHovered
+              ? 0.76
+              : 0.56
+            : auraOverride
+            ? 0.72
+            : 0.34
+        }
+      />
 
       {/* Mobile Landscape-Only Guard (blocks portrait on mobile/touch & requests landscape lock) */}
       <LandscapeGuard />
@@ -211,25 +360,33 @@ function EgoArenaShell() {
       />
 
       {/* Top Navigation HUD (hidden inside live 11v11 matches so it never blocks the pitch or scoreboard) */}
-      {!inLiveMatch && (
+      {!showStartMenu && !inLiveMatch && (
         <NavigationHud
           activeTab={activeTab}
           onSelectTab={navigateToTab}
           audioEnabled={audioEnabled}
           onToggleAudio={handleToggleAudio}
+          bgmEnabled={bgmEnabled}
+          onToggleBgm={handleToggleBgm}
           onOpenSettings={() => setSettingsOpen(true)}
           accentColor={tabPreset.primaryColor}
         />
       )}
 
-      {/* Slim Dev Mode Strip (visible only when DEV: ON and outside a live match) */}
-      {devMode && !inLiveMatch && (
+      {/* Slim Dev Mode Strip (visible ONLY for DEV accounts when DEV: ON and outside a live match) */}
+      {!showStartMenu && isDevAccount && devMode && !inLiveMatch && (
         <div className="relative z-30 shrink-0 border-b border-emerald-400/40 bg-emerald-950/80 backdrop-blur-sm px-3 md:px-8 py-2 safe-x">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
             <span className="text-emerald-300 font-bold">
               ● DEV MODE ACTIVE — ∞ EGO GEMS // OWNED {ownedCollectibleCount}/{COLLECTIBLE_CARDS.length}
             </span>
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/admin"
+                className="min-h-[36px] sm:min-h-0 inline-flex items-center px-3 py-1 border border-ego-cyan/60 text-ego-cyan font-bold hover:bg-ego-cyan/15 transition-colors"
+              >
+                ACCOUNT ADMIN PLATFORM
+              </Link>
               {ownedCollectibleCount < COLLECTIBLE_CARDS.length && (
                 <button
                   type="button"
@@ -252,8 +409,9 @@ function EgoArenaShell() {
       )}
 
       {/* Inner Scrollable Main Content Pane (only this pane scrolls; body stays locked on iOS!) */}
+      {!showStartMenu && (
       <div className={`app-scroll-pane relative flex-1 min-h-0 flex flex-col safe-x ${inLiveMatch ? "safe-top" : ""}`}>
-        <main className={`relative flex-1 ${inLiveMatch ? "pb-0" : "pb-8"}`}>
+        <main key={activeTab} className={`relative flex-1 ${inLiveMatch ? "pb-0" : "pb-8"}`}>
           {activeTab === "MATCH" && (
             <MatchArena
               onAuraOverride={setAuraOverride}
@@ -266,6 +424,16 @@ function EgoArenaShell() {
           )}
           {activeTab === "STORY" && (
             <StoryModeView
+              onAuraOverride={setAuraOverride}
+              onAudioChange={setAudioEnabled}
+              onMatchActiveChange={setInLiveMatch}
+              onGoToSquad={() => navigateToTab("SQUAD")}
+              onGoToScout={() => navigateToTab("SCOUT")}
+              onRunImpactTransition={runImpactTransition}
+            />
+          )}
+          {activeTab === "INFINITY" && (
+            <InfinityTowerView
               onAuraOverride={setAuraOverride}
               onAudioChange={setAudioEnabled}
               onMatchActiveChange={setInLiveMatch}
@@ -288,38 +456,49 @@ function EgoArenaShell() {
           )}
         </main>
 
-        {/* Footer with Testing Gems + Save Reset utility + iOS Home Indicator safe padding (hidden in live matches) */}
+        {/* Footer (DEV controls strictly hidden for non-DEV accounts) */}
         {!inLiveMatch && (
-        <footer className="relative z-10 shrink-0 border-t border-manga-white/10 bg-pitch/85 px-4 md:px-14 pt-4 safe-bottom">
+        <footer className="relative z-10 shrink-0 border-t border-ego-cyan/25 bg-[#050a14]/90 backdrop-blur-sm px-4 md:px-14 pt-4 safe-bottom">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] tracking-[0.16em] uppercase text-manga-white/45">
             <span>
-              BLUE LOCK // EGO ARENA — NON-COMMERCIAL FAN GAME PROTOTYPE
+              BLUE LOCK // EGO ARENA — MULTIPLAYER EDITION
+              {profile ? ` // ${profile.accountNo}` : ""}
             </span>
             <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-              <button
-                type="button"
-                onClick={toggleDevMode}
-                className={`min-h-[44px] sm:min-h-0 px-1 ${
-                  devMode
-                    ? "text-emerald-300 font-bold hover:text-emerald-200 transition-colors"
-                    : "text-emerald-300/70 hover:text-emerald-300 transition-colors"
-                }`}
-              >
-                {devMode ? "DEV MODE: ON (∞)" : "ENABLE DEV MODE"}
-              </button>
-              <button
-                type="button"
-                onClick={() => addTestGems(DEFAULT_TESTING_GEMS)}
-                className="min-h-[44px] sm:min-h-0 px-1 text-ego-cyan/80 hover:text-ego-cyan transition-colors"
-              >
-                +◆ {DEFAULT_TESTING_GEMS.toLocaleString()} TEST GEMS
-              </button>
+              {isDevAccount && (
+                <>
+                  <Link
+                    href="/admin"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center px-1 text-ego-cyan/85 hover:text-ego-cyan transition-colors"
+                  >
+                    ADMIN PLATFORM
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={toggleDevMode}
+                    className={`min-h-[44px] sm:min-h-0 px-1 ${
+                      devMode
+                        ? "text-emerald-300 font-bold hover:text-emerald-200 transition-colors"
+                        : "text-emerald-300/70 hover:text-emerald-300 transition-colors"
+                    }`}
+                  >
+                    {devMode ? "DEV MODE: ON (∞)" : "ENABLE DEV MODE"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addTestGems(DEFAULT_TESTING_GEMS)}
+                    className="min-h-[44px] sm:min-h-0 px-1 text-ego-cyan/80 hover:text-ego-cyan transition-colors"
+                  >
+                    +◆ {DEFAULT_TESTING_GEMS.toLocaleString()} TEST GEMS
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Reset local save data back to starter XI + ${DEFAULT_TESTING_GEMS.toLocaleString()} Gems?`
+                      `Reset your account save back to Team Z (N) Starter XI + ${DEFAULT_STARTER_GEMS.toLocaleString()} Gems?`
                     )
                   ) {
                     resetSave();
@@ -334,6 +513,15 @@ function EgoArenaShell() {
         </footer>
         )}
       </div>
+      )}
+
+      {/* Account Login / Register Modal (triggered when clicking START while logged out) */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={handleAuthSuccess}
+        initialMode={authModalInitialMode}
+      />
 
       {/* User Settings Panel Modal */}
       <SettingsModal
@@ -341,6 +529,9 @@ function EgoArenaShell() {
         onClose={() => setSettingsOpen(false)}
         audioEnabled={audioEnabled}
         onToggleAudio={handleToggleAudio}
+        bgmEnabled={bgmEnabled}
+        onToggleBgm={handleToggleBgm}
+        onLogout={() => void handleLogout()}
         onPreviewTransition={() => {
           setSettingsOpen(false);
           runImpactTransition(undefined, undefined, { force: true });
@@ -352,8 +543,10 @@ function EgoArenaShell() {
 
 export default function HomePage() {
   return (
-    <GameProvider>
-      <EgoArenaShell />
-    </GameProvider>
+    <AuthProvider>
+      <GameProvider>
+        <EgoArenaShell />
+      </GameProvider>
+    </AuthProvider>
   );
 }

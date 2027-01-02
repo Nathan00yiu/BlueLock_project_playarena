@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RARITY_META, type AuraShaderPreset } from "@/data/characters";
 import type { ScoutPullResult } from "@/engine/gacha";
+import { ULT_TYPE_META } from "@/engine/ultPresentation";
 import type { PullHistoryEntry } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import { withBasePath } from "@/lib/assetPath";
 import CardPreviewModal from "./CardPreviewModal";
 import FifaCard from "./FifaCard";
 
@@ -19,7 +21,10 @@ interface BlueLockManPullModalProps {
   tenPullCostLabel?: string;
 }
 
-type PullStage = "AIM" | "STRIKE" | "FAKEOUT" | "OUTCOME" | "REVEAL";
+type PullStage = "AIM" | "STRIKE" | "FAKEOUT" | "OUTCOME" | "RECRUIT" | "REVEAL";
+type RecruitPhase = "ULT_PANEL" | "CHARACTER_GET";
+
+const RECRUIT_ULT_PANEL_MS = 2200;
 
 /**
  * Custom wireframe SVG rendering of BLUE LOCK MAN inspired by references/blue-lock-man-reference.jpg:
@@ -244,6 +249,8 @@ export default function BlueLockManPullModal({
   tenPullCostLabel = "◆ 2,700 GEMS",
 }: BlueLockManPullModalProps) {
   const [stage, setStage] = useState<PullStage>("AIM");
+  const [recruitIndex, setRecruitIndex] = useState(0);
+  const [recruitPhase, setRecruitPhase] = useState<RecruitPhase>("ULT_PANEL");
   const [inspectedCard, setInspectedCard] = useState<PullHistoryEntry["card"] | null>(
     null
   );
@@ -251,6 +258,19 @@ export default function BlueLockManPullModal({
 
   const outcome = pullResult.shotOutcome;
   const highestMeta = RARITY_META[pullResult.highestRarity];
+
+  // Collect all pulled SSR / UR entries for the dedicated Ult-panel -> Character-Get recruit animation (UR first!)
+  const highRarityEntries = useMemo(() => {
+    return entries
+      .filter((e) => e.card.rarity === "UR" || e.card.rarity === "SSR")
+      .sort(
+        (a, b) =>
+          (a.card.rarity === "UR" ? 0 : 1) - (b.card.rarity === "UR" ? 0 : 1)
+      );
+  }, [entries]);
+
+  const currentRecruit =
+    stage === "RECRUIT" ? highRarityEntries[recruitIndex] ?? null : null;
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -274,24 +294,93 @@ export default function BlueLockManPullModal({
     };
   }, [clearTimers, onAuraOverride]);
 
+  const enterPostOutcome = useCallback(() => {
+    if (highRarityEntries.length > 0) {
+      setRecruitIndex(0);
+      setRecruitPhase("ULT_PANEL");
+      setStage("RECRUIT");
+    } else {
+      setStage("REVEAL");
+    }
+  }, [highRarityEntries.length]);
+
   const handleSkip = useCallback(() => {
+    clearTimers();
+    if (stage !== "RECRUIT" && highRarityEntries.length > 0) {
+      enterPostOutcome();
+    } else {
+      setStage("REVEAL");
+    }
+  }, [clearTimers, stage, highRarityEntries.length, enterPostOutcome]);
+
+  const handleSkipAll = useCallback(() => {
     clearTimers();
     setStage("REVEAL");
   }, [clearTimers]);
 
-  // Escape key dismisses once on REVEAL (or skips animation first)
+  const handleAdvanceRecruit = useCallback(() => {
+    if (stage !== "RECRUIT") return;
+    if (recruitPhase === "ULT_PANEL") {
+      setRecruitPhase("CHARACTER_GET");
+      return;
+    }
+    if (recruitIndex + 1 < highRarityEntries.length) {
+      setRecruitIndex((prev) => prev + 1);
+      setRecruitPhase("ULT_PANEL");
+    } else {
+      setStage("REVEAL");
+    }
+  }, [stage, recruitPhase, recruitIndex, highRarityEntries.length]);
+
+  // Recruit Phase 1 (Ult Panel): play character Ult audio, ignite WebGL aura, and auto-advance to Character Get!
+  useEffect(() => {
+    if (stage !== "RECRUIT" || !currentRecruit) return;
+    const card = currentRecruit.card;
+    const isUr = card.rarity === "UR";
+    const primaryUlt = card.ults[0];
+
+    if (recruitPhase === "ULT_PANEL") {
+      arenaAudio.ensureUnlocked();
+      arenaAudio.playUltActivation(primaryUlt?.category ?? "SHOOT", {
+        isFlow: isUr,
+      });
+      onAuraOverride?.({
+        ...card.shader,
+        primaryColor: isUr ? "#FF3B7F" : card.accentColor,
+        secondaryColor: isUr ? "#F5C451" : "#00D1FF",
+        turbulence: isUr ? 2.5 : 2.1,
+        speed: isUr ? 2.3 : 1.9,
+        emberIntensity: isUr ? 2.0 : 1.7,
+      });
+
+      const t = window.setTimeout(() => {
+        setRecruitPhase("CHARACTER_GET");
+      }, RECRUIT_ULT_PANEL_MS);
+      return () => window.clearTimeout(t);
+    }
+
+    // Recruit Phase 2 (Character Get!): celebratory verdict slam!
+    arenaAudio.ensureUnlocked();
+    arenaAudio.playUltVerdict(true, isUr);
+  }, [stage, recruitPhase, currentRecruit, onAuraOverride]);
+
+  // Keyboard shortcuts: Escape skips to REVEAL (or closes on REVEAL); Enter/Space advances recruit showcase
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (stage !== "REVEAL") {
-        handleSkip();
-      } else {
-        onClose();
+      if (e.key === "Escape") {
+        if (stage !== "REVEAL") {
+          handleSkip();
+        } else {
+          onClose();
+        }
+      } else if (stage === "RECRUIT" && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        handleAdvanceRecruit();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stage, handleSkip, onClose]);
+  }, [stage, handleSkip, handleAdvanceRecruit, onClose]);
 
   const handleStrike = () => {
     if (stage !== "AIM") return;
@@ -325,7 +414,7 @@ export default function BlueLockManPullModal({
       }, 1150);
 
       schedule(() => {
-        setStage("REVEAL");
+        enterPostOutcome();
       }, 2450);
     } else {
       schedule(() => {
@@ -365,7 +454,7 @@ export default function BlueLockManPullModal({
       }, 620);
 
       schedule(() => {
-        setStage("REVEAL");
+        enterPostOutcome();
       }, 1900);
     }
   };
@@ -425,14 +514,14 @@ export default function BlueLockManPullModal({
       />
 
       {/* STAGE 1-3: PENALTY-BOX SHOWDOWN VS BLUE LOCK MAN */}
-      {stage !== "REVEAL" ? (
+      {stage !== "REVEAL" && stage !== "RECRUIT" ? (
         <div
-          className={`blm-stage-shell relative z-10 my-auto w-full max-w-3xl border border-manga-white/20 bg-pitch/90 overflow-hidden ${
+          className={`blm-stage-shell animate-modal-pop bl-panel relative z-10 my-auto w-full max-w-3xl border overflow-hidden ${
             stage === "OUTCOME" && outcome === "super_goal"
               ? "animate-impact-shake border-amber-400 shadow-[0_0_60px_rgba(245,196,81,0.45)]"
               : stage === "OUTCOME" && outcome === "goal"
               ? "border-purple-400 shadow-[0_0_40px_rgba(192,132,252,0.35)]"
-              : ""
+              : "border-ego-cyan/50 shadow-[0_0_52px_rgba(0,102,255,0.28)]"
           }`}
         >
           {/* Top Telemetry Strip + Always-Visible SKIP Button */}
@@ -507,15 +596,19 @@ export default function BlueLockManPullModal({
               )}
             </div>
 
-            {/* Pitch Grid Floor */}
+            {/* Real Grass Green Penalty-Box Floor with Blue Lock Blue Stadium Glow */}
             <div
               aria-hidden="true"
-              className="w-full h-36 -mt-8 border-t border-manga-white/25"
+              className="relative w-full h-36 -mt-8 border-t-2 border-manga-white/90 overflow-hidden"
               style={{
-                background:
-                  "linear-gradient(to bottom, rgba(0,209,255,0.08), rgba(5,5,7,0.95))",
+                backgroundImage:
+                  "linear-gradient(to bottom, rgba(0, 209, 255, 0.14) 0%, rgba(5, 16, 10, 0.15) 30%, rgba(3, 12, 8, 0.88) 100%), repeating-linear-gradient(90deg, #0d631c 0px, #0d631c 48px, #158227 48px, #158227 96px)",
               }}
-            />
+            >
+              {/* White 6-yard perspective lines + penalty spot */}
+              <div className="mx-auto mt-3 h-10 w-[56%] border-x-2 border-b-2 border-manga-white/80" />
+              <div className="mx-auto mt-4 h-2.5 w-2.5 rounded-full bg-manga-white/90 shadow-[0_0_8px_rgba(0,209,255,0.7)]" />
+            </div>
 
             {/* Penalty Spot Ball */}
             <div className="blm-ball-wrap absolute bottom-24 z-20 flex flex-col items-center">
@@ -573,6 +666,336 @@ export default function BlueLockManPullModal({
             <span className="text-sky-300">BLOCKED = R / N</span>
           </div>
         </div>
+      ) : stage === "RECRUIT" && currentRecruit ? (
+        /* STAGE 3.5: CINEMATIC SSR / UR RECRUIT SHOWCASE (Phase 1: Signature Ult Manga Panel -> Phase 2: Character Acquired!) */
+        (() => {
+          const card = currentRecruit.card;
+          const isUr = card.rarity === "UR";
+          const rarityColor = isUr ? "#FF3B7F" : "#F5C451";
+          const secondaryGlow = isUr ? "#F5C451" : "#00D1FF";
+          const primaryUlt = card.ults[0];
+          const primaryUltMeta = primaryUlt
+            ? ULT_TYPE_META[primaryUlt.category]
+            : null;
+          const hasMoreRecruits = recruitIndex + 1 < highRarityEntries.length;
+
+          return (
+            <div
+              key={`recruit-${card.id}-${recruitIndex}-${recruitPhase}`}
+              onClick={handleAdvanceRecruit}
+              className={`recruit-shell relative z-10 my-auto w-full max-w-5xl max-h-[90dvh] flex flex-col border-2 bg-pitch/95 overflow-hidden cursor-pointer ${
+                recruitPhase === "ULT_PANEL" ? "animate-impact-shake" : ""
+              }`}
+              style={{
+                borderColor: rarityColor,
+                boxShadow: isUr
+                  ? "0 0 95px rgba(255,59,127,0.58), 0 0 42px rgba(245,196,81,0.35)"
+                  : "0 0 85px rgba(245,196,81,0.5), 0 0 36px rgba(0,209,255,0.28)",
+              }}
+            >
+              {/* Entrance Impact Flash */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-40 animate-recruit-flash"
+                style={{
+                  background: `radial-gradient(circle at 50% 50%, #FFFFFF 0%, ${rarityColor} 58%, transparent 100%)`,
+                }}
+              />
+
+              {/* Top Recruit Header */}
+              <div className="blm-topbar relative z-20 shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 py-2 sm:py-2.5 border-b border-manga-white/15 bg-pitch/95 font-mono text-[10px] uppercase tracking-[0.2em]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="px-2.5 py-0.5 font-black shrink-0"
+                    style={{
+                      backgroundColor: rarityColor,
+                      color: isUr ? "#F5F5F5" : "#050507",
+                    }}
+                  >
+                    {isUr ? "★ UR WORLD MASTER" : "★ SSR EGOIST"}
+                  </span>
+                  <span className="text-manga-white/75 truncate">
+                    {recruitPhase === "ULT_PANEL"
+                      ? "SIGNATURE ULT AWAKENING"
+                      : currentRecruit.isNew
+                      ? "NEW CHARACTER RECRUITED!!"
+                      : `LIMIT BREAK ★${currentRecruit.newStars}`}
+                  </span>
+                  {highRarityEntries.length > 1 && (
+                    <span className="px-1.5 py-0.5 border border-manga-white/25 text-amber-300 font-bold shrink-0">
+                      {recruitIndex + 1} / {highRarityEntries.length}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSkipAll();
+                  }}
+                  className="shrink-0 px-3 py-1 border border-manga-white/35 bg-pitch text-[10px] font-bold tracking-[0.18em] uppercase text-manga-white hover:border-ego-cyan hover:text-ego-cyan transition-colors"
+                >
+                  SKIP ALL &raquo;
+                </button>
+              </div>
+
+              {recruitPhase === "ULT_PANEL" ? (
+                /* PHASE 1: FULL UNCROPED SIGNATURE ULT MANGA PANEL REVEAL */
+                <>
+                  <div className="relative flex-1 min-h-0 w-full bg-black overflow-hidden flex items-center justify-center">
+                    {/* Radial Character Aura Glow */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-35"
+                      style={{
+                        background: `radial-gradient(circle at 50% 45%, ${rarityColor}, ${secondaryGlow} 42%, transparent 74%)`,
+                      }}
+                    />
+
+                    {card.panelImage ? (
+                      <>
+                        <img
+                          src={card.panelImage}
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 h-full w-full object-cover blur-2xl opacity-25 scale-110"
+                        />
+                        <img
+                          src={card.panelImage}
+                          alt={`${card.name} — ${primaryUlt?.name ?? card.attackUlt.name}`}
+                          className="animate-recruit-panel-slam relative z-10 max-h-full max-w-full w-auto object-contain contrast-110"
+                        />
+                      </>
+                    ) : card.cutoutImage ? (
+                      <img
+                        src={card.cutoutImage}
+                        alt={card.name}
+                        className="animate-recruit-panel-slam relative z-10 max-h-full w-auto object-contain"
+                      />
+                    ) : null}
+
+                    {/* Diagonal Energy Slash */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-[-15%] top-[52%] z-20 h-[2px] w-[130%] animate-start-slash"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 0%, ${rarityColor} 45%, #FFFFFF 55%, ${secondaryGlow} 75%, transparent 100%)`,
+                        boxShadow: `0 0 24px ${rarityColor}, 0 0 54px ${secondaryGlow}`,
+                      }}
+                    />
+
+                    {/* Bottom Ult Technique Callout Overlay */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-pitch via-pitch/85 to-transparent px-5 pt-10 pb-4 text-center">
+                      <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] font-black uppercase tracking-[0.24em]">
+                        {primaryUltMeta && (
+                          <span
+                            className="px-2.5 py-0.5 text-pitch"
+                            style={{ backgroundColor: primaryUltMeta.color }}
+                          >
+                            ⚡ {primaryUltMeta.label}
+                          </span>
+                        )}
+                        <span style={{ color: rarityColor }}>
+                          {card.epithet}
+                        </span>
+                      </div>
+                      <h2
+                        className="font-impact text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-none text-manga-white mt-1.5"
+                        style={{
+                          textShadow: `0 0 32px ${rarityColor}, 0 4px 16px rgba(0,0,0,0.95)`,
+                        }}
+                      >
+                        {primaryUlt?.name ?? card.attackUlt.name}
+                      </h2>
+                      {(primaryUlt?.impactWord || card.japaneseName) && (
+                        <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.26em] text-manga-white/75 mt-1">
+                          {primaryUlt?.impactWord ? `“${primaryUlt.impactWord}”` : ""}{" "}
+                          {card.japaneseName ? `// ${card.japaneseName}` : ""}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Phase 1 Footer with 2.2s auto-advance progress bar */}
+                  <div className="ovl-footer relative z-20 shrink-0 border-t border-manga-white/15 bg-pitch px-5 py-2.5 flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-manga-white/10 overflow-hidden"
+                    >
+                      <div
+                        className="h-full w-full animate-ult-autoskip-drain"
+                        style={{
+                          backgroundColor: rarityColor,
+                          animationDuration: `${RECRUIT_ULT_PANEL_MS}ms`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-manga-white/70 truncate">
+                      SUMMONING {card.rarity} EGOIST...
+                    </span>
+                    <span
+                      className="shrink-0 whitespace-nowrap font-bold"
+                      style={{ color: rarityColor }}
+                    >
+                      TAP TO REVEAL &rarr;
+                    </span>
+                  </div>
+                </>
+              ) : (
+                /* PHASE 2: CHARACTER ACQUIRED!! (LARGE FIFA CARD + CHARACTER PROFILE + ULTS) */
+                <>
+                  <div className="relative flex-1 min-h-0 overflow-hidden flex items-center justify-center">
+                    {/* Background Blurred Ult Art + Rotating Blue Lock Pentagon Crest */}
+                    {card.panelImage && (
+                      <img
+                        src={card.panelImage}
+                        alt=""
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-15 blur-sm scale-105"
+                      />
+                    )}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background: `radial-gradient(ellipse 65% 75% at 32% 50%, ${rarityColor}38, rgba(5,5,7,0.92) 70%)`,
+                      }}
+                    />
+                    <img
+                      src={withBasePath("/bluelock-arena-mark-transparent.png")}
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-1/2 top-1/2 h-[72%] w-auto -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.14] animate-start-ring-cw"
+                    />
+
+                    <div className="recruit-get-grid relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-center px-5 py-6">
+                      {/* Left: Newly Acquired FIFA Card Slam */}
+                      <div className="md:col-span-5 flex items-center justify-center">
+                        <div className="recruit-card-frame">
+                          <div className="recruit-card-scaler animate-recruit-card-get">
+                            <FifaCard
+                              card={card}
+                              size="lg"
+                              owned={{
+                                cardId: card.id,
+                                level: 1,
+                                stars: currentRecruit.newStars,
+                                copies: 1,
+                                obtainedAt: 0,
+                              }}
+                              badgeText={
+                                currentRecruit.isNew
+                                  ? "NEW EGOIST!!"
+                                  : currentRecruit.newStars > 0
+                                  ? `LIMIT BREAK ★${currentRecruit.newStars}`
+                                  : "MAX ★5 (+GEMS)"
+                              }
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Right: Character Acquired Details & Signature Ults */}
+                      <div className="md:col-span-7 flex flex-col items-center md:items-start text-center md:text-left gap-2.5 sm:gap-3.5 min-w-0">
+                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 font-mono text-[10px] font-black uppercase tracking-[0.22em]">
+                          <span
+                            className="manga-cut-badge px-3 py-1"
+                            style={{
+                              backgroundColor: rarityColor,
+                              color: isUr ? "#F5F5F5" : "#050507",
+                              boxShadow: `0 0 24px ${rarityColor}88`,
+                            }}
+                          >
+                            {isUr
+                              ? "UR WORLD MASTER ACQUIRED!!"
+                              : "SSR EGOIST RECRUITED!!"}
+                          </span>
+                          <span className="px-2 py-1 border border-manga-white/25 bg-pitch/85 text-manga-white">
+                            {card.bestPosition} · {card.jerseyNumber}
+                          </span>
+                        </div>
+
+                        <div>
+                          <div
+                            className="font-mono text-[10px] font-bold uppercase tracking-[0.24em]"
+                            style={{ color: secondaryGlow }}
+                          >
+                            {card.epithet}
+                          </div>
+                          <h2
+                            className="recruit-char-name font-impact text-4xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[0.9] text-manga-white mt-0.5"
+                            style={{
+                              textShadow: `0 0 28px ${rarityColor}88, 0 4px 14px rgba(0,0,0,0.9)`,
+                            }}
+                          >
+                            {card.name}
+                          </h2>
+                          {card.japaneseName && (
+                            <div className="font-mono text-[10px] sm:text-xs text-manga-white/60 tracking-[0.18em] mt-1">
+                              {card.japaneseName}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Signature Ultimates Preview */}
+                        <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          {card.ults.slice(0, 2).map((u) => {
+                            const uMeta = ULT_TYPE_META[u.category];
+                            return (
+                              <div
+                                key={u.id}
+                                className="border border-manga-white/15 bg-pitch/85 px-3 py-2 text-left"
+                              >
+                                <div className="flex items-center gap-1.5 font-mono text-[9px] font-black uppercase tracking-wider">
+                                  <span
+                                    className="px-1.5 py-[1px] text-pitch"
+                                    style={{ backgroundColor: uMeta.color }}
+                                  >
+                                    {uMeta.shortLabel} ULT
+                                  </span>
+                                </div>
+                                <div className="font-impact text-lg uppercase text-manga-white leading-tight truncate mt-0.5">
+                                  {u.name}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Phase 2 Action Footer */}
+                  <div className="ovl-footer relative z-20 shrink-0 border-t border-manga-white/15 bg-pitch/95 px-5 py-3 flex items-center justify-between gap-3">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/55 truncate">
+                      {currentRecruit.isNew
+                        ? "ADDED TO YOUR COLLECTING BAG"
+                        : "LIMIT BREAK STAR UPGRADED"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleAdvanceRecruit();
+                      }}
+                      className="bl-btn-sheen manga-cut-badge shrink-0 px-6 py-2 font-mono text-xs font-black uppercase tracking-[0.18em] transition-all active:scale-95"
+                      style={{
+                        backgroundColor: rarityColor,
+                        color: isUr ? "#F5F5F5" : "#050507",
+                        boxShadow: `0 0 24px ${rarityColor}66`,
+                      }}
+                    >
+                      {hasMoreRecruits
+                        ? `NEXT RECRUIT (${recruitIndex + 2}/${highRarityEntries.length}) →`
+                        : "CONTINUE →"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()
       ) : (
         /* STAGE 4: PULLED FIFA CARDS REVEAL (1x centered OR 10x strict 5-top / 5-bottom grid) */
         <div className="blm-reveal-shell relative z-10 my-auto w-full max-w-5xl border border-manga-white/20 bg-pitch/95 p-4 md:p-8">

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CARD_BY_ID,
   findComboSynergy,
@@ -47,6 +47,7 @@ import {
 } from "@/engine/matchEngine";
 import { useGameStore } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import { getSupabaseClient } from "@/lib/supabase";
 import { computeDeoverlappedPositions } from "@/engine/pitchMotion";
 import {
   GAME_SPEED_OPTIONS,
@@ -62,6 +63,7 @@ import UltVsClashOverlay, {
 } from "./UltVsClashOverlay";
 import CardPreviewModal from "./CardPreviewModal";
 import PreMatchScoutingModal from "./PreMatchScoutingModal";
+import PvpArenaView from "./PvpArenaView";
 
 export interface StoryContext {
   chapterNumber: number;
@@ -86,6 +88,12 @@ interface MatchArenaProps {
   storyContext?: StoryContext | null;
   onExitToStory?: () => void;
   onPlayNextStory?: () => void;
+  /** Optional custom button/tag labels when MatchArena is launched from non-Story modes (e.g. Infinity Tower) */
+  externalModeTag?: string | null;
+  exitButtonLabel?: string;
+  exitShortLabel?: string;
+  nextButtonLabel?: string;
+  onMatchComplete?: (won: boolean, stageId: string) => void;
   onRunImpactTransition?: (
     onUnderCover?: () => void,
     onComplete?: () => void,
@@ -103,12 +111,22 @@ export default function MatchArena({
   storyContext = null,
   onExitToStory,
   onPlayNextStory,
+  externalModeTag = null,
+  exitButtonLabel,
+  exitShortLabel,
+  nextButtonLabel,
+  onMatchComplete,
   onRunImpactTransition,
 }: MatchArenaProps) {
   const { state, selectTeam, claimMatchRewards } = useGameStore();
   const [match, setMatch] = useState<MatchState | null>(null);
   const [pendingStage, setPendingStage] = useState<RivalStage | null>(null);
+  const [arenaMode, setArenaMode] = useState<"PVE" | "PVP">("PVE");
   const [selectedCategory, setSelectedCategory] = useState<"ALL" | StageCategory>("ALL");
+  const [pvpSettlement, setPvpSettlement] = useState<{
+    ratingDelta: number;
+    newRating: number;
+  } | null>(null);
   const [selectedSlots, setSelectedSlots] = useState<number[]>([]);
   const [passMode, setPassMode] = useState(false);
   /** When non-null, user armed a specific PASS ULT ID and is choosing the teammate receiver */
@@ -153,10 +171,17 @@ export default function MatchArena({
   const fastMode = gameSpeed === 2;
   const [autoPlay, setAutoPlay] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(false);
+  const [bgmEnabled, setBgmEnabled] = useState(true);
 
   useEffect(() => {
     setSfxEnabled(arenaAudio.isEnabled());
-    return arenaAudio.subscribe(setSfxEnabled);
+    setBgmEnabled(arenaAudio.isBgmEnabled());
+    const unsubSfx = arenaAudio.subscribe(setSfxEnabled);
+    const unsubBgm = arenaAudio.subscribeBgm(setBgmEnabled);
+    return () => {
+      unsubSfx();
+      unsubBgm();
+    };
   }, []);
 
   // Hide the top NavigationHud banner while inside a live match so nothing blocks the pitch/scoreboard
@@ -179,13 +204,33 @@ export default function MatchArena({
   } | null>(null);
 
   const rewardClaimedRef = useRef(false);
+  const onMatchCompleteRef = useRef(onMatchComplete);
+  onMatchCompleteRef.current = onMatchComplete;
   const isMountedRef = useRef(true);
   const timersRef = useRef<number[]>([]);
   const fxSeqRef = useRef(0);
   const kickoffSeqRef = useRef(0);
   const autoLaunchedRef = useRef<string | null>(null);
   const lastAutoDefRoundRef = useRef<number>(-1);
+  const savedStageScrollTopRef = useRef<number | null>(null);
   const team = computeTeamSummary(state.lineup, state.ownedCards, state.formation);
+
+  // Restore Stage Select scroll position when exiting a live 11v11 match
+  useLayoutEffect(() => {
+    if (match !== null || initialStage) return;
+    const target = savedStageScrollTopRef.current;
+    if (target === null) return;
+    const restore = () => {
+      const pane = document.querySelector(".app-scroll-pane");
+      if (pane) pane.scrollTop = target;
+    };
+    restore();
+    const raf1 = window.requestAnimationFrame(() => {
+      restore();
+      savedStageScrollTopRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(raf1);
+  }, [match, initialStage]);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -228,6 +273,10 @@ export default function MatchArena({
 
   const startStage = useCallback(
     (stage: RivalStage) => {
+      if (!initialStage && savedStageScrollTopRef.current === null) {
+        const pane = document.querySelector(".app-scroll-pane");
+        if (pane) savedStageScrollTopRef.current = pane.scrollTop;
+      }
       const unlocked = arenaAudio.ensureUnlocked();
       onAudioChange?.(unlocked);
 
@@ -259,6 +308,7 @@ export default function MatchArena({
         setAutoPlay(false);
         setEndModalDismissed(false);
         setClaimedReward(null);
+        setPvpSettlement(null);
         rewardClaimedRef.current = false;
       };
 
@@ -323,6 +373,54 @@ export default function MatchArena({
     (nextState: MatchState) => {
       if (nextState.isFinished && !rewardClaimedRef.current) {
         rewardClaimedRef.current = true;
+        const pvpMeta = nextState.stage.pvpMeta;
+        if (pvpMeta) {
+          const result: "WIN" | "DRAW" | "LOSS" =
+            nextState.homeScore > nextState.awayScore
+              ? "WIN"
+              : nextState.homeScore < nextState.awayScore
+              ? "LOSS"
+              : "DRAW";
+          const gems = result === "WIN" ? 350 : result === "DRAW" ? 180 : 100;
+          const trainingData = result === "WIN" ? 400 : 150;
+          setClaimedReward({
+            result,
+            gems,
+            trainingData,
+            isFirstClear: false,
+          });
+          claimMatchRewards(nextState.stage.id, result === "WIN", gems, trainingData);
+          onMatchCompleteRef.current?.(result === "WIN", nextState.stage.id);
+
+          const supabase = getSupabaseClient();
+          if (supabase) {
+            void supabase
+              .rpc("record_pvp_match", {
+                p_defender_id: pvpMeta.defenderId,
+                p_attacker_score: nextState.homeScore,
+                p_defender_score: nextState.awayScore,
+              })
+              .then(({ data }) => {
+                if (data && typeof data === "object") {
+                  const settled = data as {
+                    ratingDelta?: number;
+                    newRating?: number;
+                  };
+                  if (
+                    typeof settled.ratingDelta === "number" &&
+                    typeof settled.newRating === "number"
+                  ) {
+                    setPvpSettlement({
+                      ratingDelta: settled.ratingDelta,
+                      newRating: settled.newRating,
+                    });
+                  }
+                }
+              });
+          }
+          return;
+        }
+
         const alreadyCleared = state.clearedStages.includes(nextState.stage.id);
         const rewards = getMatchRewards(nextState, alreadyCleared);
         setClaimedReward(rewards);
@@ -332,6 +430,7 @@ export default function MatchArena({
           rewards.gems,
           rewards.trainingData
         );
+        onMatchCompleteRef.current?.(rewards.result === "WIN", nextState.stage.id);
       }
     },
     [state.clearedStages, claimMatchRewards]
@@ -359,7 +458,7 @@ export default function MatchArena({
       const isPassOrDribble = isPassAction || isDribbleAction;
       const isRecovery =
         res.ballRecovered !== null &&
-        (res.actionType === "DEFENSE" ||
+        (res.outcome === "HOME_DEFENSE_SAVE" ||
           res.outcome === "HOME_SAVED" ||
           res.outcome === "HOME_CLOSE_MISS" ||
           res.outcome === "PASS_FAIL" ||
@@ -576,7 +675,7 @@ export default function MatchArena({
         if (res.outcome === "HOME_GOAL") {
           arenaAudio.playGoalRoar(isSuperGoal, false);
         } else if (res.outcome === "AWAY_GOAL") {
-          arenaAudio.playGoalRoar(false, true);
+          arenaAudio.playGoalRoar(isSuperGoal, false);
         } else if (res.outcome === "HOME_CLOSE_MISS") {
           arenaAudio.playPostClang();
           arenaAudio.playCrowdGasp();
@@ -648,16 +747,37 @@ export default function MatchArena({
         return;
       }
 
+      const isUltEvent =
+        Boolean(res.ultVsClash) ||
+        Boolean(res.rivalUltShowcase?.isUlt) ||
+        Boolean(res.shouldShowCutIn) ||
+        res.ultParticipants.length > 0;
+
       const hasPreFlightUltAnime =
         Boolean(res.ultVsClash) ||
         Boolean(res.rivalUltShowcase?.isUlt && !fastMode) ||
         Boolean(res.shouldShowCutIn && !fastMode);
 
-      if (hasPreFlightUltAnime) {
+      if (isUltEvent) {
         arenaAudio.ensureUnlocked();
-        arenaAudio.playUltSlash(
-          res.ultVsClash || res.shotTier === "SUPER_GOAL" ? 1.38 : 1.05
-        );
+        const ultCategory = res.ultVsClash
+          ? ("CLASH" as const)
+          : res.rivalUltShowcase?.isUlt
+          ? res.rivalUltShowcase.ultCategory
+          : res.actionType === "PASS_ULT"
+          ? ("PASS" as const)
+          : res.actionType === "DRIBBLE_ULT"
+          ? ("DRIBBLE" as const)
+          : res.actionType === "DEFENSE"
+          ? ("DEFENSE" as const)
+          : ("SHOOT" as const);
+        arenaAudio.playUltActivation(ultCategory, {
+          isRival: Boolean(res.rivalUltShowcase?.isUlt && !res.ultVsClash),
+          isFlow: Boolean(res.usedFlow),
+        });
+      }
+
+      if (hasPreFlightUltAnime) {
         if (res.shotTier === "SUPER_GOAL") {
           onAuraOverride?.({
             ...res.homeActor.card.shader,
@@ -696,14 +816,34 @@ export default function MatchArena({
   const handleDismissGoalCelebration = useCallback(() => {
     setPitchMovement(null);
     setGoalCelebration(null);
+    const unlocked = arenaAudio.ensureUnlocked();
+    onAudioChange?.(unlocked);
     if (match?.addedTimeJustAnnounced) {
       setAddedTimePopup(match.addedTimeJustAnnounced);
     } else if (match?.isHalftime) {
       arenaAudio.playWhistle("halftime");
     } else if (match?.isFinished) {
       arenaAudio.playWhistle("fulltime");
+    } else if (match?.isKickoffPass) {
+      // Referee blows kickoff whistle for the post-goal restart at center circle!
+      arenaAudio.playWhistle("kickoff");
     }
-  }, [match?.addedTimeJustAnnounced, match?.isHalftime, match?.isFinished]);
+  }, [
+    match?.addedTimeJustAnnounced,
+    match?.isHalftime,
+    match?.isFinished,
+    match?.isKickoffPass,
+    onAudioChange,
+  ]);
+
+  const handleDismissAddedTime = useCallback(() => {
+    setAddedTimePopup(null);
+    if (match?.isKickoffPass && !match.isHalftime && !match.isFinished) {
+      const unlocked = arenaAudio.ensureUnlocked();
+      onAudioChange?.(unlocked);
+      arenaAudio.playWhistle("kickoff");
+    }
+  }, [match?.isKickoffPass, match?.isHalftime, match?.isFinished, onAudioChange]);
 
   const executePass = useCallback(
     (targetSlot: number, ultId: string | null = null) => {
@@ -975,29 +1115,37 @@ export default function MatchArena({
     isShotAnimating,
   ]);
 
+  // Keep latest dismiss handlers in refs so auto-dismiss timers never get reset by parent re-renders
+  const dismissPreFlightUltRef = useRef(handleDismissPreFlightUlt);
+  dismissPreFlightUltRef.current = handleDismissPreFlightUlt;
+  const dismissGoalCelebrationRef = useRef(handleDismissGoalCelebration);
+  dismissGoalCelebrationRef.current = handleDismissGoalCelebration;
+  const dismissAddedTimeRef = useRef(handleDismissAddedTime);
+  dismissAddedTimeRef.current = handleDismissAddedTime;
+
   // Auto-dismiss pre-flight Ult anime & Goal Celebration cleanly when AUTO mode is active
   // (Give both Step 1: Player/Ult/Type and Step 2: Ult Image + Success/Fail time to be seen!)
   useEffect(() => {
     if (!activeCutIn || !autoPlay) return;
     const baseDelay = activeCutIn.ultVsClash ? 2600 : 2400;
     const delay = Math.round(scaleByGameSpeed(baseDelay, gameSpeed));
-    const t = window.setTimeout(() => handleDismissPreFlightUlt(), delay);
+    const t = window.setTimeout(() => dismissPreFlightUltRef.current(), delay);
     return () => window.clearTimeout(t);
-  }, [activeCutIn, autoPlay, gameSpeed, handleDismissPreFlightUlt]);
+  }, [activeCutIn, autoPlay, gameSpeed]);
 
   useEffect(() => {
     if (!goalCelebration || !autoPlay) return;
     const delay = Math.round(scaleByGameSpeed(1850, gameSpeed));
-    const t = window.setTimeout(() => handleDismissGoalCelebration(), delay);
+    const t = window.setTimeout(() => dismissGoalCelebrationRef.current(), delay);
     return () => window.clearTimeout(t);
-  }, [goalCelebration, autoPlay, gameSpeed, handleDismissGoalCelebration]);
+  }, [goalCelebration, autoPlay, gameSpeed]);
 
   useEffect(() => {
     if (!addedTimePopup) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        setAddedTimePopup(null);
+        dismissAddedTimeRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1007,11 +1155,11 @@ export default function MatchArena({
   useEffect(() => {
     if (!addedTimePopup || !autoPlay) return;
     const delay = Math.round(scaleByGameSpeed(1500, gameSpeed));
-    const t = window.setTimeout(() => setAddedTimePopup(null), delay);
+    const t = window.setTimeout(() => dismissAddedTimeRef.current(), delay);
     return () => window.clearTimeout(t);
   }, [addedTimePopup, autoPlay, gameSpeed]);
 
-  // Auto-resume Halftime smoothly when AUTO mode is active
+  // Auto-resume Halftime smoothly when AUTO mode is active (plays 2nd half kickoff whistle!)
   useEffect(() => {
     if (
       !autoPlay ||
@@ -1026,7 +1174,9 @@ export default function MatchArena({
       return;
     }
     const t = window.setTimeout(() => {
-      setMatch((prev) => (prev && prev.isHalftime ? resumeSecondHalf(prev) : prev));
+      const resumed = resumeSecondHalf(match);
+      setMatch(resumed);
+      triggerKickoffIntro(2, resumed.phase);
     }, Math.round(scaleByGameSpeed(900, gameSpeed)));
     return () => window.clearTimeout(t);
   }, [
@@ -1038,6 +1188,7 @@ export default function MatchArena({
     pendingPlay,
     isShotAnimating,
     gameSpeed,
+    triggerKickoffIntro,
   ]);
 
   // Smart AUTO-PLAY: advances to PA via open passes / Dribble Ults, chains up to 3 Ults into Shoot Ult near PA!
@@ -1161,7 +1312,7 @@ export default function MatchArena({
         storyTag={
           storyContext
             ? `STORY CH.${storyContext.chapterNumber} // ${storyContext.mangaRange}`
-            : null
+            : externalModeTag
         }
         playerLineup={state.lineup}
         playerOwnedCards={state.ownedCards}
@@ -1194,8 +1345,8 @@ export default function MatchArena({
         : STAGE_CATEGORIES.filter((cat) => cat.id === selectedCategory);
 
     return (
-      <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
-        <div className="mob-hero border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
+      <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+        <div className="mob-hero bl-hero border p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-2xl">
             <div className="font-mono text-[10px] tracking-[0.26em] text-ego-cyan uppercase">
               90-MINUTE 11 vs 11 TACTICAL FOOTBALL ARENA // {RIVAL_STAGES.length} STAGES
@@ -1260,6 +1411,36 @@ export default function MatchArena({
           </div>
         </div>
 
+        {/* ARENA MODE SWITCH: PVE STAGES vs ASYNC PVP ARENA */}
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-manga-white/15 pb-3">
+          <button
+            type="button"
+            onClick={() => setArenaMode("PVE")}
+            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer ${
+              arenaMode === "PVE"
+                ? "border-ego-cyan bg-ego-cyan text-pitch shadow-[0_0_18px_rgba(0,209,255,0.4)]"
+                : "border-manga-white/25 bg-pitch/90 text-manga-white/75 hover:border-ego-cyan hover:text-ego-cyan"
+            }`}
+          >
+            PVE STAGES ({totalClearedStages}/{RIVAL_STAGES.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setArenaMode("PVP")}
+            className={`mob-btn manga-cut-badge min-h-[42px] px-5 py-2 border font-mono text-xs font-bold uppercase tracking-[0.18em] transition-all cursor-pointer ${
+              arenaMode === "PVP"
+                ? "border-emerald-400 bg-emerald-400 text-pitch shadow-[0_0_18px_rgba(52,211,153,0.4)]"
+                : "border-emerald-400/45 bg-pitch/90 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-400/15"
+            }`}
+          >
+            PVP ARENA // ONLINE SQUADS &amp; LEADERBOARD
+          </button>
+        </div>
+
+        {arenaMode === "PVP" ? (
+          <PvpArenaView onChallengeStage={(pvpStage) => setPendingStage(pvpStage)} />
+        ) : (
+        <>
         {/* DIFFICULTY CATEGORY FILTER TABS */}
         <div className="flex flex-wrap items-center gap-2.5">
           <button
@@ -1346,7 +1527,7 @@ export default function MatchArena({
                 </div>
 
                 <div className="mob-grid-2 grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {catStages.map((stage) => {
+                  {catStages.map((stage, stageIdx) => {
                     const cleared = state.clearedStages.includes(stage.id);
                     const featured = CARD_BY_ID[stage.featuredCardId];
                     const ready = team.avgOvr >= stage.recommendedOvr - 4;
@@ -1355,8 +1536,13 @@ export default function MatchArena({
                     return (
                       <div
                         key={stage.id}
-                        className="mob-card-pad relative border bg-pitch/90 p-5 flex flex-col justify-between gap-4 hover:border-ego-cyan/70 transition-colors"
-                        style={{ borderColor: `${stage.accentColor}55` }}
+                        className="mob-card-pad bl-card animate-stagger-in relative border p-5 flex flex-col justify-between gap-4 hover:border-ego-cyan/80"
+                        style={
+                          {
+                            borderColor: `${stage.accentColor}55`,
+                            "--stagger-i": stageIdx,
+                          } as React.CSSProperties
+                        }
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1.5 flex-1">
@@ -1423,7 +1609,7 @@ export default function MatchArena({
                           <button
                             type="button"
                             onClick={() => setPendingStage(stage)}
-                            className="mob-btn w-full manga-cut-badge min-h-[44px] py-2.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white transition-colors"
+                            className="mob-btn bl-btn-sheen w-full manga-cut-badge min-h-[44px] py-2.5 bg-gradient-to-r from-[#00B8FF] via-ego-cyan to-[#45E6FF] text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:from-manga-white hover:via-manga-white hover:to-[#E2FAFF] shadow-[0_0_20px_rgba(0,209,255,0.3)] hover:shadow-[0_0_28px_rgba(0,209,255,0.58)] transition-all active:scale-[0.98]"
                           >
                             KICK OFF 11v11 MATCH &rarr;
                           </button>
@@ -1436,6 +1622,8 @@ export default function MatchArena({
             );
           })}
         </div>
+        </>
+        )}
 
         {pendingStage && (
           <PreMatchScoutingModal
@@ -1507,16 +1695,16 @@ export default function MatchArena({
     match.isHalftime;
 
   return (
-    <section className="match-live-shell max-w-[1440px] mx-auto px-2.5 sm:px-4 md:px-8 py-2 lg:py-4 space-y-2 lg:space-y-4">
+    <section className="match-live-shell animate-view-enter max-w-[1440px] mx-auto px-2.5 sm:px-4 md:px-8 py-2 lg:py-4 space-y-2 lg:space-y-4">
       {/* TOP SCOREBOARD & CONTROLS */}
-      <div className="match-topbar border border-manga-white/20 bg-pitch/95 px-2.5 sm:px-4 py-1.5 lg:py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
+      <div className="match-topbar bl-panel border border-ego-cyan/40 px-2.5 sm:px-4 py-1.5 lg:py-3 flex flex-wrap items-center justify-between gap-2 lg:gap-3">
         <div className="match-topbar-left flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={exitMatch}
             className="match-exit-btn min-h-[34px] lg:min-h-0 px-2.5 sm:px-3 py-1 border border-manga-white/25 font-mono text-[10px] uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan shrink-0"
           >
-            &larr; {onExitToStory ? "STORY" : "EXIT"}
+            &larr; {exitShortLabel ?? (onExitToStory ? "STORY" : "EXIT")}
           </button>
           <div className="landscape-hide-short">
             <div className="font-mono text-[9px] tracking-[0.2em] text-manga-white/45 uppercase">
@@ -1610,7 +1798,15 @@ export default function MatchArena({
           <button
             type="button"
             disabled={!flowReady || match.isFinished}
-            onClick={() => setFlowArmed((v) => !v)}
+            onClick={() =>
+              setFlowArmed((v) => {
+                if (!v) {
+                  arenaAudio.ensureUnlocked();
+                  arenaAudio.playUltArm();
+                }
+                return !v;
+              })
+            }
             className={`manga-cut-badge px-3.5 py-1.5 border font-mono text-[10px] font-bold uppercase tracking-wider transition-all ${
               flowReady
                 ? flowArmed
@@ -1652,14 +1848,84 @@ export default function MatchArena({
           <button
             type="button"
             disabled={match.isFinished}
+            aria-pressed={autoPlay}
+            aria-label={autoPlay ? "Auto Play: ON" : "Auto Play: OFF"}
+            title={autoPlay ? "Auto Play: ON (Click to stop)" : "Auto Play: OFF (Click to enable)"}
             onClick={() => setAutoPlay((v) => !v)}
-            className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase ${
+            className={`group inline-flex items-center justify-center px-2.5 py-1 border font-mono text-[10px] uppercase transition-all shrink-0 ${
               autoPlay
-                ? "border-emerald-400 text-emerald-300 bg-emerald-400/15"
-                : "border-manga-white/20 text-manga-white/60"
+                ? "border-emerald-400 text-emerald-300 bg-emerald-400/15 shadow-[0_0_14px_rgba(52,211,153,0.4)]"
+                : "border-manga-white/25 text-manga-white/60 hover:border-ego-cyan/70 hover:text-ego-cyan bg-pitch/70"
+            } disabled:opacity-40 disabled:cursor-not-allowed`}
+          >
+            <svg
+              viewBox="0 0 44 22"
+              className={`w-7 h-4 overflow-visible ${
+                autoPlay ? "animate-infinity-glow" : ""
+              }`}
+              fill="none"
+              aria-hidden="true"
+            >
+              {/* Base infinity loop track */}
+              <path
+                d="M 22 11 C 17 3, 5 3, 5 11 C 5 19, 17 19, 22 11 C 27 3, 39 3, 39 11 C 39 19, 27 19, 22 11 Z"
+                stroke="currentColor"
+                strokeWidth={autoPlay ? "2.4" : "2.1"}
+                strokeOpacity={autoPlay ? "0.35" : "0.65"}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Single-direction animated energy tracer along the infinity loop */}
+              <path
+                d="M 22 11 C 17 3, 5 3, 5 11 C 5 19, 17 19, 22 11 C 27 3, 39 3, 39 11 C 39 19, 27 19, 22 11 Z"
+                pathLength={100}
+                stroke={autoPlay ? "#34D399" : "#00D1FF"}
+                strokeWidth={autoPlay ? "2.8" : "2.1"}
+                strokeDasharray={autoPlay ? "24 76" : "16 84"}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={
+                  autoPlay
+                    ? "animate-infinity-flow"
+                    : "opacity-45 group-hover:opacity-95 animate-infinity-flow-idle"
+                }
+              />
+              {autoPlay && (
+                <path
+                  d="M 22 11 C 17 3, 5 3, 5 11 C 5 19, 17 19, 22 11 C 27 3, 39 3, 39 11 C 39 19, 27 19, 22 11 Z"
+                  pathLength={100}
+                  stroke="#A7F3D0"
+                  strokeWidth="1.6"
+                  strokeDasharray="8 92"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="animate-infinity-flow"
+                />
+              )}
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = arenaAudio.toggleBgm();
+              setBgmEnabled(next);
+            }}
+            aria-pressed={bgmEnabled}
+            title={bgmEnabled ? "Background Music: ON" : "Background Music: OFF"}
+            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 border font-mono text-[10px] uppercase shrink-0 ${
+              bgmEnabled
+                ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
+                : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
             }`}
           >
-            {autoPlay ? "AUTO: ON" : "AUTO"}
+            <span
+              aria-hidden="true"
+              className={`inline-block w-1.5 h-1.5 rounded-full ${
+                bgmEnabled ? "bg-ego-cyan shadow-[0_0_6px_#00D1FF]" : "bg-manga-white/30"
+              }`}
+            />
+            <span>BGM</span>
           </button>
 
           <button
@@ -1670,13 +1936,20 @@ export default function MatchArena({
               onAudioChange?.(next);
             }}
             aria-pressed={sfxEnabled}
-            className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase ${
+            title={sfxEnabled ? "Sound Effects: ON" : "Sound Effects: OFF"}
+            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 border font-mono text-[10px] uppercase shrink-0 ${
               sfxEnabled
                 ? "border-ego-cyan text-ego-cyan bg-ego-cyan/10"
                 : "border-manga-white/20 text-manga-white/60 hover:text-manga-white"
             }`}
           >
-            {sfxEnabled ? "SFX: ON" : "SFX: OFF"}
+            <span
+              aria-hidden="true"
+              className={`inline-block w-1.5 h-1.5 rounded-full ${
+                sfxEnabled ? "bg-ego-cyan shadow-[0_0_6px_#00D1FF]" : "bg-manga-white/30"
+              }`}
+            />
+            <span>SFX</span>
           </button>
         </div>
       </div>
@@ -2041,7 +2314,14 @@ export default function MatchArena({
                       if (!canUse) return;
                       if (ult.category === "PASS") {
                         setPassMode(true);
-                        setArmedPassUltId((prev) => (prev === ult.id ? null : ult.id));
+                        setArmedPassUltId((prev) => {
+                          const next = prev === ult.id ? null : ult.id;
+                          if (next) {
+                            arenaAudio.ensureUnlocked();
+                            arenaAudio.playUltArm();
+                          }
+                          return next;
+                        });
                       } else if (ult.category === "DRIBBLE") {
                         executeDribble(ult.id);
                       } else if (ult.category === "SHOOT") {
@@ -2590,6 +2870,13 @@ export default function MatchArena({
                   </span>
                 )}
               </div>
+              {pvpSettlement && (
+                <div className="px-4 py-2 border border-emerald-400/50 bg-emerald-500/15 flex items-center gap-2">
+                  <span className="text-emerald-300 font-bold">
+                    PVP ELO {pvpSettlement.ratingDelta >= 0 ? `+${pvpSettlement.ratingDelta}` : pvpSettlement.ratingDelta} (NOW {pvpSettlement.newRating})
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -2609,7 +2896,7 @@ export default function MatchArena({
                 onClick={onPlayNextStory}
                 className="manga-cut-badge px-6 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-amber-300"
               >
-                NEXT CHAPTER &rarr;
+                {nextButtonLabel ?? "NEXT CHAPTER"} &rarr;
               </button>
             )}
             <button
@@ -2624,7 +2911,7 @@ export default function MatchArena({
               onClick={exitMatch}
               className="px-5 py-2.5 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
             >
-              {onExitToStory ? "STORY MAP" : "STAGE SELECT"}
+              {exitButtonLabel ?? (onExitToStory ? "STORY MAP" : "STAGE SELECT")}
             </button>
             <button
               type="button"
@@ -2661,12 +2948,9 @@ export default function MatchArena({
                 type="button"
                 onClick={() => {
                   setHtBenchIdx(null);
-                  setMatch((prev) => {
-                    if (!prev) return prev;
-                    const resumed = resumeSecondHalf(prev);
-                    triggerKickoffIntro(2, resumed.phase);
-                    return resumed;
-                  });
+                  const resumed = resumeSecondHalf(match);
+                  setMatch(resumed);
+                  triggerKickoffIntro(2, resumed.phase);
                 }}
                 className="manga-cut-badge px-5 py-2.5 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.18em] hover:bg-amber-300"
               >
@@ -2952,6 +3236,11 @@ export default function MatchArena({
                         1ST CLEAR BONUS!
                       </span>
                     )}
+                    {pvpSettlement && (
+                      <span className="manga-cut-badge px-2.5 py-1 bg-emerald-400 text-pitch text-[10px] font-black uppercase tracking-wider">
+                        ELO {pvpSettlement.ratingDelta >= 0 ? `+${pvpSettlement.ratingDelta}` : pvpSettlement.ratingDelta} · {pvpSettlement.newRating}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2986,7 +3275,7 @@ export default function MatchArena({
                   onClick={onPlayNextStory}
                   className="manga-cut-badge px-6 py-3 bg-emerald-400 text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-emerald-300"
                 >
-                  NEXT CHAPTER &rarr;
+                  {nextButtonLabel ?? "NEXT CHAPTER"} &rarr;
                 </button>
               )}
               <button
@@ -3001,7 +3290,7 @@ export default function MatchArena({
                 onClick={exitMatch}
                 className="px-5 py-3 border border-manga-white/25 font-mono text-xs uppercase tracking-wider hover:border-ego-cyan hover:text-ego-cyan"
               >
-                {onExitToStory ? "STORY MAP" : "STAGE SELECT"}
+                {exitButtonLabel ?? (onExitToStory ? "STORY MAP" : "STAGE SELECT")}
               </button>
               <button
                 type="button"
@@ -3064,7 +3353,7 @@ export default function MatchArena({
         <div
           role="dialog"
           aria-label="Added Time Announcement"
-          onClick={() => setAddedTimePopup(null)}
+          onClick={handleDismissAddedTime}
           className="ovl-backdrop fixed inset-0 z-50 bg-pitch/85 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
         >
           <div
@@ -3104,7 +3393,7 @@ export default function MatchArena({
 
             <button
               type="button"
-              onClick={() => setAddedTimePopup(null)}
+              onClick={handleDismissAddedTime}
               className="manga-cut-badge px-7 py-2.5 bg-emerald-400 text-pitch font-mono text-xs font-black uppercase tracking-[0.2em] hover:bg-emerald-300 transition-colors"
             >
               PLAY ADDED TIME &rarr;

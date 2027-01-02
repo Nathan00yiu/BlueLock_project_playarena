@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CARD_BY_ID, type AuraShaderPreset } from "@/data/characters";
 import {
   STORY_ARCS,
@@ -36,6 +36,31 @@ export default function StoryModeView({
   const { state, selectTeam } = useGameStore();
   const [selectedChapter, setSelectedChapter] = useState<StoryChapter | null>(null);
   const [activeChapter, setActiveChapter] = useState<StoryChapter | null>(null);
+  const savedScrollTopRef = useRef<number | null>(null);
+
+  const launchChapter = (chapter: StoryChapter) => {
+    const pane = document.querySelector(".app-scroll-pane");
+    if (pane) savedScrollTopRef.current = pane.scrollTop;
+    setSelectedChapter(null);
+    setActiveChapter(chapter);
+  };
+
+  // Restore exact scroll position when returning from Pre-Match Scouting or a live Story Match
+  useLayoutEffect(() => {
+    if (activeChapter !== null) return;
+    const target = savedScrollTopRef.current;
+    if (target === null) return;
+    const restore = () => {
+      const pane = document.querySelector(".app-scroll-pane");
+      if (pane) pane.scrollTop = target;
+    };
+    restore();
+    const raf1 = window.requestAnimationFrame(() => {
+      restore();
+      savedScrollTopRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(raf1);
+  }, [activeChapter]);
 
   const team = computeTeamSummary(state.lineup, state.ownedCards, state.formation);
   const devMode = Boolean(state.devMode);
@@ -101,9 +126,9 @@ export default function StoryModeView({
   }
 
   return (
-    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Saga Header */}
-      <div className="mob-hero border border-manga-white/20 bg-pitch/90 p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
+      <div className="mob-hero bl-hero border p-6 md:p-8 flex flex-wrap items-center justify-between gap-6">
         <div className="max-w-2xl">
           <div className="font-mono text-[10px] tracking-[0.26em] text-amber-300 uppercase">
             BLUE LOCK CHRONICLES // CHAPTER 1 TO LATEST (11 vs 11)
@@ -124,7 +149,7 @@ export default function StoryModeView({
             </div>
             <div className="w-full h-1.5 bg-pitch/80 mt-2 overflow-hidden">
               <div
-                className="h-full bg-amber-400 transition-all duration-300"
+                className="bl-progress-shimmer h-full bg-gradient-to-r from-ego-cyan to-amber-300 transition-all duration-500"
                 style={{
                   width: `${Math.round((clearedCount / STORY_CHAPTERS.length) * 100)}%`,
                 }}
@@ -169,6 +194,25 @@ export default function StoryModeView({
         </div>
       </div>
 
+      {/* Quick Arc Jump Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        {STORY_ARCS.map((arc) => (
+          <button
+            key={`jump-${arc.id}`}
+            type="button"
+            onClick={() => {
+              document
+                .getElementById(`story-arc-${arc.id}`)
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="manga-cut-badge px-3 py-1.5 border bg-pitch/80 hover:bg-pitch font-mono text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+            style={{ borderColor: `${arc.accentColor}66`, color: arc.accentColor }}
+          >
+            {arc.label.split("//")[0].trim()}
+          </button>
+        ))}
+      </div>
+
       {/* Arc-by-Arc Manga Chapter Timeline */}
       <div className="space-y-8">
         {STORY_ARCS.map((arc) => {
@@ -176,7 +220,7 @@ export default function StoryModeView({
           const arcCleared = chapters.filter((ch) => clearedSet.has(ch.id)).length;
 
           return (
-            <div key={arc.id} className="space-y-3">
+            <div key={arc.id} id={`story-arc-${arc.id}`} className="space-y-3 scroll-mt-4">
               <div
                 className="flex flex-wrap items-center justify-between gap-2 border-b pb-2"
                 style={{ borderColor: `${arc.accentColor}55` }}
@@ -198,7 +242,7 @@ export default function StoryModeView({
               </div>
 
               <div className="mob-grid-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {chapters.map((ch) => {
+                {chapters.map((ch, chIdx) => {
                   const unlocked = isChapterUnlocked(ch);
                   const cleared = clearedSet.has(ch.id);
                   const ready = team.avgOvr >= ch.stage.recommendedOvr - 4;
@@ -209,18 +253,21 @@ export default function StoryModeView({
                       type="button"
                       disabled={!unlocked}
                       onClick={() => setSelectedChapter(ch)}
-                      className={`group relative text-left border overflow-hidden transition-all flex flex-col justify-between min-h-[160px] md:min-h-[210px] ${
+                      className={`group animate-stagger-in relative text-left border overflow-hidden transition-all flex flex-col justify-between min-h-[160px] md:min-h-[210px] ${
                         unlocked
-                          ? "bg-pitch/90 hover:-translate-y-0.5 cursor-pointer"
+                          ? "bl-card cursor-pointer"
                           : "bg-pitch/50 border-manga-white/10 opacity-55 cursor-not-allowed"
                       }`}
-                      style={{
-                        borderColor: unlocked
-                          ? cleared
-                            ? "rgba(52,211,153,0.55)"
-                            : `${ch.stage.accentColor}66`
-                          : undefined,
-                      }}
+                      style={
+                        {
+                          borderColor: unlocked
+                            ? cleared
+                              ? "rgba(52,211,153,0.55)"
+                              : `${ch.stage.accentColor}66`
+                            : undefined,
+                          "--stagger-i": chIdx,
+                        } as React.CSSProperties
+                      }
                     >
                       {/* Manga Panel Backdrop */}
                       <div className="relative h-24 overflow-hidden bg-pitch border-b border-manga-white/10">
@@ -302,7 +349,7 @@ export default function StoryModeView({
           onClick={() => setSelectedChapter(null)}
         >
           <div
-            className="story-brief-dialog relative w-full max-w-3xl border-2 bg-pitch overflow-hidden shadow-2xl"
+            className="story-brief-dialog animate-modal-pop relative w-full max-w-3xl border-2 bg-pitch overflow-hidden shadow-[0_0_60px_rgba(0,209,255,0.22)]"
             style={{ borderColor: selectedChapter.stage.accentColor }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -404,12 +451,8 @@ export default function StoryModeView({
               <div className="pt-3 border-t border-manga-white/15 flex flex-wrap items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    const ch = selectedChapter;
-                    setSelectedChapter(null);
-                    setActiveChapter(ch);
-                  }}
-                  className="manga-cut-badge px-7 py-3 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-amber-300 transition-colors"
+                  onClick={() => launchChapter(selectedChapter)}
+                  className="bl-btn-sheen manga-cut-badge px-7 py-3 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white shadow-[0_0_24px_rgba(0,209,255,0.48)] transition-all active:scale-95"
                 >
                   KICK OFF CHAPTER {selectedChapter.chapterNumber} &rarr;
                 </button>

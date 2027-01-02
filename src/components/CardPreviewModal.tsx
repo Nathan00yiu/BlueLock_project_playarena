@@ -60,7 +60,7 @@ export default function CardPreviewModal({
       }}
     >
       <div
-        className="cpm-dialog relative w-full max-w-3xl border bg-pitch p-5 md:p-8 shadow-2xl"
+        className="cpm-dialog animate-modal-pop bl-panel relative w-full max-w-3xl border p-5 md:p-8 shadow-[0_0_60px_rgba(0,209,255,0.24)]"
         style={{ borderColor: `${card.accentColor}88` }}
         onClick={(e) => e.stopPropagation()}
       >

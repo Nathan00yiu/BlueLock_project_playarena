@@ -19,6 +19,7 @@ import FifaCard from "./FifaCard";
 import BlueLockManPullModal from "./BlueLockManPullModal";
 import CardPreviewModal from "./CardPreviewModal";
 import BannerRatesModal from "./BannerRatesModal";
+import ScoutRecordsModal from "./ScoutRecordsModal";
 
 interface ScoutViewProps {
   onAuraOverride?: (preset: AuraShaderPreset | null) => void;
@@ -36,6 +37,7 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
   const pullSeqRef = React.useRef(0);
   const [previewCard, setPreviewCard] = useState<CharacterCard | null>(null);
   const [showRatesModal, setShowRatesModal] = useState(false);
+  const [showRecordsModal, setShowRecordsModal] = useState(false);
 
   const banner = SCOUT_BANNERS[bannerId];
   const featuredCards = banner.featuredCardIds
@@ -54,9 +56,9 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
   };
 
   return (
-    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Banner Tabs + Pity Telemetry */}
-      <div className="bag-filter-bar flex flex-wrap items-center justify-between gap-4 border-b border-manga-white/15 pb-4">
+      <div className="bag-filter-bar flex flex-wrap items-center justify-between gap-4 border-b border-ego-cyan/25 pb-4">
         <div className="flex flex-wrap gap-2">
           {(Object.keys(SCOUT_BANNERS) as BannerId[]).map((id) => {
             const b = SCOUT_BANNERS[id];
@@ -88,16 +90,33 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
         </div>
 
         <div className="flex items-center gap-3 font-mono text-xs">
-          <div className="px-3 py-1.5 border border-amber-400/40 bg-amber-400/10">
-            <span className="text-manga-white/60 mr-2">SSR/UR PITY:</span>
-            <span className="text-amber-300 font-bold">
-              {state.pityCount} / {SSR_PITY_THRESHOLD}
-            </span>
+          <div className="px-3 py-1.5 border border-ego-cyan/45 bg-[#071529]/90 space-y-1 min-w-[155px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-manga-white/60 text-[10px]">SSR/UR PITY</span>
+              <span className="text-ego-cyan font-bold">
+                {state.pityCount} / {SSR_PITY_THRESHOLD}
+              </span>
+            </div>
+            <div className="h-1 w-full bg-pitch overflow-hidden">
+              <div
+                className="bl-progress-shimmer h-full bg-gradient-to-r from-ego-blue via-ego-cyan to-amber-300 transition-all duration-500"
+                style={{
+                  width: `${Math.min(100, Math.round((state.pityCount / SSR_PITY_THRESHOLD) * 100))}%`,
+                }}
+              />
+            </div>
           </div>
           <button
             type="button"
+            onClick={() => setShowRecordsModal(true)}
+            className="px-3 py-2 border border-ego-cyan/40 bg-[#071529]/85 text-ego-cyan hover:bg-ego-cyan hover:text-pitch font-bold uppercase tracking-[0.14em] transition-colors"
+          >
+            RECORDS{state.scoutRecords.length > 0 ? ` (${state.scoutRecords.length})` : ""}
+          </button>
+          <button
+            type="button"
             onClick={onGoToBag}
-            className="px-3 py-1.5 border border-manga-white/20 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.14em]"
+            className="px-3 py-2 border border-ego-cyan/30 bg-[#071529]/75 hover:border-ego-cyan hover:text-ego-cyan uppercase tracking-[0.14em] transition-colors"
           >
             OPEN BAG &rarr;
           </button>
@@ -106,8 +125,8 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
 
       {/* Main Banner Showcase */}
       <div
-        className="mob-hero relative border bg-pitch/85 p-6 md:p-8 overflow-hidden"
-        style={{ borderColor: `${banner.accentColor}66` }}
+        className="mob-hero bl-hero relative border p-6 md:p-8 overflow-hidden"
+        style={{ borderColor: `${banner.accentColor}77` }}
       >
         <div
           aria-hidden="true"
@@ -189,13 +208,13 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 type="button"
                 disabled={!canPull10}
                 onClick={() => triggerPull(10)}
-                className={`scout-pull-btn manga-cut-badge min-h-[70px] py-3 px-4 font-mono text-xs font-bold tracking-[0.13em] uppercase transition-all flex flex-col items-center justify-center ${
+                className={`scout-pull-btn manga-cut-badge min-h-[70px] py-3 px-4 font-mono text-xs font-bold tracking-[0.13em] uppercase transition-all flex flex-col items-center justify-center active:scale-[0.98] ${
                   canPull10
-                    ? "bg-amber-400 text-pitch hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.45)]"
+                    ? "bl-btn-sheen bg-gradient-to-r from-[#00B8FF] via-ego-cyan to-amber-300 text-pitch hover:from-manga-white hover:to-amber-200 shadow-[0_0_28px_rgba(0,209,255,0.48)]"
                     : "bg-manga-white/10 text-manga-white/35 cursor-not-allowed"
                 }`}
               >
-                <div>SCOUT x10 (SR+ GUARANTEED)</div>
+                <div>SCOUT x10</div>
                 <div className="mt-0.5">
                   {devMode ? "FREE (DEV ∞)" : `◆ ${TEN_PULL_COST.toLocaleString()} GEMS`}
                 </div>
@@ -217,17 +236,18 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
                 : "FEATURED RATE-UP POOL // CLICK ANY CARD TO PREVIEW"}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 pt-2">
-              {featuredCards.map((card) => {
+              {featuredCards.map((card, cardIdx) => {
                 const owned = state.ownedCards[card.id];
                 const isSingle = featuredCards.length === 1;
                 return (
                   <div
                     key={card.id}
-                    className={
+                    style={{ "--stagger-i": cardIdx } as React.CSSProperties}
+                    className={`animate-stagger-in transition-transform duration-300 hover:-translate-y-1.5 ${
                       isSingle
                         ? "scout-featured-wrap-lg inline-flex"
                         : "scout-featured-wrap-md inline-flex"
-                    }
+                    }`}
                   >
                     <div
                       className={
@@ -282,6 +302,14 @@ export default function ScoutView({ onAuraOverride, onGoToBag }: ScoutViewProps)
         <BannerRatesModal
           bannerId={bannerId}
           onClose={() => setShowRatesModal(false)}
+          onPreviewCard={(card) => setPreviewCard(card)}
+        />
+      )}
+
+      {/* Scout Pull History Records Modal */}
+      {showRecordsModal && (
+        <ScoutRecordsModal
+          onClose={() => setShowRecordsModal(false)}
           onPreviewCard={(card) => setPreviewCard(card)}
         />
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatMatchMinute, type RoundResolution } from "@/engine/matchEngine";
 import {
   buildHomeUltPresentation,
@@ -11,6 +11,7 @@ import {
   type GameSpeed,
 } from "@/engine/ultPresentation";
 import { FacilityPortrait } from "./FifaCard";
+import { arenaAudio } from "@/lib/audio";
 
 interface UltCutInOverlayProps {
   resolution: RoundResolution;
@@ -21,6 +22,7 @@ interface UltCutInOverlayProps {
 }
 
 const INTRO_DURATION_MS = 1050;
+const RESULT_AUTO_SKIP_MS = 2000;
 
 /**
  * Two-Step Full-Screen Manga Ult Cut-In Overlay:
@@ -60,6 +62,28 @@ export default function UltCutInOverlay({
     }, Math.round(scaleByGameSpeed(INTRO_DURATION_MS, gameSpeed)));
     return () => window.clearTimeout(t);
   }, [stage, gameSpeed]);
+
+  // Play Step 2 Verdict impact audio right as the manga panel & SUCCESS/FAILED stamp lands!
+  const succeeded = presentation?.verdict.succeeded;
+  useEffect(() => {
+    if (stage !== "RESULT" || succeeded === undefined) return;
+    arenaAudio.playUltVerdict(succeeded, false);
+  }, [stage, succeeded]);
+
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  // Auto-skip Step 2 (Result) after 2 seconds (scaled by gameSpeed) — no need to click Watch Play!
+  const resultAutoSkipMs = Math.round(
+    scaleByGameSpeed(RESULT_AUTO_SKIP_MS, gameSpeed)
+  );
+  useEffect(() => {
+    if (stage !== "RESULT") return;
+    const t = window.setTimeout(() => {
+      onDismissRef.current();
+    }, resultAutoSkipMs);
+    return () => window.clearTimeout(t);
+  }, [stage, resultAutoSkipMs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -313,7 +337,6 @@ export default function UltCutInOverlay({
           borderColor: verdict.accentColor,
           boxShadow: `0 0 75px ${verdict.accentColor}66`,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Top Identity Bar: Player Portrait + Ult Type + Player Name + Ult Name + Verdict Pill */}
         <div className="ovl-header relative z-20 shrink-0 border-b border-manga-white/15 bg-pitch/95 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
@@ -531,6 +554,20 @@ export default function UltCutInOverlay({
           className="ovl-footer relative z-20 shrink-0 border-t-2 bg-pitch px-5 py-3.5"
           style={{ borderColor: verdict.accentColor }}
         >
+          {/* Auto-skip 2s progress line */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-manga-white/10 overflow-hidden"
+          >
+            <div
+              className="h-full w-full animate-ult-autoskip-drain"
+              style={{
+                backgroundColor: verdict.accentColor,
+                animationDuration: `${resultAutoSkipMs}ms`,
+              }}
+            />
+          </div>
+
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -575,19 +612,9 @@ export default function UltCutInOverlay({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onDismiss}
-                className="manga-cut-badge px-5 py-2.5 bg-manga-white text-pitch font-mono text-xs font-bold uppercase tracking-[0.18em] hover:bg-ego-cyan transition-colors"
-              >
-                {preFlight
-                  ? resolution.phase === "ATTACK" &&
-                    resolution.actionType !== "PASS_ULT" &&
-                    resolution.actionType !== "DRIBBLE_ULT"
-                    ? "WATCH SHOT →"
-                    : "WATCH PLAY →"
-                  : "CONTINUE →"}
-              </button>
+              <span className="shrink-0 whitespace-nowrap font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-manga-white/55">
+                {preFlight ? "AUTO · TAP TO SKIP" : "TAP TO SKIP"}
+              </span>
             </div>
           </div>
         </div>

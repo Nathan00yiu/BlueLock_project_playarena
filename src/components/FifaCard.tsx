@@ -834,32 +834,12 @@ export default function FifaCard({
             </div>
           </div>
 
-          {/* Footer: Position Affinity, Level, or Click-to-Preview Hint */}
-          <div className="mt-auto flex items-center justify-center gap-1.5 pt-1">
-            {assignedRole ? (
+          {/* Footer: Position Affinity pill only when assigned to a squad slot */}
+          {assignedRole && (
+            <div className="mt-auto flex items-center justify-center gap-1.5 pt-1">
               <AffinityPill affinity={computed.affinity} />
-            ) : !locked && owned ? (
-              <span
-                className={`font-mono tracking-widest uppercase ${
-                  isLarge ? "text-[11px]" : "text-[9px]"
-                } text-manga-white/65`}
-              >
-                {owned.stars > 0 ? `★${owned.stars} LB` : "BASE"} // {card.jerseyNumber}
-              </span>
-            ) : (
-              <span
-                className={`font-mono tracking-widest uppercase ${
-                  isLarge ? "text-[10px]" : "text-[8px]"
-                } ${
-                  locked
-                    ? "text-amber-200/75 group-hover:text-ego-cyan transition-colors"
-                    : "text-manga-white/45"
-                }`}
-              >
-                {locked ? "PREVIEW // LOCKED" : card.jerseyNumber}
-              </span>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </Wrapper>

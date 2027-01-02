@@ -11,7 +11,18 @@ import {
   pickRandomUltPanel,
   STARTER_CARD_IDS,
 } from "../../data/characters.ts";
-import { DEFAULT_STARTER_LINEUP } from "../../data/formations.ts";
+import {
+  DEFAULT_STARTER_FORMATION,
+  DEFAULT_STARTER_LINEUP,
+} from "../../data/formations.ts";
+import {
+  accountNoToEmail,
+  normalizeAccountNo,
+  resolveAuthEmail,
+  validateAccountNo,
+  validateEmail,
+  validatePassword,
+} from "../../lib/accountHelpers.ts";
 import { RIVAL_STAGES, STAGE_CATEGORIES } from "../../data/stages.ts";
 import { STORY_CHAPTERS } from "../../data/story.ts";
 import {
@@ -33,6 +44,13 @@ import {
   STANDARD_RARITY_RATES,
   type BannerId,
 } from "../gacha.ts";
+import {
+  formatResetCountdown,
+  generateInfinityTower,
+  getInfinityResetStatus,
+  INFINITY_RESET_COOLDOWN_MS,
+  INFINITY_TOTAL_FLOORS,
+} from "../infinityTower.ts";
 import {
   advancePitchMovement,
   applyHalftimeSubstitution,
@@ -96,9 +114,9 @@ import {
   ULT_TYPE_META,
 } from "../ultPresentation.ts";
 
-describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
-  it("contains exact requested rarity tiers for all 41 Blue Lock characters (87 collectible cards)", () => {
-    assert.equal(COLLECTIBLE_CARDS.length, 87);
+describe("Blue Lock 112-Card Rarity Roster & Best Positions", () => {
+  it("contains exact requested rarity tiers for all 65 Blue Lock characters (112 collectible cards)", () => {
+    assert.equal(COLLECTIBLE_CARDS.length, 112);
 
     const byChar = (key: string) =>
       COLLECTIBLE_CARDS.filter((c) => c.characterKey === key)
@@ -116,25 +134,43 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       "reo",
       "gagamaru",
       "niko",
+      "tsurugi",
     ]) {
       assert.deepEqual(byChar(key), ["N", "R", "SR", "SSR"]);
     }
 
-    for (const key of ["raichi", "tsurugi"]) {
-      assert.deepEqual(byChar(key), ["N", "R", "SR"]);
-    }
+    assert.deepEqual(byChar("raichi"), ["N", "R", "SR"]);
 
-    for (const key of ["igarashi", "kuon"]) {
+    for (const key of ["igarashi", "kuon", "bluelockman"]) {
       assert.deepEqual(byChar(key), ["N", "R"]);
     }
 
-    assert.deepEqual(byChar("naruhaya"), ["N"]);
+    for (const key of ["naruhaya", "iemon", "imamura"]) {
+      assert.deepEqual(byChar(key), ["N"]);
+    }
+
+    for (const key of ["bello", "oboabona", "keisuke_wanima", "okawa", "junichi_wanima"]) {
+      assert.deepEqual(byChar(key), ["R"]);
+    }
 
     for (const key of ["tokimitsu", "nanase"]) {
       assert.deepEqual(byChar(key), ["R", "SR"]);
     }
 
-    for (const key of ["kiyora", "sendou"]) {
+    for (const key of [
+      "kiyora",
+      "sendou",
+      "fukaku",
+      "nio",
+      "darai",
+      "neru",
+      "leyden",
+      "exum",
+      "grim",
+      "gesner",
+      "kuso",
+      "kira",
+    ]) {
       assert.deepEqual(byChar(key), ["SR"]);
     }
 
@@ -152,7 +188,7 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       assert.deepEqual(byChar(key), ["SR", "SSR"]);
     }
 
-    for (const key of ["ness", "agi", "onazi", "charles"]) {
+    for (const key of ["ness", "agi", "onazi", "charles", "lockhart"]) {
       assert.deepEqual(byChar(key), ["SSR"]);
     }
 
@@ -168,8 +204,28 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       "bunny",
       "noa",
       "teddy",
+      "blake",
+      "silva",
+      "luna",
+      "cavasoz",
     ]) {
       assert.deepEqual(byChar(key), ["UR"]);
+    }
+
+    // Verify Agi was updated to MF and newly added characters match requested positions
+    assert.equal(CARD_BY_ID["agi_ssr"].bestPosition, "MF");
+    assert.equal(CARD_BY_ID["bluelockman_n"].bestPosition, "GK");
+    assert.equal(CARD_BY_ID["bluelockman_r"].bestPosition, "GK");
+    assert.equal(CARD_BY_ID["iemon_n"].bestPosition, "GK");
+    assert.equal(CARD_BY_ID["fukaku_sr"].bestPosition, "GK");
+    for (const id of ["blake_ur", "silva_ur", "nio_sr", "darai_sr", "neru_sr", "bello_r", "oboabona_r", "leyden_sr", "exum_sr"]) {
+      assert.equal(CARD_BY_ID[id].bestPosition, "DF", `${id} should be DF`);
+    }
+    for (const id of ["imamura_n", "keisuke_wanima_r", "luna_ur", "cavasoz_ur", "grim_sr", "gesner_sr", "kuso_sr", "lockhart_ssr"]) {
+      assert.equal(CARD_BY_ID[id].bestPosition, "MF", `${id} should be MF`);
+    }
+    for (const id of ["kira_sr", "okawa_r", "junichi_wanima_r", "tsurugi_ssr"]) {
+      assert.equal(CARD_BY_ID[id].bestPosition, "FW", `${id} should be FW/ST`);
     }
 
     // Verify N/R/SR cards have 1 Ult, while SSR/UR cards have 2 Ults (SHOOT / PASS / DRIBBLE / DEFENSE)
@@ -249,7 +305,7 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     assert.ok(gkInGoal.defenseUltPower > nonGkInGoal.defenseUltPower * 2);
   });
 
-  it("puts the best owned players on the Starting XI first, then places remaining best players on subs", () => {
+  it("selects the best role-fit players for the Starting XI, then places remaining players on subs", () => {
     const allOwned: Record<string, OwnedCardState> = {};
     for (const id of STARTER_CARD_IDS) {
       allOwned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
@@ -271,17 +327,28 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       // Best GK stays in goal
       assert.equal(xi[0], "gagamaru_ssr");
 
-      // Every outfield starter must be at least as high OVR as every sub
-      const minOutfieldOvr = Math.min(
-        ...xi.slice(1).map((id) => computeCardStats(CARD_BY_ID[id], allOwned[id]).ovr)
-      );
-      const maxSubOvr = Math.max(
-        ...bench.map((id) => computeCardStats(CARD_BY_ID[id], allOwned[id]).ovr)
-      );
-      assert.ok(
-        minOutfieldOvr >= maxSubOvr,
-        `${formId}: outfield starter OVR (${minOutfieldOvr}) dropped below sub OVR (${maxSubOvr})`
-      );
+      const roleFitScore = (cardId: string, role: "DF" | "MF" | "FW") => {
+        const stats = computeCardStats(CARD_BY_ID[cardId], allOwned[cardId], role);
+        const primaryPower =
+          role === "DF"
+            ? stats.defenseUltPower
+            : role === "FW"
+              ? stats.attackUltPower
+              : (stats.attackUltPower + stats.defenseUltPower) * 0.55;
+        const affinityTiebreak =
+          stats.affinity === "BEST" ? 20 : stats.affinity === "SECONDARY" ? 8 : -15;
+        return primaryPower + affinityTiebreak;
+      };
+      for (const subId of bench) {
+        for (const [slotIndex, slot] of FORMATIONS[formId].slots.entries()) {
+          if (slot.role === "GK") continue;
+          const starterId = xi[slotIndex];
+          assert.ok(
+            roleFitScore(starterId, slot.role) >= roleFitScore(subId, slot.role),
+            `${formId}: ${subId} is a better ${slot.role} fit than ${starterId}`
+          );
+        }
+      }
     }
 
     // Partial roster with 5 UR FWs + starter N cards: all 5 URs must start and FW slots must be filled by URs (not N cards)
@@ -310,25 +377,44 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     }
   });
 
-  it("caps stats and OVR at 120 while proportionally boosting UR base stats", () => {
+  it("balances all SSR cards to 101–105 ★5 OVR and all UR cards to 111–115 ★5 OVR by canon strength", () => {
     assert.equal(STAT_CAP, 120);
 
+    for (const card of COLLECTIBLE_CARDS) {
+      const maxStats = computeCardStats(card, { level: 1, stars: 5 });
+      assert.ok(maxStats.ovr <= STAT_CAP);
+      if (card.rarity === "SSR") {
+        assert.ok(
+          maxStats.ovr >= 101 && maxStats.ovr <= 105,
+          `SSR ${card.id} ★5 OVR should be 101..105, got ${maxStats.ovr}`
+        );
+      } else if (card.rarity === "UR") {
+        assert.ok(
+          maxStats.ovr >= 111 && maxStats.ovr <= 115,
+          `UR ${card.id} ★5 OVR should be 111..115, got ${maxStats.ovr}`
+        );
+      }
+    }
+
+    const noa = computeCardStats(CARD_BY_ID["noa_ur"], { level: 1, stars: 5 }, "FW");
     const kaiser = CARD_BY_ID["kaiser_ur"];
-    const baseKaiser = computeCardStats(kaiser, { level: 1, stars: 0 }, "FW");
     const maxKaiser = computeCardStats(kaiser, { level: 60, stars: 5 }, "FW");
+    const maxIsagiUr = computeCardStats(CARD_BY_ID["isagi_ur"], { level: 1, stars: 5 }, "FW");
+    const maxAiku = computeCardStats(CARD_BY_ID["aiku_ssr"], { level: 1, stars: 5 }, "DF");
+    const maxKunigami = computeCardStats(CARD_BY_ID["kunigami_ssr"], { level: 1, stars: 5 }, "FW");
 
-    assert.equal(kaiser.baseStats.sho, 105);
-    assert.equal(CARD_BY_ID["isagi_ur"].baseStats.sho, 104);
-    assert.equal(baseKaiser.ovr, 100);
-    assert.equal(maxKaiser.stats.sho, 120);
-    assert.ok(maxKaiser.stats.def < 110, `Secondary DEF should stay differentiated: ${maxKaiser.stats.def}`);
-    assert.ok(maxKaiser.ovr <= 120 && maxKaiser.ovr >= 118);
+    assert.equal(noa.ovr, 115);
+    assert.equal(maxKaiser.ovr, 113);
+    assert.equal(maxIsagiUr.ovr, 111);
+    assert.equal(maxAiku.ovr, 105);
+    assert.equal(maxKunigami.ovr, 103);
+    assert.ok(maxKaiser.stats.def < 105, `Secondary DEF should stay differentiated: ${maxKaiser.stats.def}`);
 
-    // Non-UR cards should not receive the UR base-stat multiplier.
+    // Non-UR cards should remain cleanly below UR tier.
     const isagiSr = CARD_BY_ID["isagi_sr"];
     const maxIsagiSr = computeCardStats(isagiSr, { level: 1, stars: 5 }, "FW");
-    assert.ok(Math.max(...Object.values(maxIsagiSr.stats)) < 110);
-    assert.ok(maxIsagiSr.ovr < maxKaiser.ovr);
+    assert.ok(maxIsagiSr.ovr < maxKunigami.ovr);
+    assert.ok(maxAiku.ovr < maxIsagiUr.ovr);
 
     // No level-up progression: changing `level` alone has zero effect; only Limit Break `stars` (duplicate pulls) raises power!
     const kaiserLvl1 = computeCardStats(kaiser, { level: 1, stars: 2 }, "FW");
@@ -340,7 +426,7 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     assert.ok(kaiserStar3.attackUltPower > kaiserLvl1.attackUltPower);
   });
 
-  it("assigns unique per-card colored portrait cutouts to all 87 collectible cards and avoids duplicate named rivals in stages", () => {
+  it("assigns unique per-card colored portrait cutouts to all 112 collectible cards and avoids duplicate named rivals in stages", () => {
     const seenCutouts = new Set<string>();
     for (const card of COLLECTIBLE_CARDS) {
       assert.equal(
@@ -353,7 +439,7 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       );
       seenCutouts.add(card.cutoutImage!);
     }
-    assert.equal(seenCutouts.size, 87);
+    assert.equal(seenCutouts.size, 112);
 
     for (const stage of RIVAL_STAGES) {
       assert.equal(stage.opponentLineup.length, 11);
@@ -369,10 +455,11 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
     }
   });
 
-  it("provides at least 12 categorized 11v11 Arena stages across EASY, MEDIUM, and HARD tiers", () => {
-    assert.ok(
-      RIVAL_STAGES.length >= 12,
-      `Expected at least 12 11v11 rival stages, got ${RIVAL_STAGES.length}`
+  it("provides 15 categorized 11v11 Arena stages (5 EASY, 5 MEDIUM, 5 HARD) with canon teams", () => {
+    assert.equal(
+      RIVAL_STAGES.length,
+      15,
+      `Expected 15 11v11 rival stages, got ${RIVAL_STAGES.length}`
     );
     assert.deepEqual(
       STAGE_CATEGORIES.map((c) => c.id),
@@ -411,9 +498,92 @@ describe("Blue Lock 87-Card Rarity Roster & Best Positions", () => {
       prevOvr = stage.recommendedOvr;
     });
 
-    assert.equal(counts.EASY, 4);
-    assert.equal(counts.MEDIUM, 4);
-    assert.equal(counts.HARD, 4);
+    assert.equal(counts.EASY, 5);
+    assert.equal(counts.MEDIUM, 5);
+    assert.equal(counts.HARD, 5);
+
+    // Verify canon Manshine City includes Nagi, Reo, Chigiri, Agi (MF), Chris Prince & Kazuma Nio
+    const manshineStage = RIVAL_STAGES.find((s) => s.id === "stage_8_manshine_city");
+    assert.ok(manshineStage);
+    for (const id of ["nagi_ssr", "reo_ssr", "chigiri_ssr", "agi_ssr", "chris_prince_ur", "nio_sr"]) {
+      assert.ok(manshineStage.opponentLineup.includes(id), `Manshine City should include ${id}`);
+    }
+
+    // Verify Team World Five stage includes all 5 World Five URs
+    const worldFiveStage = RIVAL_STAGES.find((s) => s.id === "stage_14_world_five");
+    assert.ok(worldFiveStage);
+    for (const id of ["loki_ur", "luna_ur", "blake_ur", "cavasoz_ur", "silva_ur"]) {
+      assert.ok(worldFiveStage.opponentLineup.includes(id), `Team World Five stage should include ${id}`);
+    }
+  });
+});
+
+describe("Infinity Mode — 40-Floor Climb Tower & Weekly Reset Cooldown", () => {
+  it("generates 40 progressively stronger random 11v11 teams with valid GKs and zero duplicate characters", () => {
+    const towerA = generateInfinityTower(123456);
+    const towerB = generateInfinityTower(987654);
+
+    assert.equal(towerA.length, INFINITY_TOTAL_FLOORS);
+    assert.equal(INFINITY_TOTAL_FLOORS, 40);
+
+    let prevOvr = 0;
+    for (const fl of towerA) {
+      assert.equal(fl.stage.opponentLineup.length, 11);
+      // Slot 0 must always be a real GK
+      const gkCard = CARD_BY_ID[fl.stage.opponentLineup[0]];
+      assert.ok(gkCard);
+      assert.equal(gkCard.bestPosition, "GK", `Floor ${fl.floor} GK must be a real GK`);
+
+      // All 11 players must exist and have unique characterKeys
+      const keys = fl.stage.opponentLineup.map((id) => {
+        assert.ok(CARD_BY_ID[id], `Unknown card ${id} on floor ${fl.floor}`);
+        return CARD_BY_ID[id].characterKey;
+      });
+      assert.equal(new Set(keys).size, 11, `Floor ${fl.floor} must not contain duplicate characters`);
+
+      assert.ok(
+        fl.stage.recommendedOvr >= prevOvr,
+        `Floor ${fl.floor} OVR (${fl.stage.recommendedOvr}) dropped below previous (${prevOvr})`
+      );
+      prevOvr = fl.stage.recommendedOvr;
+    }
+
+    // Floor 40 must be much stronger than Floor 1
+    assert.ok(towerA[39].stage.recommendedOvr > towerA[0].stage.recommendedOvr + 50);
+    assert.ok(towerA[39].stage.opponentStars > towerA[0].stage.opponentStars);
+
+    // Regenerating with a new seed produces different randomized computer teams
+    const diffs = towerA.filter(
+      (fl, i) => fl.stage.opponentLineup.join(",") !== towerB[i].stage.opponentLineup.join(",")
+    ).length;
+    assert.ok(diffs >= 35, `Expected regenerated tower to randomize teams, got ${diffs}/40 diffs`);
+  });
+
+  it("enforces a 7-day weekly reset timer for normal users and allows unlimited resets in Dev Mode", () => {
+    const t0 = 1_800_000_000_000;
+
+    // Never reset before -> ready for normal user
+    const initial = getInfinityResetStatus(null, t0, false);
+    assert.equal(initial.canReset, true);
+    assert.equal(initial.remainingMs, 0);
+
+    // 1 hour after reset -> locked for normal user, unlocked for dev mode!
+    const oneHourLater = t0 + 3600_000;
+    const lockedNormal = getInfinityResetStatus(t0, oneHourLater, false);
+    assert.equal(lockedNormal.canReset, false);
+    assert.equal(lockedNormal.remainingMs, INFINITY_RESET_COOLDOWN_MS - 3600_000);
+    assert.equal(formatResetCountdown(lockedNormal.remainingMs), "6d 23h 00m 00s");
+
+    const unlockedDev = getInfinityResetStatus(t0, oneHourLater, true);
+    assert.equal(unlockedDev.canReset, true);
+    assert.equal(unlockedDev.remainingMs, 0);
+
+    // Exactly 7 days later -> unlocked for normal user again
+    const oneWeekLater = t0 + INFINITY_RESET_COOLDOWN_MS;
+    const readyAgain = getInfinityResetStatus(t0, oneWeekLater, false);
+    assert.equal(readyAgain.canReset, true);
+    assert.equal(readyAgain.remainingMs, 0);
+    assert.equal(formatResetCountdown(0), "READY");
   });
 });
 
@@ -489,6 +659,20 @@ describe("Blue Lock Man Shoot-to-Pull Gacha Engine", () => {
     assert.equal(urEntries[0].card.id, "isagi_ur");
     assert.equal(urEntries[0].isFeatured, true);
     assert.ok(urEntries[0].standardPct > urEntries[1].standardPct * 5);
+
+    // Verify World Five UR banner features all 5 Team World Five URs with rate-up boost
+    assert.deepEqual(SCOUT_BANNERS.world_five.featuredCardIds, [
+      "loki_ur",
+      "luna_ur",
+      "blake_ur",
+      "cavasoz_ur",
+      "silva_ur",
+    ]);
+    const w5Banner = getBannerDropRates("world_five");
+    const w5Urs = w5Banner.find((g) => g.rarity === "UR")!.entries;
+    const featuredIds = w5Urs.filter((e) => e.isFeatured).map((e) => e.card.id).sort();
+    assert.deepEqual(featuredIds, ["blake_ur", "cavasoz_ur", "loki_ur", "luna_ur", "silva_ur"]);
+    assert.ok(w5Urs[0].standardPct > w5Urs[5].standardPct * 4);
   });
 });
 
@@ -1119,8 +1303,25 @@ describe("2D Pitch De-Overlap & Frame-Rate Independent Shot FX Engine", () => {
 });
 
 describe("Story Mode (Blue Lock Ch. 1 to Latest — 11v11 Saga)", () => {
-  it("contains 15 sequential chapters with valid 11-player lineups, no duplicate named rivals, and ascending OVR", () => {
-    assert.equal(STORY_CHAPTERS.length, 15);
+  it("contains 18 sequential chapters including full U-20 World Cup arc with valid lineups and ascending OVR", () => {
+    assert.equal(STORY_CHAPTERS.length, 18);
+
+    const storyManshine = STORY_CHAPTERS.find((c) => c.id === "story_ch10_manshine");
+    assert.ok(storyManshine);
+    for (const id of ["nagi_ssr", "reo_ssr", "chigiri_ssr", "agi_ssr", "chris_prince_ur", "nio_sr"]) {
+      assert.ok(storyManshine.stage.opponentLineup.includes(id), `Story Manshine City should include ${id}`);
+    }
+    const storyU20 = STORY_CHAPTERS.find((c) => c.id === "story_ch08_u20_japan");
+    assert.ok(storyU20);
+    for (const id of ["fukaku_sr", "darai_sr", "aiku_ssr", "nio_sr", "neru_sr"]) {
+      assert.ok(storyU20.stage.opponentLineup.includes(id), `Story U-20 Japan should include ${id}`);
+    }
+    const worldCupChapters = STORY_CHAPTERS.filter((c) => c.arcId === "world_cup");
+    assert.equal(worldCupChapters.length, 5);
+    assert.ok(STORY_CHAPTERS.find((c) => c.id === "story_ch14_nigeria_u20")?.stage.opponentLineup.includes("onazi_ssr"));
+    assert.ok(STORY_CHAPTERS.find((c) => c.id === "story_ch15_france_u20")?.stage.opponentLineup.includes("hugo_ur"));
+    assert.ok(STORY_CHAPTERS.find((c) => c.id === "story_ch16_england_u20")?.stage.opponentLineup.includes("lockhart_ssr"));
+    assert.ok(STORY_CHAPTERS.find((c) => c.id === "story_ch17_spain_newgen")?.stage.opponentLineup.includes("bunny_ur"));
 
     let prevOvr = 0;
     const seenIds = new Set<string>();
@@ -2757,5 +2958,118 @@ describe("Symmetric User (HOME) vs Computer AI (AWAY) Attack & Defense Logic", (
       autoTargets.size >= 2,
       `Expected User AUTO midfielder to distribute passes across multiple attackers, got slots [${Array.from(autoTargets).join(", ")}]`
     );
+  });
+});
+
+describe("Multi-Account, Team Z Starters & Async PvP Support", () => {
+  it("uses all 11 canonical Team Z N cards in a 4-3-3 default starter lineup with zero out-of-position players", () => {
+    const expectedTeamZ = [
+      "iemon_n",
+      "gagamaru_n",
+      "raichi_n",
+      "kuon_n",
+      "igarashi_n",
+      "chigiri_n",
+      "imamura_n",
+      "bachira_n",
+      "naruhaya_n",
+      "isagi_n",
+      "kunigami_n",
+    ];
+    assert.equal(STARTER_CARD_IDS.length, 11);
+    assert.deepEqual([...STARTER_CARD_IDS].sort(), [...expectedTeamZ].sort());
+    assert.equal(DEFAULT_STARTER_FORMATION, "4-3-3");
+    assert.equal(DEFAULT_STARTER_LINEUP.length, 11);
+
+    for (const id of STARTER_CARD_IDS) {
+      const card = CARD_BY_ID[id];
+      assert.ok(card, `Starter card ${id} must exist`);
+      assert.equal(card.rarity, "N", `Starter card ${id} must be rarity N`);
+    }
+
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+    // Every starter in DEFAULT_STARTER_LINEUP must be BEST or FIT in 4-3-3 (never OUT)
+    const match = createMatchState(
+      RIVAL_STAGES[0],
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      DEFAULT_STARTER_FORMATION,
+      [],
+      () => 0.1
+    );
+    const outOfPos = match.homeActors.filter((a) => a.computed.affinity === "OUT");
+    assert.equal(outOfPos.length, 0, "Team Z 4-3-3 starter XI must have 0 out-of-position players");
+  });
+
+  it("validates and normalizes Account No. and Password rules cleanly", () => {
+    assert.equal(normalizeAccountNo("  bl-10001 "), "BL-10001");
+    assert.equal(validateAccountNo("isagi_11").valid, true);
+    assert.equal(validateAccountNo("BL-10001").normalized, "BL-10001");
+    assert.equal(validateAccountNo("ab").valid, false);
+    assert.equal(validateAccountNo("bad space!").valid, false);
+    assert.equal(
+      accountNoToEmail("BL-10001"),
+      "bl-10001@accounts.bluelock-arena.local"
+    );
+    assert.equal(validatePassword("12345").valid, false);
+    assert.equal(validatePassword("egoist11").valid, true);
+    assert.equal(validateEmail("Isagi@BlueLock.jp").normalized, "isagi@bluelock.jp");
+    assert.equal(validateEmail("not-an-email").valid, false);
+    assert.deepEqual(resolveAuthEmail("  Player@Example.com "), {
+      valid: true,
+      email: "player@example.com",
+      isRealEmail: true,
+      error: undefined,
+    });
+    assert.deepEqual(resolveAuthEmail("BL-10001"), {
+      valid: true,
+      email: "bl-10001@accounts.bluelock-arena.local",
+      isRealEmail: false,
+      error: undefined,
+    });
+  });
+
+  it("applies per-card opponentCardStates in createMatchState for Async PvP squads", () => {
+    const owned: Record<string, OwnedCardState> = {};
+    for (const id of STARTER_CARD_IDS) {
+      owned[id] = { cardId: id, level: 1, stars: 0, copies: 1, obtainedAt: 0 };
+    }
+
+    const basePvpStage = {
+      ...RIVAL_STAGES[0],
+      id: "pvp_test_user",
+      opponentLevel: 1,
+      opponentStars: 0,
+      opponentLineup: [...DEFAULT_STARTER_LINEUP],
+      formation: "4-3-3" as const,
+      opponentCardStates: {
+        isagi_n: { level: 1, stars: 5 },
+        iemon_n: { level: 1, stars: 0 },
+      },
+    };
+
+    const match = createMatchState(
+      basePvpStage,
+      DEFAULT_STARTER_LINEUP,
+      owned,
+      "4-3-3",
+      [],
+      () => 0.1
+    );
+
+    const awaySt = match.awayActors[9]; // isagi_n with ★5 override
+    const homeSt = match.homeActors[9]; // isagi_n with ★0
+    const awayGk = match.awayActors[0]; // iemon_n with ★0 override
+    const homeGk = match.homeActors[0]; // iemon_n with ★0
+
+    assert.equal(awaySt.card.id, "isagi_n");
+    assert.ok(
+      awaySt.computed.ovr > homeSt.computed.ovr,
+      `Expected ★5 Async PvP opponent ST (${awaySt.computed.ovr}) > ★0 home ST (${homeSt.computed.ovr})`
+    );
+    assert.equal(awayGk.computed.ovr, homeGk.computed.ovr);
   });
 });

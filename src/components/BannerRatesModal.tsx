@@ -90,7 +90,7 @@ export default function BannerRatesModal({
       onClick={onClose}
     >
       <div
-        className="ovl-dialog relative w-full max-w-4xl max-h-[88vh] flex flex-col border bg-pitch overflow-hidden shadow-2xl"
+        className="ovl-dialog animate-modal-pop bl-panel relative w-full max-w-4xl max-h-[88vh] flex flex-col border overflow-hidden shadow-[0_0_64px_rgba(0,209,255,0.24)]"
         style={{ borderColor: `${banner.accentColor}88` }}
         onClick={(e) => e.stopPropagation()}
       >

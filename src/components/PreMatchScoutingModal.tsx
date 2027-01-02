@@ -17,6 +17,7 @@ import {
 } from "@/engine/stats";
 import { useGameStore } from "@/store/gameStore";
 import CardPreviewModal from "./CardPreviewModal";
+import FootballPitchSurface from "./FootballPitchSurface";
 
 interface PreMatchScoutingModalProps {
   stage: RivalStage;
@@ -111,16 +112,24 @@ export default function PreMatchScoutingModal({
   const rivalOwnedMap = useMemo<Record<string, OwnedCardState>>(() => {
     const map: Record<string, OwnedCardState> = {};
     for (const id of stage.opponentLineup) {
+      const override = stage.opponentCardStates?.[id];
+      const level = override?.level ?? stage.opponentLevel;
+      const stars = override?.stars ?? stage.opponentStars;
       map[id] = {
         cardId: id,
-        level: stage.opponentLevel,
-        stars: stage.opponentStars,
-        copies: stage.opponentStars + 1,
+        level,
+        stars,
+        copies: stars + 1,
         obtainedAt: 0,
       };
     }
     return map;
-  }, [stage.opponentLineup, stage.opponentLevel, stage.opponentStars]);
+  }, [
+    stage.opponentLineup,
+    stage.opponentLevel,
+    stage.opponentStars,
+    stage.opponentCardStates,
+  ]);
 
   const homeSummary = useMemo(
     () => computeTeamSummary(playerLineup, playerOwnedCards, playerFormation),
@@ -162,7 +171,7 @@ export default function PreMatchScoutingModal({
       onClick={onCancel}
     >
       <div
-        className="pms-dialog relative w-full max-w-7xl max-h-[94dvh] flex flex-col border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.25)] overflow-hidden"
+        className="pms-dialog animate-modal-pop relative w-full max-w-7xl max-h-[94dvh] flex flex-col border-2 bg-pitch shadow-[0_0_80px_rgba(0,209,255,0.28)] overflow-hidden"
         style={{ borderColor: stage.accentColor }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -378,24 +387,9 @@ export default function PreMatchScoutingModal({
           {/* RIGHT: Opponent Formation Pitch & Top Players */}
           <div className="lg:col-span-7 space-y-4">
             {/* Full-Width Readable Rival Formation Pitch */}
-            <div className="border border-manga-white/15 bg-pitch/80 p-3.5 space-y-2.5">
-              <div
-                className="pms-pitch relative w-full min-h-[340px] sm:min-h-[400px] border border-manga-white/25 overflow-hidden"
-                style={{
-                  background: "linear-gradient(180deg, #160912 0%, #07050a 50%, #160912 100%)",
-                }}
-              >
-                <svg
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  className="absolute inset-0 w-full h-full opacity-30 pointer-events-none"
-                  aria-hidden="true"
-                >
-                  <line x1="50" y1="0" x2="50" y2="100" stroke="#FF1E56" strokeWidth="0.5" />
-                  <circle cx="50" cy="50" r="14" fill="none" stroke="#FF1E56" strokeWidth="0.5" />
-                  <rect x="0" y="22" width="16" height="56" fill="none" stroke="#F5F5F5" strokeWidth="0.5" />
-                  <rect x="84" y="22" width="16" height="56" fill="none" stroke="#F5F5F5" strokeWidth="0.5" />
-                </svg>
+            <div className="bl-panel border p-3.5 space-y-2.5">
+              <div className="pms-pitch relative w-full min-h-[340px] sm:min-h-[400px] border-2 border-ego-cyan/55 shadow-[0_0_26px_rgba(0,102,255,0.22)] overflow-hidden bg-[#0b4f18]">
+                <FootballPitchSurface theme="rival" showCenterEmblem />
 
                 {rivalForm.slots.map((slot, idx) => {
                   const card = CARD_BY_ID[stage.opponentLineup[idx]] ?? CARD_BY_ID["facility_dfc_n"];
@@ -567,7 +561,7 @@ export default function PreMatchScoutingModal({
             <button
               type="button"
               onClick={onConfirmKickoff}
-              className="manga-cut-badge min-h-[42px] px-7 py-2 bg-amber-400 text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-amber-300 shadow-[0_0_24px_rgba(245,196,81,0.5)] transition-colors"
+              className="bl-btn-sheen manga-cut-badge min-h-[42px] px-7 py-2 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-[0.2em] hover:bg-manga-white shadow-[0_0_26px_rgba(0,209,255,0.55)] transition-all active:scale-95"
             >
               KICK OFF &rarr;
             </button>

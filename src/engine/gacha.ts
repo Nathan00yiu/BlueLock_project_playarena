@@ -6,6 +6,7 @@ import {
 
 export type BannerId =
   | "isagi_gamble_up"
+  | "world_five"
   | "world_masters"
   | "new_gen_xi"
   | "nel_stars"
@@ -31,6 +32,15 @@ export const SCOUT_BANNERS: Record<BannerId, ScoutBanner> = {
     accentColor: "#00FFA3",
     featuredCardIds: ["isagi_ur"],
     featuredBoost: 8.0,
+  },
+  world_five: {
+    id: "world_five",
+    tag: "WORLD FIVE · UR",
+    name: "WORLD FIVE UR POOL",
+    subtitle: "Rate-Up Team World Five URs: Julian Loki, Leonardo Luna, Adam Blake, Pablo Cavasoz & Dada Silva",
+    accentColor: "#38BDF8",
+    featuredCardIds: ["loki_ur", "luna_ur", "blake_ur", "cavasoz_ur", "silva_ur"],
+    featuredBoost: 4.5,
   },
   world_masters: {
     id: "world_masters",
@@ -63,7 +73,7 @@ export const SCOUT_BANNERS: Record<BannerId, ScoutBanner> = {
     id: "all_star",
     tag: "EGOIST · SSR",
     name: "BLUE LOCK EGOIST SCOUT",
-    subtitle: "Rate-Up SSR Focus: Isagi Yoichi, Rin Itoshi & Nagi Seishiro (All 87 Cards)",
+    subtitle: `Rate-Up SSR Focus: Isagi Yoichi, Rin Itoshi & Nagi Seishiro (All ${COLLECTIBLE_CARDS.length} Cards)`,
     accentColor: "#00D1FF",
     featuredCardIds: ["isagi_ssr", "rin_ssr", "nagi_ssr"],
     featuredBoost: 2.5,

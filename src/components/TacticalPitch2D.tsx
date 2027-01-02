@@ -15,6 +15,7 @@ import {
   type ShotFxCommand,
 } from "@/engine/pitchMotion";
 import type { GameSpeed } from "@/engine/ultPresentation";
+import FootballPitchSurface from "./FootballPitchSurface";
 
 export interface TriggeredShotFx extends ShotFxCommand {
   id: number;
@@ -345,117 +346,15 @@ export default function TacticalPitch2D({
   return (
     <div
       ref={containerRef}
-      className="landscape-pitch relative w-full aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/10] min-h-[260px] sm:min-h-[340px] border border-manga-white/25 overflow-hidden select-none will-change-transform touch-manipulation"
-      style={{
-        background:
-          "radial-gradient(ellipse 70% 80% at 50% 50%, #091d26 0%, #050a0f 65%, #040508 100%)",
-      }}
+      className="landscape-pitch relative w-full aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/10] min-h-[260px] sm:min-h-[340px] border-2 border-ego-cyan/60 shadow-[0_0_34px_rgba(0,102,255,0.28)] overflow-hidden select-none will-change-transform touch-manipulation bg-[#0b4f18]"
     >
-      {/* Tactical Metavision Grid & Pitch Lines */}
-      <svg
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        className="absolute inset-0 w-full h-full pointer-events-none"
-        aria-hidden="true"
+      {/* Real Stadium Grass-Green Football Field with Blue Lock Blue Stadium Framing & Animated Tactical Lines */}
+      <FootballPitchSurface
+        theme="bluelock"
+        showCenterEmblem
+        highlightSide={isAttack ? "right" : "left"}
+        highlightColor={isAttack ? "cyan" : "rose"}
       >
-        <defs>
-          <pattern
-            id="pitch-grid"
-            width="10"
-            height="10"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M 10 0 L 0 0 0 10"
-              fill="none"
-              stroke="rgba(0,209,255,0.08)"
-              strokeWidth="0.25"
-            />
-          </pattern>
-        </defs>
-
-        <rect width="100" height="100" fill="url(#pitch-grid)" />
-
-        <rect
-          x="2"
-          y="3"
-          width="96"
-          height="94"
-          fill="none"
-          stroke="rgba(245,245,245,0.28)"
-          strokeWidth="0.45"
-        />
-        <line
-          x1="50"
-          y1="3"
-          x2="50"
-          y2="97"
-          stroke="rgba(0,209,255,0.38)"
-          strokeWidth="0.4"
-        />
-        <circle
-          cx="50"
-          cy="50"
-          r="13"
-          fill="none"
-          stroke="rgba(0,209,255,0.38)"
-          strokeWidth="0.4"
-        />
-
-        <rect
-          x="2"
-          y="22"
-          width="15"
-          height="56"
-          fill={isAttack ? "none" : "rgba(255,30,86,0.08)"}
-          stroke={isAttack ? "rgba(245,245,245,0.3)" : "rgba(255,30,86,0.6)"}
-          strokeWidth="0.45"
-        />
-        <rect
-          x="2"
-          y="36"
-          width="5.5"
-          height="28"
-          fill="none"
-          stroke="rgba(245,245,245,0.35)"
-          strokeWidth="0.4"
-        />
-
-        <rect
-          x="83"
-          y="22"
-          width="15"
-          height="56"
-          fill={isAttack ? "rgba(0,209,255,0.08)" : "none"}
-          stroke={isAttack ? "rgba(0,209,255,0.6)" : "rgba(245,245,245,0.3)"}
-          strokeWidth="0.45"
-        />
-        <rect
-          x="92.5"
-          y="36"
-          width="5.5"
-          height="28"
-          fill="none"
-          stroke="rgba(245,245,245,0.35)"
-          strokeWidth="0.4"
-        />
-
-        {isAttack ? (
-          <path
-            d="M 55 50 L 90 50"
-            stroke="rgba(0,209,255,0.35)"
-            strokeWidth="0.6"
-            strokeDasharray="2 2"
-          />
-        ) : (
-          <path
-            d="M 45 50 L 10 50"
-            stroke="rgba(255,30,86,0.45)"
-            strokeWidth="0.6"
-            strokeDasharray="2 2"
-          />
-        )}
-
         {/* Active Combo Passing-Lane Connectors (#1 -> #2 -> #3) */}
         {comboSegments.map((seg, idx) => (
           <line
@@ -464,9 +363,10 @@ export default function TacticalPitch2D({
             y1={seg.y1}
             x2={seg.x2}
             y2={seg.y2}
-            stroke={flowArmed ? "#F5C451" : isAttack ? "#FFD84D" : "#34D399"}
-            strokeWidth="0.9"
-            strokeDasharray="2 1.2"
+            stroke={flowArmed ? "#F5C451" : isAttack ? "#00D1FF" : "#34D399"}
+            strokeWidth="0.95"
+            strokeDasharray="2.2 1.8"
+            className="animate-marching-dash"
           />
         ))}
 
@@ -496,26 +396,27 @@ export default function TacticalPitch2D({
                   match.incomingThreat.intent === "SHOOT" ? "#FF1E56" : "#FB7185"
                 }
                 strokeWidth={match.incomingThreat.intent === "SHOOT" ? "1.05" : "0.75"}
-                strokeDasharray="2.2 1.6"
+                strokeDasharray="2.4 1.6"
+                className="animate-marching-dash"
               />
             );
           })()}
-      </svg>
+      </FootballPitchSurface>
 
-      {/* Glowing Penalty Area Scoring Zone Highlight (Right on Attack, Left on Defense!) */}
+      {/* Glowing Blue Lock Penalty Area Scoring Zone Highlight (Right on Attack, Left on Defense!) */}
       {isAttack ? (
         <div
           aria-hidden="true"
-          className="absolute right-0 top-[20%] bottom-[20%] w-[18%] bg-emerald-400/10 border-l-2 border-dashed border-emerald-300/55 pointer-events-none flex items-end justify-center pb-1.5"
+          className="absolute right-[2.8%] top-[20%] bottom-[20%] w-[15.3%] bg-ego-cyan/12 border-l-2 border-dashed border-ego-cyan/80 pointer-events-none flex items-end justify-center pb-1.5"
         >
-          <span className="font-mono text-[8px] font-black tracking-[0.18em] text-emerald-300/90 uppercase bg-pitch/70 px-1.5 py-[1px]">
+          <span className="font-mono text-[8px] font-black tracking-[0.18em] text-ego-cyan uppercase bg-pitch/85 border border-ego-cyan/50 px-1.5 py-[1px] shadow-[0_0_10px_rgba(0,209,255,0.45)]">
             PA ZONE
           </span>
         </div>
       ) : (
         <div
           aria-hidden="true"
-          className="absolute left-0 top-[20%] bottom-[20%] w-[18%] bg-rose-500/12 border-r-2 border-dashed border-rose-400/65 pointer-events-none flex items-end justify-center pb-1.5"
+          className="absolute left-[2.8%] top-[20%] bottom-[20%] w-[15.3%] bg-rose-500/15 border-r-2 border-dashed border-rose-400/80 pointer-events-none flex items-end justify-center pb-1.5"
         />
       )}
 
@@ -896,9 +797,23 @@ export default function TacticalPitch2D({
             transform: "translate(-50%, -50%)",
             transitionDuration: `${ballMoveMs}ms`,
           }}
-          className="pitch-ball-dot absolute z-30 w-5 h-5 rounded-full bg-manga-white border-2 border-ego-cyan shadow-[0_0_18px_#00D1FF] flex items-center justify-center transition-all pointer-events-none"
+          className="pitch-ball-dot animate-ball-aura absolute z-30 w-5 h-5 rounded-full bg-manga-white border-[1.5px] border-ego-cyan flex items-center justify-center transition-all pointer-events-none"
         >
-          <span className="w-2 h-2 rounded-full bg-pitch" />
+          <svg
+            viewBox="0 0 24 24"
+            className="w-full h-full"
+            aria-hidden="true"
+          >
+            <polygon
+              points="12,6.5 16.8,10 15,15.5 9,15.5 7.2,10"
+              fill="#0a0f1a"
+            />
+            <line x1="12" y1="6.5" x2="12" y2="1" stroke="#0a0f1a" strokeWidth="1.2" />
+            <line x1="16.8" y1="10" x2="22.5" y2="8.5" stroke="#0a0f1a" strokeWidth="1.2" />
+            <line x1="15" y1="15.5" x2="19" y2="21" stroke="#0a0f1a" strokeWidth="1.2" />
+            <line x1="9" y1="15.5" x2="5" y2="21" stroke="#0a0f1a" strokeWidth="1.2" />
+            <line x1="7.2" y1="10" x2="1.5" y2="8.5" stroke="#0a0f1a" strokeWidth="1.2" />
+          </svg>
         </div>
       )}
     </div>

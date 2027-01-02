@@ -124,10 +124,10 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
   }, [filteredCards, sortMode, state.ownedCards]);
 
   return (
-    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
+    <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-6">
       {/* Header & Progress Bar */}
-      <div className="mob-hero border border-manga-white/15 bg-pitch/90 p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="mob-hero bl-hero border p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-[240px]">
           <div className="font-mono text-[10px] tracking-[0.24em] text-ego-cyan uppercase">
             EGOIST VAULT // PLAYER COLLECTING BAG
           </div>
@@ -135,6 +135,16 @@ export default function CollectingBag({ onGoToScout }: CollectingBagProps) {
             COLLECTED {collectionStats.owned}{" "}
             <span className="text-manga-white/40">/ {collectionStats.total}</span>
           </h1>
+          <div className="mt-2.5 h-1.5 w-full max-w-xs bg-pitch/90 border border-ego-cyan/25 overflow-hidden">
+            <div
+              className="bl-progress-shimmer h-full bg-gradient-to-r from-ego-blue via-ego-cyan to-[#7CEBFF] transition-all duration-500"
+              style={{
+                width: `${Math.round(
+                  (collectionStats.owned / Math.max(1, collectionStats.total)) * 100
+                )}%`,
+              }}
+            />
+          </div>
         </div>
 
         {/* Per-Rarity Collection Counters + Dev Mode Unlock All */}

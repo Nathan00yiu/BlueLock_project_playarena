@@ -2706,9 +2706,10 @@ export function createMatchState(
   const baseAway: MatchActor[] = awayForm.slots.map((slot, idx) => {
     const cardId = stage.opponentLineup[idx] ?? "facility_dfc_n";
     const card = CARD_BY_ID[cardId] ?? CARD_BY_ID["facility_dfc_n"];
+    const cardOverride = stage.opponentCardStates?.[cardId];
     const computed = computeCardStats(
       card,
-      { level: stage.opponentLevel, stars: stage.opponentStars },
+      cardOverride ?? { level: stage.opponentLevel, stars: stage.opponentStars },
       slot.role
     );
     return {
@@ -5106,10 +5107,14 @@ export function resolveTacticalDefense(
       homePower,
       awayPower,
       usedFlow: flowUsed,
-      headline: isPass
+      headline: isRivalKickoff
+        ? `RIVAL KICKOFF → ${newCarrier.card.shortName}`
+        : isPass
         ? `RIVAL PASS → ${newCarrier.card.shortName} (${newPaInfo.isNearPa ? "IN PA RANGE!!" : "ADVANCING"})`
         : `RIVAL DRIBBLE!! ${awayActor.card.shortName} PUSHES TO ${newPaInfo.isNearPa ? "YOUR PA!!" : "MIDFIELD"}`,
-      subline: isPass
+      subline: isRivalKickoff
+        ? `${awayActor.card.shortName} tapped the kickoff pass cleanly to ${newCarrier.card.shortName}`
+        : isPass
         ? `${awayActor.card.shortName} ${
             threat.suppressesDefense && ultParticipants.length === 0
               ? "suppressed your defense"

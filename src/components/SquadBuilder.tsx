@@ -21,6 +21,7 @@ import {
 import FifaCard, { FacilityPortrait } from "./FifaCard";
 import CardPreviewModal from "./CardPreviewModal";
 import SelectionArrow from "./SelectionArrow";
+import FootballPitchSurface from "./FootballPitchSurface";
 
 interface SquadBuilderProps {
   onGoToScout?: () => void;
@@ -261,9 +262,9 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
   );
 
   return (
-    <section className="mob-page max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-5">
+    <section className="mob-page animate-view-enter max-w-[1440px] mx-auto px-4 md:px-8 py-6 space-y-5">
       {/* 5-TEAM PRESET SWITCHER & RENAME BAR */}
-      <div className="squad-preset-bar border border-ego-cyan/35 bg-pitch/95 p-3.5 md:p-4 space-y-3">
+      <div className="squad-preset-bar bl-panel border p-3.5 md:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase font-bold">
             <span>SAVED SQUAD PRESETS ({state.activeTeamIndex + 1} / {state.teams.length})</span>
@@ -366,7 +367,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       </div>
 
       {/* Top Squad Telemetry & Formation Bar */}
-      <div className="mob-hero border border-manga-white/15 bg-pitch/90 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="mob-hero bl-hero border p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <div className="font-mono text-[10px] tracking-[0.22em] text-ego-cyan uppercase">
@@ -408,7 +409,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
           <button
             type="button"
             onClick={autoBestXI}
-            className="manga-cut-badge ml-1 px-4 py-1.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-manga-white"
+            className="bl-btn-sheen manga-cut-badge ml-1 px-4 py-1.5 bg-ego-cyan text-pitch font-mono text-xs font-bold uppercase tracking-wider hover:bg-manga-white shadow-[0_0_20px_rgba(0,209,255,0.4)] transition-all active:scale-95"
           >
             AUTO-BEST XI
           </button>
@@ -418,7 +419,7 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
       {/* Main Split: 2D 11-Slot Formation Pitch (Left) + Bench & Upgrade (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Interactive 2D Formation Pitch */}
-        <div className="xl:col-span-7 border border-manga-white/20 bg-pitch/90 p-3 md:p-4">
+        <div className="xl:col-span-7 bl-panel border p-3 md:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-manga-white/65 mb-3">
             {draggedCard ? (
               <strong className="text-ego-cyan">
@@ -432,29 +433,9 @@ export default function SquadBuilder({ onGoToScout }: SquadBuilderProps) {
             </span>
           </div>
 
-          <div
-            className="squad-pitch-canvas relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border border-manga-white/25 select-none overflow-hidden"
-            style={{
-              background:
-                "linear-gradient(180deg, #06141b 0%, #050a0f 50%, #06141b 100%)",
-            }}
-          >
-            {/* Pitch Geometry SVG (clipped internally so flowing selection arrows never clip at edges) */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              <svg
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                className="w-full h-full opacity-35"
-                aria-hidden="true"
-              >
-                <line x1="50" y1="0" x2="50" y2="100" stroke="#00D1FF" strokeWidth="0.4" />
-                <circle cx="50" cy="50" r="12" fill="none" stroke="#00D1FF" strokeWidth="0.4" />
-                <rect x="0" y="22" width="16" height="56" fill="none" stroke="#F5F5F5" strokeWidth="0.4" />
-                <rect x="0" y="36" width="6" height="28" fill="none" stroke="#F5F5F5" strokeWidth="0.4" />
-                <rect x="84" y="22" width="16" height="56" fill="none" stroke="#F5F5F5" strokeWidth="0.4" />
-                <rect x="94" y="36" width="6" height="28" fill="none" stroke="#F5F5F5" strokeWidth="0.4" />
-              </svg>
-            </div>
+          <div className="squad-pitch-canvas relative w-full aspect-[4/3] md:aspect-[16/11] min-h-[340px] sm:min-h-[540px] border-2 border-ego-cyan/60 shadow-[0_0_32px_rgba(0,102,255,0.24)] select-none overflow-hidden bg-[#0b4f18]">
+            {/* Real Stadium Grass-Green Formation Pitch with Blue Lock Blue Stadium Framing */}
+            <FootballPitchSurface theme="bluelock" showCenterEmblem />
 
             {/* 11 Interactive & Draggable Pitch Slots */}
             {formation.slots.map((slot) => {
