@@ -6,6 +6,7 @@ import { RARITY_META, type AuraShaderPreset } from "@/data/characters";
 import type { ScoutPullResult } from "@/engine/gacha";
 import type { PullHistoryEntry } from "@/store/gameStore";
 import { arenaAudio } from "@/lib/audio";
+import CardPreviewModal from "./CardPreviewModal";
 import FifaCard from "./FifaCard";
 
 interface BlueLockManPullModalProps {
@@ -243,6 +244,9 @@ export default function BlueLockManPullModal({
   tenPullCostLabel = "◆ 2,700 GEMS",
 }: BlueLockManPullModalProps) {
   const [stage, setStage] = useState<PullStage>("AIM");
+  const [inspectedCard, setInspectedCard] = useState<PullHistoryEntry["card"] | null>(
+    null
+  );
   const timersRef = useRef<number[]>([]);
 
   const outcome = pullResult.shotOutcome;
@@ -627,6 +631,7 @@ export default function BlueLockManPullModal({
                 <FifaCard
                   card={entry.card}
                   size={entries.length === 1 ? "lg" : "sm"}
+                  onClick={() => setInspectedCard(entry.card)}
                   owned={{
                     cardId: entry.card.id,
                     level: 1,
@@ -676,6 +681,12 @@ export default function BlueLockManPullModal({
             </div>
           </div>
         </div>
+      )}
+      {inspectedCard && (
+        <CardPreviewModal
+          card={inspectedCard}
+          onClose={() => setInspectedCard(null)}
+        />
       )}
     </div>
   );

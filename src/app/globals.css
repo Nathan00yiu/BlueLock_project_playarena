@@ -902,13 +902,13 @@ select {
   }
 
   .blm-reveal-card {
-    width: 84px;
-    height: 120px;
+    width: 96px;
+    height: 138px;
     transform-origin: top center;
   }
 
   .blm-reveal-card > * {
-    transform: scale(0.6) !important;
+    transform: scale(0.69) !important;
     transform-origin: top center !important;
   }
 

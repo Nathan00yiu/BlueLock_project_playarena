@@ -53,8 +53,11 @@ export default function CardPreviewModal({
 
   return (
     <div
-      className="cpm-backdrop fixed inset-0 z-50 bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
-      onClick={onClose}
+      className="cpm-backdrop fixed inset-0 z-[90] bg-pitch/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
     >
       <div
         className="cpm-dialog relative w-full max-w-3xl border bg-pitch p-5 md:p-8 shadow-2xl"
